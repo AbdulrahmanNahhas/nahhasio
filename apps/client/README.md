@@ -1,12 +1,11 @@
 # Nahhasio Compose client
 
 This Gradle project starts the shared Kotlin Multiplatform client with a Linux desktop target.
-The first flow checks the public server identity and protocol. It uses the generated
+The library picker can test, save, reopen, switch and remove connections. It uses the generated
 [OpenAPI](../../packages/api-contract/openapi.json) model, Ktor, kotlinx.serialization, and an
 Arabic RTL Compose screen backed by ViewModel and StateFlow.
-The screen follows the React Add Library dialog's panel and connection-test controls. The
-surrounding sign-in, library picker, per-server trust, and saved connections belong to the full
-connection port. Compare that flow with the reviewed React app before treating it as equivalent.
+The screen follows the React Add Library dialog's panel and connection-test controls. Sign-in,
+remembered accounts, and catalog views are not part of this Compose preview.
 
 From the repository root, use the declared Compose development profile:
 
@@ -15,11 +14,25 @@ devenv --profile compose shell -- gradle -p apps/client desktopTest
 devenv --profile compose shell -- gradle -p apps/client run
 ```
 
-In the desktop window, use the address of a disposable development server, such as
-`http://127.0.0.1:23103` after the demo server is running. Other addresses require HTTPS
-and the JVM's standard trust validation. The first slice sends no login data and writes
-no connection or server records. Private CA enrollment and authenticated calls are the next
-connection work.
+In the desktop window, choose **أضف مكتبة**, enter the address of a disposable development
+server, and test the connection before saving. For loopback, use `http://127.0.0.1:23103` after
+the demo server is running. Other addresses require HTTPS with standard JVM trust or an explicitly
+enrolled root. For a home CA, copy the public PEM and its SHA-256 fingerprint directly from the
+server machine and enter them under **شهادة خادم منزلي**. Trust applies only to that saved HTTPS
+origin and hostname verification stays enabled. To replace the enrolled CA in this preview,
+remove the connection and add it again.
+
+The test and recheck use the anonymous server-info endpoint. A library with a known UUID fails
+the check if the server replies with a different or missing UUID. Android, accounts and device
+files still have their own acceptance requirements. Connections are saved under
+`${XDG_CONFIG_HOME:-$HOME/.config}/nahhasio-compose/libraries-v1.json` on Linux. For a disposable
+UI run, set `XDG_CONFIG_HOME` to a new absolute scratch directory. The GTK client's settings
+and credentials are separate.
+
+`desktopTest` verifies saved selection, stale-write rejection, and HTTPS with a generated CA,
+including rejection of a wrong fingerprint or hostname. On Shadow, the desktop entry point opened
+and rechecked a saved library against a disposable loopback HTTP server. LAN and installed-client
+acceptance are separate.
 
 Gradle validates the canonical OpenAPI 3.1 document and generates the server-info models used
 by the current slice. Add models to the generator selection as the next shared API flows land.

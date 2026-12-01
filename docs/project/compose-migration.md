@@ -61,7 +61,8 @@ states as well as the normal page. Compare keyboard focus, motion, and return pa
 actual target. Start with server selection and login, then Home, Browse, Work, Watch, and admin.
 Record product improvements such as new navigation options as separate, reviewable changes
 after the affected source screen is matched.
-[React design rules and references](../desktop/design-rules.md)
+[React design rules](../desktop/design-rules.md) ·
+[Sign-in and profile reference](../desktop/design-references.md#sign-in-and-device-profiles)
 
 ## 0.2.1 foundation and playback proof
 
@@ -90,6 +91,9 @@ after the affected source screen is matched.
    engines in platform adapters. Use ViewModel and StateFlow at screen lifetimes. Centralize
    dependency versions as hosts split. Verify common logic in tests, then Arabic RTL, keyboard
    or D-pad focus, text scaling, accessible names and reduced motion on the target.
+   The [desktop library-picker preview](../../apps/client/README.md) saves and rechecks connections
+   with per-origin trust. Continue with LAN acceptance, shared host support, and a separate
+   authenticated session flow.
 5. **Server access before rollout.** Start access enforcement in 0.2.1 and verify essential
    authorization before onboarding an additional client, exposing external titles, or allowing
    remote access. Include direct media and artwork lookups in the verification. Keep admin

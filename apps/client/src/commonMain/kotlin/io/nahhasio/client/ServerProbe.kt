@@ -15,7 +15,13 @@ internal sealed interface ProbeResult {
     data object NotNahhasio : ProbeResult
     data object UnsupportedApi : ProbeResult
     data object Unavailable : ProbeResult
+    data object CertificateRejected : ProbeResult
+    data object IdentityChanged : ProbeResult
 }
+
+private val serverIdPattern = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+internal fun isServerId(value: String) = serverIdPattern.matches(value)
 
 internal class ServerProbe(private val client: HttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -44,7 +50,8 @@ internal class ServerProbe(private val client: HttpClient) {
         }
         return when {
             server.name.isBlank() || server.name.length > 100 ||
-                server.version.isBlank() || server.version.length > 64 -> ProbeResult.NotNahhasio
+                server.version.isBlank() || server.version.length > 64 ||
+                server.serverId?.let { !isServerId(it) } == true -> ProbeResult.NotNahhasio
             server.apiVersion != 1 -> ProbeResult.UnsupportedApi
             else -> ProbeResult.Found(server)
         }

@@ -14,7 +14,17 @@
 
 ## Design ideas
 
-Capture proposed changes here as they come up. Record the Nahhasio screen or workflow, the idea, and any reference that helps explain it.
+### Sign-in and device profiles
+
+Use Nuvio's “Who's watching?” screen as a reference for keeping the heading, avatar choices and
+add-account action close together. Keep Nahhasio's Arabic RTL, wordmark, colors and artwork.
+Show the add-account action in the same part of the layout when no accounts are saved. Keep
+library status and recovery available below the account choice; a connection error should be
+easy to find without pushing the primary action below the first viewport. Compare the same
+states in both clients: saved accounts, no accounts, and an unavailable library. The Nahhasio
+feedback image shows the latter two together. Preserve
+[local account and device-library behavior](behavior.md#linux-settings-sign-in-and-artwork) in
+the Compose port.
 
 ## Other resources
 

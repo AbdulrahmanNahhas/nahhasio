@@ -34,6 +34,10 @@ class ServerProbeTest {
             ProbeResult.UnsupportedApi,
             probe("""{"product":"nahhasio","name":"Family","version":"0.2.0","apiVersion":2}"""),
         )
+        assertEquals(
+            ProbeResult.NotNahhasio,
+            probe("""{"product":"nahhasio","name":"Family","version":"0.2.0","apiVersion":1,"serverId":"not-a-uuid"}"""),
+        )
         assertEquals(ProbeResult.NotNahhasio, probe("x".repeat(65_537)))
         assertEquals(ProbeResult.Unavailable, probe("", HttpStatusCode.ServiceUnavailable))
     }

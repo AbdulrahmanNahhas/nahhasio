@@ -1,15 +1,10 @@
 package io.nahhasio.client
 
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.java.Java
-import io.ktor.client.plugins.HttpTimeout
 import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
@@ -28,20 +23,10 @@ private fun runClient() = application {
         title = "نحاسيو",
         state = rememberWindowState(width = 820.dp, height = 560.dp),
     ) {
-        val client = remember { desktopHttpClient() }
-        DisposableEffect(client) {
-            onDispose { client.close() }
+        val connection = viewModel {
+            ConnectionViewModel(::serverOrigin, ::probeDesktopServer, DesktopLibraryStore(desktopLibraryDirectory()))
         }
-        val connection = viewModel { ConnectionViewModel(::serverOrigin, ServerProbe(client)) }
         ConnectionScreen(connection)
-    }
-}
-
-internal fun desktopHttpClient() = HttpClient(Java) {
-    followRedirects = false
-    install(HttpTimeout) {
-        connectTimeoutMillis = 5_000
-        requestTimeoutMillis = 10_000
     }
 }
 
