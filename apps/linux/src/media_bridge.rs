@@ -195,31 +195,31 @@ pub async fn execute(
                         .await
                 })
                 .await
-                .map_err(|_| interrupted())?;
+                .unwrap_or_else(|_| Err(interrupted()));
             player.require_session(&expected)?;
-            match result {
-                Ok(Ready::Local { path, target }) => {
+            let outcome = result.and_then(|ready| match ready {
+                Ready::Local { path, target } => {
                     player.play_saved(&expected, target, &path)?;
                     Ok(json!({"mode":"playing","snapshot":player.snapshot()}))
                 }
-                Ok(Ready::Choices { files, target }) => {
+                Ready::Choices { files, target } => {
                     player.loading(&expected, false, None)?;
                     player.set_target(&expected, target.clone())?;
                     Ok(json!({"mode":"choose_file","files":files,"target":target}))
                 }
-                Ok(Ready::Downloading { target }) => {
+                Ready::Downloading { target } => {
                     player.loading(&expected, false, None)?;
                     Ok(json!({"mode":"downloading","target":target}))
                 }
-                Ok(Ready::Playing { gateway, target }) => {
+                Ready::Playing { gateway, target } => {
                     player.play_torrent(&expected, target, gateway)?;
                     Ok(json!({"mode":"playing","snapshot":player.snapshot()}))
                 }
-                Err(error) => {
-                    player.loading(&expected, false, Some(error.message.clone()))?;
-                    Err(error)
-                }
+            });
+            if let Err(error) = &outcome {
+                player.loading(&expected, false, Some(error.message.clone()))?;
             }
+            outcome
         }
         Command::Keep { session_id } => {
             let (id, file, title) = player.download_target(&session_id)?;
