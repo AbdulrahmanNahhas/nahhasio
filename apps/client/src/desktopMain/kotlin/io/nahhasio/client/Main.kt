@@ -14,7 +14,15 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
 
-fun main() = application {
+fun main(args: Array<String>) {
+    when (args.singleOrNull()) {
+        "--playback-proof" -> runPlaybackProof(smoke = false)
+        "--playback-proof-smoke" -> runPlaybackProof(smoke = true)
+        else -> runClient()
+    }
+}
+
+private fun runClient() = application {
     Window(
         onCloseRequest = ::exitApplication,
         title = "نحاسيو",

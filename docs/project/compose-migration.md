@@ -76,6 +76,10 @@ after the affected source screen is matched.
    results. Verify software and GPU decoding, visible frame pacing, resize, fullscreen and
    surface recreation. Run the same case in a development build and a test Flatpak, including
    Fedora Atomic. A failed display backend stays an explicit support gap.
+   The [local playback proof](../../apps/client/README.md#linux-playback-proof) covers the
+   software frame path on Shadow. OpenJDK reported its X11 toolkit in the Wayland session,
+   and Compose drew changing RGB frames before, during and after fullscreen. Native Wayland,
+   GPU decoding, audio and subtitles, visible-pixel review and Flatpak remain separate checks.
 3. **Android alongside desktop.** Add a shared KMP Android library target and a separate
    Android application host. Build the same server probe and connection state on both
    targets, then start LAN trust and the local Media3 fixture. Android phone, Android TV,

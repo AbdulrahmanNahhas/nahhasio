@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mode=${1:-}
+if [[ $# != 2 || ( "$mode" != --playback-proof && "$mode" != --playback-proof-smoke ) || ! -f "$2" ]]; then
+  echo "Usage: bash bin/nahhasio-compose-playback-proof {--playback-proof|--playback-proof-smoke} LOCAL_VIDEO" >&2
+  exit 2
+fi
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+
+cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
+  -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+  $(pkg-config --cflags mpv) "$root/apps/client/src/desktopMain/native/playback_proof.c" \
+  $(pkg-config --libs mpv) -Wl,-rpath,"$(pkg-config --variable=libdir mpv)" \
+  -o "$scratch/libnahhasio-playback-proof.so"
+
+export NAHHASIO_COMPOSE_PROOF_LIBRARY="$scratch/libnahhasio-playback-proof.so"
+export NAHHASIO_COMPOSE_PROOF_VIDEO
+NAHHASIO_COMPOSE_PROOF_VIDEO=$(realpath -- "$2")
+gradle --no-daemon -p "$root/apps/client" run --args="$mode"
