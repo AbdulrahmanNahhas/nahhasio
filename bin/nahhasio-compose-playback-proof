@@ -20,4 +20,6 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
 export NAHHASIO_COMPOSE_PROOF_LIBRARY="$scratch/libnahhasio-playback-proof.so"
 export NAHHASIO_COMPOSE_PROOF_VIDEO
 NAHHASIO_COMPOSE_PROOF_VIDEO=$(realpath -- "$2")
-gradle --no-daemon -p "$root/apps/client" run --args="$mode"
+# The X11 toolkit initializes the process locale from the environment. Configure
+# libmpv's numeric locale before starting the JVM rather than changing it in JNI.
+env -u LC_ALL LC_NUMERIC=C gradle --no-daemon -p "$root/apps/client" run --args="$mode"

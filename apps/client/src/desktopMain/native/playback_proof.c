@@ -1,9 +1,11 @@
 #define _POSIX_C_SOURCE 200112L
 #include <jni.h>
+#include <locale.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum { WIDTH = 640, HEIGHT = 360, FRAME_BYTES = WIDTH * HEIGHT * 4 };
 
@@ -30,6 +32,11 @@ JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_open(
     JNIEnv *env, jobject self, jbyteArray filename
 ) {
     (void)self;
+    const char *numeric = setlocale(LC_NUMERIC, NULL);
+    if (!numeric || strcmp(numeric, "C") != 0) {
+        fail(env, "The playback proof requires LC_NUMERIC=C");
+        return 0;
+    }
     jsize length = (*env)->GetArrayLength(env, filename);
     if (length <= 0 || length > 16384) {
         fail(env, "Invalid local fixture path");

@@ -52,7 +52,7 @@ The test uses the real Rust server and a disposable socket-only PostgreSQL datab
 sign-in, Browse and search, authorized artwork, Work → episode → Back, sign-out, and denial for a
 restricted account. It does not use a configured family server.
 The normal Compose application also passed sign-in, Browse → Work → episode, Escape back to
-Browse, and sign-out at 820×560 on a disposable X11 display with the same catalog fixtures.
+Browse, and sign-out at 820×560 and 520×440 on a disposable X11 display with the same catalog fixtures.
 
 Gradle validates the canonical OpenAPI 3.1 document and generates the server-info models used
 by the current slice. Add models to the generator selection as the next shared API flows land.
@@ -73,7 +73,8 @@ devenv shell -- ffmpeg -f lavfi -i testsrc2=size=480x270:rate=30 -t 10 -pix_fmt 
 devenv --profile compose shell -- bash bin/nahhasio-compose-playback-proof --playback-proof-smoke /tmp/fixture.mp4
 ```
 
-The script builds a temporary JNI adapter against the environment's libmpv. It uses no catalog,
-account, or network source. This is the software frame baseline for the early Linux proof.
+The script builds a temporary JNI adapter against the environment's libmpv and sets its required
+numeric locale before launching Java. It uses no catalog, account, or network source. This is the
+software frame baseline for the early Linux proof.
 Record the actual window backend and verify visible pixels, audio, GPU playback and Flatpak
 packaging separately before choosing the production adapter.
