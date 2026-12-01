@@ -20,15 +20,7 @@ fun main() = application {
         title = "نحاسيو",
         state = rememberWindowState(width = 820.dp, height = 560.dp),
     ) {
-        val client = remember {
-            HttpClient(Java) {
-                followRedirects = false
-                install(HttpTimeout) {
-                    connectTimeoutMillis = 5_000
-                    requestTimeoutMillis = 10_000
-                }
-            }
-        }
+        val client = remember { desktopHttpClient() }
         DisposableEffect(client) {
             onDispose { client.close() }
         }
@@ -37,9 +29,19 @@ fun main() = application {
     }
 }
 
+internal fun desktopHttpClient() = HttpClient(Java) {
+    followRedirects = false
+    install(HttpTimeout) {
+        connectTimeoutMillis = 5_000
+        requestTimeoutMillis = 10_000
+    }
+}
+
 internal fun serverOrigin(value: String): String? {
+    val address = value.trim()
+    if (address.isEmpty() || address.encodeToByteArray().size > 2048) return null
     val uri = try {
-        URI(value.trim())
+        URI(if ("://" in address) address else "https://$address")
     } catch (_: URISyntaxException) {
         return null
     }
@@ -52,6 +54,7 @@ internal fun serverOrigin(value: String): String? {
         (uri.port != -1 && uri.port !in 1..65535)
     ) return null
 
-    val port = if (uri.port == -1) "" else ":${uri.port}"
+    val defaultPort = if (scheme == "https") 443 else 80
+    val port = if (uri.port == -1 || uri.port == defaultPort) "" else ":${uri.port}"
     return "$scheme://$host$port"
 }
