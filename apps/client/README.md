@@ -4,8 +4,9 @@ This Gradle project starts the shared Kotlin Multiplatform client with a Linux d
 The library picker can test, save, reopen, switch and remove connections. It uses the generated
 [OpenAPI](../../packages/api-contract/openapi.json) model, Ktor, kotlinx.serialization, and an
 Arabic RTL Compose screen backed by ViewModel and StateFlow.
-The screen follows the React Add Library dialog's panel and connection-test controls. Sign-in,
-remembered accounts, and catalog views are not part of this Compose preview.
+The screen follows the React Add Library dialog's panel and connection-test controls. Continue
+from a verified library to sign in by email, then search Browse, open a work and inspect an episode.
+The preview uses the existing Nahhasio logo, Arabic typography, poster imagery and RTL reading order.
 
 From the repository root, use the declared Compose development profile:
 
@@ -33,6 +34,25 @@ and credentials are separate.
 including rejection of a wrong fingerprint or hostname. On Shadow, the desktop entry point opened
 and rechecked a saved library against a disposable loopback HTTP server. LAN and installed-client
 acceptance are separate.
+
+## Linux viewer preview
+
+Sign-in verifies the saved library UUID again before sending credentials. The access token lives in
+memory for the open session. Sign-out clears catalog data and revokes that session on the server
+when reachable. Restarting requires sign-in again. Remembered profiles, video playback, tracking
+and admin are later slices; use the GTK app for those workflows.
+
+Run the read-only journey and restricted-account check against a fresh synthetic catalog:
+
+```sh
+devenv --profile compose shell -- bash bin/test-compose-viewer
+```
+
+The test uses the real Rust server and a disposable socket-only PostgreSQL database. It covers
+sign-in, Browse and search, authorized artwork, Work → episode → Back, sign-out, and denial for a
+restricted account. It does not use a configured family server.
+The normal Compose application also passed sign-in, Browse → Work → episode, Escape back to
+Browse, and sign-out at 820×560 on a disposable X11 display with the same catalog fixtures.
 
 Gradle validates the canonical OpenAPI 3.1 document and generates the server-info models used
 by the current slice. Add models to the generator selection as the next shared API flows land.

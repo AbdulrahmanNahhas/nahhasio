@@ -3932,52 +3932,58 @@
       "LoginRequest": {
         "oneOf": [
           {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["email", "password"],
-            "properties": {
-              "email": {
-                "type": "string",
-                "format": "email"
-              },
-              "password": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1024
-              },
-              "remember": {
-                "type": "boolean"
-              },
-              "installationId": {
-                "type": "string",
-                "format": "uuid"
-              }
-            }
+            "$ref": "#/components/schemas/EmailLogin"
           },
           {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["accountId", "password"],
-            "properties": {
-              "accountId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "password": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1024
-              },
-              "remember": {
-                "type": "boolean"
-              },
-              "installationId": {
-                "type": "string",
-                "format": "uuid"
-              }
-            }
+            "$ref": "#/components/schemas/AccountLogin"
           }
         ]
+      },
+      "EmailLogin": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["email", "password"],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "remember": {
+            "type": "boolean"
+          },
+          "installationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AccountLogin": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accountId", "password"],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "remember": {
+            "type": "boolean"
+          },
+          "installationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "Session": {
         "type": "object",

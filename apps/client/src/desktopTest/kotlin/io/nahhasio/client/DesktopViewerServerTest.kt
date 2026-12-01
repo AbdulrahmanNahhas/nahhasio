@@ -1,0 +1,70 @@
+package io.nahhasio.client
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.Assume.assumeTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DesktopViewerServerTest {
+    @Test
+    fun opensTheCatalogAndAnEpisodeThenSignsOut() = runBlocking {
+        val origin = System.getenv("NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN")
+        assumeTrue(origin != null)
+        require(origin != null && origin.startsWith("http://127.0.0.1:") && serverOrigin(origin) == origin)
+        val library = SavedLibrary(origin, "مكتبة الاختبار", "97900000-0000-4000-8000-000000000001")
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(library)
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        val signedIn = viewer.idle()
+        assertNull(signedIn.error, "Sign-in or first Browse request failed")
+        assertEquals("المشرف التجريبي", signedIn.viewerName)
+        assertEquals(3, signedIn.browse.page?.total)
+
+        withContext(Dispatchers.Main) { viewer.browse("رحلة القمر") }
+        val filtered = viewer.idle()
+        assertNull(filtered.error)
+        val result = assertNotNull(filtered.browse.page).items.single().work
+        assertEquals("رحلة القمر", result.titleAr)
+        val poster = assertNotNull(result.poster)
+        assertTrue(withContext(Dispatchers.Main) { viewer.artwork(poster.id, 320)?.isNotEmpty() == true })
+
+        withContext(Dispatchers.Main) { viewer.openWork(result.id) }
+        val workState = viewer.idle()
+        assertNull(workState.error)
+        val work = assertNotNull(workState.work?.detail)
+        val episode = work.installments.single().episodes.first()
+        withContext(Dispatchers.Main) { viewer.openEpisode(episode.id) }
+        assertEquals(episode.id, viewer.state.value.work?.episode?.id)
+        withContext(Dispatchers.Main) { viewer.back() }
+        assertEquals(work.id, viewer.state.value.work?.id)
+        withContext(Dispatchers.Main) { viewer.back() }
+        assertEquals(filtered.browse, viewer.state.value.browse)
+        withContext(Dispatchers.Main) { viewer.logout() }
+        val signedOut = viewer.idle()
+        assertNull(signedOut.error)
+        assertNull(signedOut.viewerName)
+        assertNull(signedOut.browse.page)
+        assertNull(withContext(Dispatchers.Main) { viewer.artwork(poster.id, 320) })
+
+        withContext(Dispatchers.Main) { viewer.login("friend@demo.local", "demo12345") }
+        val restricted = viewer.idle()
+        assertEquals(ViewerError.Forbidden, restricted.error)
+        assertNull(restricted.browse.page)
+        withContext(Dispatchers.Main) { viewer.logout() }
+        assertNull(viewer.idle().viewerName)
+    }
+
+    private suspend fun ViewerViewModel.idle(): ViewerState = withTimeout(20_000) {
+        state.first { !it.busy }
+    }
+}

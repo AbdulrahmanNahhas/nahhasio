@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Use the production Kotlin transport against a fresh synthetic Rust catalog.
+set -euo pipefail
+
+root="$(mktemp -d "${TMPDIR:-/tmp}/nahhasio-compose-viewer.XXXXXXXX")"
+server_pid=""
+cleanup() {
+  if [[ -n "$server_pid" ]]; then
+    kill "$server_pid" 2>/dev/null || true
+    wait "$server_pid" 2>/dev/null || true
+  fi
+  if pg_ctl -D "$root/db" status >/dev/null 2>&1; then
+    pg_ctl -D "$root/db" -m immediate -w stop >/dev/null
+  fi
+  rm -rf -- "$root"
+}
+trap cleanup EXIT
+
+cargo build --locked -p nahhasio-cli -p nahhasio-server
+initdb -D "$root/db" -U nahhasio_fixture --auth=trust --no-instructions >"$root/init.log"
+pg_ctl -D "$root/db" -l "$root/postgres.log" -o "-k $root -h '' -p 25487" -w start >/dev/null
+createdb -h "$root" -p 25487 -U nahhasio_fixture nahhasio_compose_fixture
+export DATABASE_URL="postgresql://nahhasio_fixture@localhost:25487/nahhasio_compose_fixture?host=$root"
+bin_dir="${CARGO_TARGET_DIR:-target}/debug"
+"$bin_dir/nahhasio" migrate apply --write >/dev/null
+python3 bin/development-fixtures.py "$root"
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f "$root/seed.sql"
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 <<'SQL'
+SET default_transaction_read_only = off;
+UPDATE account_content_policies SET audience = 'general' WHERE account_id = '97000000-0000-4000-8000-000000000002';
+SQL
+
+port="$(python3 - <<'PY'
+import socket
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])
+PY
+)"
+env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" NAHHASIO_BIND="127.0.0.1:$port" \
+  NAHHASIO_CONFIG_ROOT="$root/config" NAHHASIO_MEDIA_ROOT="$root/artwork" \
+  NAHHASIO_ARTWORK_CACHE_ROOT="$root/artwork-cache" \
+  "$bin_dir/nahhasio-server" >"$root/server.log" 2>&1 &
+server_pid=$!
+origin="http://127.0.0.1:$port"
+for _ in {1..50}; do
+  if curl --silent --fail "$origin/api/v1/server/info" >/dev/null; then
+    NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
+      gradle -p apps/client desktopTest --rerun --tests io.nahhasio.client.DesktopViewerServerTest
+    exit
+  fi
+  if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+  sleep 0.2
+done
+echo "Disposable catalog server did not start" >&2
+cat "$root/server.log" >&2
+exit 1

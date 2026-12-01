@@ -17,9 +17,21 @@ openApiGenerate {
     packageName.set("io.nahhasio.client.api")
     modelPackage.set("io.nahhasio.client.api.model")
     configOptions.set(mapOf("dateLibrary" to "string"))
-    inlineSchemaNameMappings.set(mapOf("ServerInfo_capabilities" to "ServerInfoCapabilities"))
+    inlineSchemaNameMappings.set(mapOf(
+        "ServerInfo_capabilities" to "ServerInfoCapabilities",
+        "CatalogEntry_watchProgress" to "CatalogEntryWatchProgress",
+        "CatalogPage_groups_inner" to "CatalogPageGroup",
+    ))
     globalProperties.set(mapOf(
-        "models" to "ServerInfo,ServerInfoCapabilities",
+        "models" to listOf(
+            "ServerInfo", "ServerInfoCapabilities", "EmailLogin", "LoginResponse", "User",
+            "CatalogPage", "CatalogPageGroup", "CatalogEntry", "CatalogEntryWatchProgress", "CatalogCriteria",
+            "WorkSummary", "WorkDetail", "UpcomingInstallment", "Installment", "Episode", "Artwork",
+            "Alias", "ArtworkAssignment", "AwardCategory", "AwardCeremony", "AwardOrganization", "AwardRecognition",
+            "Classification", "ClassificationOverrides", "Contribution", "EntityAlias", "EntityContributionRole",
+            "ExternalIds", "ExternalReference", "MediaFile", "MediaTrack", "Planet", "Relation", "ScoreSummary",
+            "Scores", "Trailer", "Vocabulary",
+        ).joinToString(","),
         "modelDocs" to "false",
         "modelTests" to "false",
     ))
@@ -55,6 +67,12 @@ kotlin {
                 implementation("io.ktor:ktor-client-mock:$ktorVersion")
             }
         }
+    }
+}
+
+tasks.named<Copy>("desktopProcessResources") {
+    from("../linux/ui/src/assets") {
+        include("brand/nahhasio.png", "fonts/IBMPlexSansArabic-*.ttf", "fonts/OFL.txt")
     }
 }
 

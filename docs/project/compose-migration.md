@@ -71,6 +71,8 @@ after the affected source screen is matched.
    previous supported contract before expanding authenticated routes. Review removed fields,
    narrowed values, new required inputs and changed success or error responses. Rehearse a
    rolling upgrade with both clients against the supported server versions.
+   The [viewer contract check](../../packages/api-contract/README.md) now compares the seven
+   connection, session, catalog and artwork endpoints in use against the 0.2.0 candidate baseline.
 2. **Desktop playback before broad UI work.** Prove local libmpv frames from Compose first and
    reuse the Rust media engine through a small native adapter. Use a moving, generated fixture
    with known audio and subtitle tracks. Compare native Wayland and XWayland as distinct

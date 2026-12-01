@@ -102,20 +102,23 @@ export const UserSchema = z.strictObject({
 });
 export type User = z.infer<typeof UserSchema>;
 
-export const LoginRequestSchema = z.union([
-  z.strictObject({
-    email: z.string(),
-    password: z.string().min(1).max(1024),
-    remember: z.boolean().optional(),
-    installationId: z.string().uuid().optional(),
-  }),
-  z.strictObject({
-    accountId: z.string().uuid(),
-    password: z.string().min(1).max(1024),
-    remember: z.boolean().optional(),
-    installationId: z.string().uuid().optional(),
-  }),
-]);
+export const EmailLoginSchema = z.strictObject({
+  email: z.string(),
+  password: z.string().min(1).max(1024),
+  remember: z.boolean().optional(),
+  installationId: z.string().uuid().optional(),
+});
+export type EmailLogin = z.infer<typeof EmailLoginSchema>;
+
+export const AccountLoginSchema = z.strictObject({
+  accountId: z.string().uuid(),
+  password: z.string().min(1).max(1024),
+  remember: z.boolean().optional(),
+  installationId: z.string().uuid().optional(),
+});
+export type AccountLogin = z.infer<typeof AccountLoginSchema>;
+
+export const LoginRequestSchema = z.union([EmailLoginSchema, AccountLoginSchema]);
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
 export const SessionSchema = z.strictObject({

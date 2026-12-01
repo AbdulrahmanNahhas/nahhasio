@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Compare the Compose viewer contract with the numbered 0.2.0 baseline."""
+
+import difflib
+import json
+import subprocess
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[3]
+CONTRACT = "packages/api-contract/openapi.json"
+BASELINE = "a0029edf90f6495a945b9267f0cc1e9ba6063ef3"
+VIEWER_PATHS = (
+    "/api/v1/server/info",
+    "/api/v1/auth/login",
+    "/api/v1/auth/session",
+    "/api/v1/auth/logout",
+    "/api/v1/catalog/browse",
+    "/api/v1/works/{id}",
+    "/api/v1/artwork/{id}",
+)
+SCHEMA_PREFIX = "#/components/schemas/"
+
+
+def normalize(value):
+    if isinstance(value, list):
+        return [normalize(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    schema = {key: normalize(item) for key, item in value.items() if key != "nullable"}
+    if set(schema) == {"allOf"} and len(schema["allOf"]) == 1:
+        schema = schema["allOf"][0]
+    if value.get("nullable"):
+        if "type" in schema:
+            schema["type"] = [schema["type"], "null"]
+            if "enum" in schema:
+                schema["enum"].append(None)
+        else:
+            schema = {"anyOf": [schema, {"type": "null"}]}
+    return schema
+
+
+def references(value):
+    if isinstance(value, list):
+        for item in value:
+            yield from references(item)
+    if isinstance(value, dict):
+        ref = value.get("$ref")
+        if isinstance(ref, str) and ref.startswith(SCHEMA_PREFIX):
+            yield ref.removeprefix(SCHEMA_PREFIX)
+        for item in value.values():
+            yield from references(item)
+
+
+def viewer_contract(document):
+    paths = {path: normalize(document["paths"][path]) for path in VIEWER_PATHS}
+    schemas = {}
+    pending = set(references(paths))
+    while pending:
+        name = pending.pop()
+        schema = normalize(document["components"]["schemas"][name])
+        if name == "LoginRequest":
+            # The current contract names the original inline alternatives for Kotlin generation.
+            schema["oneOf"] = [
+                normalize(document["components"]["schemas"][choice["$ref"].removeprefix(SCHEMA_PREFIX)])
+                if set(choice) == {"$ref"} and choice["$ref"] in {
+                    SCHEMA_PREFIX + "EmailLogin", SCHEMA_PREFIX + "AccountLogin"
+                } else choice
+                for choice in schema["oneOf"]
+            ]
+        schemas[name] = schema
+        pending.update(set(references(schema)) - schemas.keys())
+
+    # 0.2.0 clients don't send this header. Installment banners remain opt-in.
+    parameters = paths["/api/v1/catalog/browse"]["get"]["parameters"]
+    reviewed_header = {
+        "name": "Prefer",
+        "in": "header",
+        "description": "Send include=installment-banner to include banner in installment summaries.",
+        "schema": {"type": "string"},
+    }
+    if reviewed_header in parameters:
+        parameters.remove(reviewed_header)
+    installment = schemas["UpcomingInstallment"]
+    if "banner" not in installment["required"]:
+        installment["properties"].pop("banner", None)
+    security = {
+        "default": document.get("security"),
+        "schemes": document["components"]["securitySchemes"],
+    }
+    return {"paths": paths, "schemas": schemas, "security": security}
+
+
+def main():
+    baseline = json.loads(subprocess.check_output(
+        ["git", "show", f"{BASELINE}:{CONTRACT}"], cwd=ROOT, text=True,
+    ))
+    current = json.loads((ROOT / CONTRACT).read_text())
+    old_contract = viewer_contract(baseline)
+    new_contract = viewer_contract(current)
+    if old_contract != new_contract:
+        old_lines = json.dumps(old_contract, indent=2, sort_keys=True).splitlines(keepends=True)
+        new_lines = json.dumps(new_contract, indent=2, sort_keys=True).splitlines(keepends=True)
+        print("".join(difflib.unified_diff(old_lines, new_lines, "0.2.0 viewer", "current viewer")))
+        return 1
+    print(f"Compose viewer contract matches 0.2.0 across {len(VIEWER_PATHS)} paths and {len(new_contract['schemas'])} schemas.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

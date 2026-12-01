@@ -18,19 +18,25 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.TrustManagerFactory
 
-internal suspend fun probeDesktopServer(origin: String, trust: HomeCertificate?): ProbeResult {
+internal suspend fun openDesktopHttpClient(origin: String, trust: HomeCertificate?): HttpClient {
     val context = try {
         require(trust == null || origin.startsWith("https://"))
         withContext(Dispatchers.IO) { trust?.let(::homeSslContext) }
     } catch (_: GeneralSecurityException) {
-        return ProbeResult.CertificateRejected
+        throw ViewerException(ViewerError.Identity)
     } catch (_: IllegalArgumentException) {
-        return ProbeResult.CertificateRejected
+        throw ViewerException(ViewerError.Identity)
     }
+    return desktopHttpClient(context)
+}
+
+internal suspend fun probeDesktopServer(origin: String, trust: HomeCertificate?): ProbeResult {
     return try {
-        desktopHttpClient(context).use { client -> ServerProbe(client).check(origin) }
+        openDesktopHttpClient(origin, trust).use { client -> ServerProbe(client).check(origin) }
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (_: ViewerException) {
+        ProbeResult.CertificateRejected
     } catch (error: Exception) {
         if (generateSequence<Throwable>(error) { it.cause }.take(16).any { it is SSLException }) {
             ProbeResult.CertificateRejected

@@ -64,7 +64,8 @@ inspection, supported actions and tested recovery.
 | Tooling and delivery   | Cargo, Node 24 and pnpm 12, Nix/devenv, Playwright/Chromium, Vitest, Rust and PostgreSQL integration tests, GitHub Actions, Flatpak, Fedora Atomic and rootless Podman.                  |
 | Planned Android        | Shared Kotlin Multiplatform and Compose, generated Kotlin OpenAPI and Media3 ExoPlayer. Phone first, with TV separately accepted.                                                        |
 
-The [Compose project](../../apps/client/README.md) starts with a Linux connection check. Follow the
+The [Compose project](../../apps/client/README.md) previews verified library connections,
+email sign-in, and read-only Browse → Work → episode on Linux. Follow the
 [Compose migration](compose-migration.md) for target architecture and cutover.
 
 See [Rust workspace](../../Cargo.toml), [UI dependencies](../../apps/linux/ui/package.json),

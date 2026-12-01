@@ -6,12 +6,18 @@ schemas and client live in `src/generated.ts`. Kotlin models are generated into 
 
 ```sh
 devenv shell -- pnpm --filter @nahhasio/api-contract generate
+devenv shell -- python3 packages/api-contract/scripts/check_compose_compatibility.py
 devenv --profile compose shell -- gradle -p apps/client desktopTest
 ```
 
 Native Rust owns bounded HTTP transport and session secrets. Desktop UI validates native
 replies using generated schemas and feature-owned boundary schemas. No private local-admin
 credential belongs in the client. The server enforces current account/admin access per operation.
+
+The Compose compatibility check compares the current viewer endpoints and their referenced
+schemas with the numbered 0.2.0 candidate baseline. It normalizes OpenAPI nullability and explicit
+login alternatives and accounts for opt-in installment banners. Review any new difference before
+expanding the migration. Rolling upgrade and rollback remain separate installed checks.
 
 ## Contract rules
 

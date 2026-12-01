@@ -63,7 +63,7 @@ private val connectionColors = darkColorScheme(
 )
 
 @Composable
-internal fun ConnectionScreen(viewModel: ConnectionViewModel) {
+internal fun ConnectionScreen(viewModel: ConnectionViewModel, onContinue: (SavedLibrary) -> Unit) {
     val state by viewModel.state.collectAsState()
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = connectionColors) {
@@ -86,7 +86,7 @@ internal fun ConnectionScreen(viewModel: ConnectionViewModel) {
                             fontWeight = FontWeight.SemiBold,
                         )
                         if (state.adding) AddLibrary(state, viewModel)
-                        else LibraryPicker(state, viewModel)
+                        else LibraryPicker(state, viewModel, onContinue)
                         if (state.busy) {
                             Text(
                                 if (state.libraries == null) "جارٍ تحميل الاتصالات…" else "جارٍ التحقق من الاتصال…",
@@ -112,7 +112,11 @@ internal fun ConnectionScreen(viewModel: ConnectionViewModel) {
 }
 
 @Composable
-private fun LibraryPicker(state: ConnectionState, viewModel: ConnectionViewModel) {
+private fun LibraryPicker(
+    state: ConnectionState,
+    viewModel: ConnectionViewModel,
+    onContinue: (SavedLibrary) -> Unit,
+) {
     val libraries = state.libraries ?: return
     var removing by remember { mutableStateOf<SavedLibrary?>(null) }
     if (libraries.servers.isEmpty()) {
@@ -142,6 +146,20 @@ private fun LibraryPicker(state: ConnectionState, viewModel: ConnectionViewModel
                     Text("المكتبة المختارة على هذا الجهاز", fontSize = 13.sp, color = connectionColors.onSurfaceVariant)
                 }
                 if (state.checkedOrigin == library.origin) state.result?.let { ConnectionResult(it) }
+                if (selected && state.checkedOrigin == library.origin &&
+                    state.result is ProbeResult.Found && library.serverId != null
+                ) {
+                    OutlinedButton(onClick = { onContinue(library) }, enabled = !state.busy) {
+                        Text("متابعة إلى تسجيل الدخول")
+                    }
+                } else if (selected && state.result is ProbeResult.Found && library.serverId == null) {
+                    Text(
+                        if (state.result.server.serverId != null) "أعد فحص الاتصال لحفظ هوية المكتبة."
+                        else "يلزم إصدار خادم يعرّف هوية المكتبة لتسجيل الدخول.",
+                        color = connectionColors.onSurfaceVariant,
+                        fontSize = 13.sp,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { viewModel.select(library.origin) }, enabled = !state.busy) {
                         Text(if (selected) "إعادة فحص الاتصال" else "اختيار المكتبة")

@@ -43,6 +43,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The viewer contract check reads the numbered 0.2.0 baseline.
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           version: 12.9.0
@@ -58,6 +60,7 @@ jobs:
         run: python3 tools/docs/check_docs.py
       - name: Contract drift and TypeScript
         run: |
+          python3 packages/api-contract/scripts/check_compose_compatibility.py
           python3 packages/api-contract/scripts/generate.py
           git diff --exit-code -- packages/api-contract/src/generated.ts
           pnpm typecheck
