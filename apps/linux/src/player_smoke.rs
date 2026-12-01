@@ -125,12 +125,15 @@ async fn run(
     view: &webkit6::WebView,
     player: &Rc<Player>,
 ) -> Result<(), String> {
+    let started = Instant::now();
     let state = wait(player, |state| {
         state.duration > 15.0 && state.position > 0.3 && !state.tracks.is_empty()
     })
     .await?;
     eprintln!(
-        "player-smoke: loaded codec={:?} actual-hwdec={:?} tracks={}",
+        "player-smoke: clock-advanced={}ms render-calls={} codec={:?} actual-hwdec={:?} tracks={}",
+        started.elapsed().as_millis(),
+        player.render_count(),
         state.video_codec,
         state.hwdec,
         state.tracks.len()

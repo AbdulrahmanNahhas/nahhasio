@@ -364,6 +364,13 @@ assertions. The November 5 fresh binary/bundle run passed; inspect the retained 
 Physical input, actual YouTube availability, OCI/Flatpak builds and installed worker/update/restore
 acceptance remain separate from these fixtures.
 
+The same build enables `--torrent-smoke` with the generated video. It starts isolated loopback
+peers and gives the leecher a magnet so the diagnostic exercises metadata lookup before file
+selection and gateway playback. The log separates magnet-to-metadata, the first verified range,
+the HTTP range response, the player request, and player clock advancement. The range probes
+warm the start of the file. Render calls show renderer activity. Confirm visible frames
+separately with the synthetic video, including the windowed and fullscreen round trip.
+
 The November 6 review adds `episode-media.spec.ts` (six file states, focus restoration, mixed
 seasons, unsaved-episode guards and language inheritance) and `media-tour.spec.ts` (folder/upload/
 YouTube mapping, jobs, saved works, videos and storage). Set `NAHHASIO_UI_TEST_PORT=23113` while
