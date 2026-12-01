@@ -41,6 +41,7 @@ import { ImageAssignmentDialog } from "./image-assignment";
 import { ImageDelete } from "./image-delete";
 import {
   fileSize,
+  imageDeleteBlockMessage,
   roleLabel,
   healthLabel,
   ownerLink,
@@ -167,7 +168,7 @@ function DetailBody({
         </Alert>
       </div>
     );
-  const { asset, assignments } = image.data;
+  const { asset, assignments, deleteBlockedReason } = image.data;
   return (
     <div className="mx-auto grid w-full max-w-400 gap-5 p-4 sm:p-6 lg:grid-cols-3">
       <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-1">
@@ -223,12 +224,19 @@ function DetailBody({
           </Badge>
           <ImageDelete
             asset={asset}
+            blockedReason={deleteBlockedReason}
             onDeleted={async () => {
               onClose();
               await onChanged();
             }}
           />
         </div>
+        {!assignments.length && deleteBlockedReason && (
+          <Alert>
+            <AlertTitle>الصورة محمية من الحذف</AlertTitle>
+            <AlertDescription>{imageDeleteBlockMessage(deleteBlockedReason)}</AlertDescription>
+          </Alert>
+        )}
         <p className="text-xs text-muted-foreground">
           فحص توفر الملف وصلاحية قراءته وحجمه؛ لا يفحص فساد محتوى الصورة.
         </p>

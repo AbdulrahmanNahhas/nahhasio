@@ -516,6 +516,19 @@ test("a stale server name can reload the current settings", async ({ page }) => 
   await expect(page.getByLabel("اسم الخادم", { exact: true })).toHaveValue("اسم غيّره مدير آخر");
 });
 
+test("image details explain retained revision protection before deletion", async ({ page }) => {
+  await page.goto("/#/admin/images");
+  await page.getByRole("button", { name: "تفاصيل fixture-2.jpg", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "تفاصيل الصورة" });
+  await expect(details.getByText("الصورة محمية من الحذف", { exact: true })).toBeVisible();
+  await expect(
+    details.getByText("تحتاج إحدى المراجعات المحفوظة إلى هذه الصورة لاستعادة بيانات العمل."),
+  ).toBeVisible();
+  await expect(
+    details.getByRole("button", { name: "حذف fixture-2.jpg", exact: true }),
+  ).toBeDisabled();
+});
+
 test("library actions cleanup requires preview and confirmation and excludes protected images", async ({
   page,
 }) => {

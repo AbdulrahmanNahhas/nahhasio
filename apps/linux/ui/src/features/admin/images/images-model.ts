@@ -66,3 +66,16 @@ export function healthLabel(health: ImageAsset["health"]) {
     "deletion-error": "خطأ حذف سابق",
   }[health];
 }
+
+export function imageDeleteBlockMessage(reason: string) {
+  if (reason.endsWith("Artwork is needed by retained revisions")) {
+    return "تحتاج إحدى المراجعات المحفوظة إلى هذه الصورة لاستعادة بيانات العمل.";
+  }
+  if (reason.endsWith("Artwork has derived variants")) {
+    return "توجد نسخ مشتقة من هذه الصورة تعتمد على سجلها.";
+  }
+  if (reason.endsWith("Artwork has assignments")) {
+    return "أزل روابط الصورة الحالية قبل حذفها.";
+  }
+  return reason;
+}

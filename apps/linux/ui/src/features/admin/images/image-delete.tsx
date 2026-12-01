@@ -17,14 +17,16 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { RegisteredImage } from "@/features/editor/registered-image";
 
-import type { ImageAsset } from "./images-model";
+import { imageDeleteBlockMessage, type ImageAsset } from "./images-model";
 import { deleteImage, imageOptions } from "./images.queries";
 
 export function ImageDelete({
   asset,
+  blockedReason,
   onDeleted,
 }: {
   asset: ImageAsset;
+  blockedReason?: string | null;
   onDeleted: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -36,14 +38,22 @@ export function ImageDelete({
       await onDeleted();
     },
   });
+  const reason = detail.data?.deleteBlockedReason;
+  const error = deletion.error?.message ?? detail.error?.message;
   return (
     <>
       <Button
         variant="ghost"
         size="icon-sm"
         aria-label={`حذف ${asset.fileName}`}
-        disabled={asset.assignmentCount > 0}
-        title={asset.assignmentCount > 0 ? "أزل الروابط قبل الحذف" : "حذف من المكتبة"}
+        disabled={asset.assignmentCount > 0 || Boolean(blockedReason)}
+        title={
+          blockedReason
+            ? imageDeleteBlockMessage(blockedReason)
+            : asset.assignmentCount > 0
+              ? "أزل الروابط قبل الحذف"
+              : "حذف من المكتبة"
+        }
         onClick={() => {
           deletion.reset();
           setOpen(true);
@@ -71,14 +81,10 @@ export function ImageDelete({
             alt={asset.fileName}
             className="h-40 w-full rounded-xl bg-muted"
           />
-          {(detail.isError || detail.data?.deleteBlockedReason || deletion.isError) && (
-            <Alert variant="destructive">
-              <AlertTitle>تعذّر حذف الصورة</AlertTitle>
-              <AlertDescription>
-                {deletion.error?.message ??
-                  detail.error?.message ??
-                  detail.data?.deleteBlockedReason}
-              </AlertDescription>
+          {(error || reason) && (
+            <Alert variant={error ? "destructive" : "default"}>
+              <AlertTitle>{error ? "تعذّر حذف الصورة" : "الصورة محمية من الحذف"}</AlertTitle>
+              <AlertDescription>{imageDeleteBlockMessage(error ?? reason ?? "")}</AlertDescription>
             </Alert>
           )}
           <AlertDialogFooter>
