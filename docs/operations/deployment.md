@@ -7,7 +7,7 @@ use Operations and the installed host handoff for later evidence. The original h
 excluded player/provider verification and the later direct-media work. A source change or release
 artifact alone does not establish runtime acceptance or authorize a live change.
 
-## Release preparation status
+## Historical 0.1.0 release preparation
 
 [Run 40210314390](https://github.com/AbdulrahmanNahhas/nahhasio/actions/runs/40210314390) passed
 for commit `e536d4776348766939382e9082df7289872a2c06`: server image, offline client sources,
@@ -61,12 +61,12 @@ scripts are outside the OCI image. Version 0.1.1 adds coordinated signed host-to
 atomic selection, rollback and post-job worker reload. The original 0.1.0 worker needs the
 [one-time bootstrap upgrade](../releases/0.1.1.md); subsequent compatible updates use the worker.
 
-## 0.2.0 operations continuation (source; not yet installed)
+## 0.2.0 operations continuation (historical source checkpoint)
 
-Historical source checkpoint; see the [later family-PC cutover record](family-server.md) for
-what was installed and verified on 2026-11-07.
+The [numbered 0.2.0 cutover](family-server.md#numbered-020-upgrade--2026-11-28) records
+the later installation and acceptance limits.
 
-The current source adds an explicitly reviewed schema upgrade using a verified restored database,
+This checkpoint added an explicitly reviewed schema upgrade using a verified restored database,
 retained previous database/image and interrupted-switch recovery. Compatible updates remain a
 separate action. Backup schedule/retention controls now use host-owned fixed operations rather
 than placeholders. Older installations advertise no such capabilities and need the one-time signed
@@ -200,12 +200,10 @@ verify Fedora mounts/SELinux, trusted LAN/local login, reboot persistence and in
 updates. These checks concern delivery/recovery; no player/provider test phase is required
 for this release. No live cutover or remote release publication is implied by this checklist.
 
-## Deferred remote operator CLI
+## Catalog operator access
 
-Aqua chose a CLI on Shadow configured with the server HTTPS address and an API key for routine
-catalog editing. Implement this later using scoped/revocable keys, explicit server authorization,
-auditing and existing catalog validation/dry-run semantics. PostgreSQL stays private. The current
-host `operator` command is local maintenance, not this remote API client.
+Use [catalog editing over HTTPS](catalog-operator.md) for the available family editor workflow
+and the planned scoped operator CLI. Host maintenance still uses the direct PostgreSQL operator.
 
 ## Coordinated server and host-tool updates
 

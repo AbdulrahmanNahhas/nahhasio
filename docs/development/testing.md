@@ -204,6 +204,11 @@ public torrent-transfer success is not established. Report current facts instead
 pass/fail statements as current results. Flatpak/cross-machine deployment and server-file playback
 need dedicated acceptance on the relevant packaged and installed artifacts.
 
+For the reported Fedora windowed embed and intermittent torrent black video, use the
+[playback stability plan](../project/viewer-plan.md#linux-playback-stability). Record the source
+path, rendered video in windowed mode, first visible frame, and fullscreen return separately
+from GTK/WebKit page-load or player-state checks.
+
 ## Desktop renderer compatibility
 
 CPU rendering and shared-memory presentation default only on NixOS outside Flatpak, where the
@@ -280,10 +285,11 @@ The existing disposable profile suite also verifies shared diagnostics against o
 
 ## Hosting and release acceptance
 
-The current release excludes player/provider testing. Use isolated data to verify rootless Fedora
-mounts/SELinux, localhost/LAN TLS/login, reboot persistence, backup/restore equality and interruption
-recovery, failed updates, schema compatibility and signed-artifact rejection. Then accept the
-installed Flatpak and host update path. Static/source checks do not prove the complete SDK build.
+For hosting acceptance, use isolated data to verify rootless Fedora mounts/SELinux, localhost/LAN
+TLS/login, reboot persistence, backup/restore equality and interruption recovery, failed updates,
+schema compatibility and signed-artifact rejection. Then accept the installed Flatpak and host
+update path. Playback and provider checks have their own acceptance above. Static/source checks
+do not prove the complete SDK build.
 
 ```sh
 devenv shell -- python3 -m unittest discover -s packaging/release -p test_release.py -v

@@ -53,8 +53,9 @@ files and their actual readiness remain device-owned; this table is not a server
 link assets to owners/roles. Keep asset identities while moving artwork storage to the server.
 Image variants are not a reason to create another independent artwork identity history.
 
-Jellyfin mappings are optional external links. `background_jobs` and `editorial_revisions` are
-existing building blocks; inspect contracts before treating them as complete production services.
+Jellyfin mappings are historical records. `background_jobs` and `editorial_revisions` support
+specific services. See [service ownership](service-ownership.md) for current consumers and
+[pre-Android migration](pre-android-migration.md) for planned legacy dubbing and schema review.
 
 ## Three storage owners and an explicit source policy
 
@@ -83,7 +84,8 @@ is required to browse data already saved on the device.
 ./bin/nahhasio stats
 ```
 
-Use the nahhasio-db skill. Raw CLI SQL is read-only by default. Do not export session/password
+Use the nahhasio-db skill. Routine authorized family edits start with the
+[HTTPS catalog editor](../operations/catalog-operator.md). Raw CLI SQL is read-only by default. Do not export session/password
 rows or log secrets during inspection. PostgreSQL is canonical; the sole schema history is
 `packages/database/drizzle/`.
 

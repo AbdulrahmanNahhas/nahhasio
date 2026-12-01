@@ -2,19 +2,21 @@
 
 [Documentation index](../README.md) · [Feature backlog](features.md) · [Deployment](../operations/deployment.md)
 
-**On this page:** [0.2.0 plan](#020-release-plan) · [0.2.1–0.2.5 ideas](#02x-follow-ups) · [0.3.0 Android plan](#030-android-plan) · [Foundation shortlist](#01-alpha-foundation-shortlist--catalog-first) · [Task inventory](#task-inventory)
+**On this page:** [0.2.0 plan](#020-release-plan) · [0.2.x delivery plan](0.2x-plan.md) · [0.2.x follow-ups](#02x-follow-ups) · [Unassigned work](#future-work-promote-selectively) · [After 0.2.5](#after-025) · [0.2.5 Android plan](android.md) · [Foundation shortlist](#01-alpha-foundation-shortlist--catalog-first) · [Task inventory](#task-inventory)
 
 Use this as a planning inventory, not a release gate or implementation audit. For the latest
 recorded rollout and verification limits, use [Operations](../operations/runbook.md) and the
 [family-server handoff](../operations/family-server.md).
 
-**Next numbered release: 0.2.0.** The 0.1 Alpha foundation and long-term inventory follow below.
+**Current source milestone is 0.2.0.** Use the [0.2.x delivery plan](0.2x-plan.md) for proposed phases
+through 0.2.5. The 0.1 Alpha foundation and long-term inventory follow below.
 [Project overview](overview.md) owns confirmed scope. The inventory includes long-term work
 beyond the numbered milestones. The delivered catalog and viewing experience runs in native
 app packages.
 
-For the short page-by-page product checklist, see [Features](features.md). This document
-retains implementation, storage, deployment and acceptance tasks.
+The [0.2.0 inventory](current-product.md) lists source features, technology and migrations.
+[Features](features.md) tracks page-level work. This roadmap retains the stable implementation,
+storage, deployment and acceptance tasks.
 
 ## Status and use
 
@@ -30,8 +32,8 @@ retains implementation, storage, deployment and acceptance tasks.
 ## 0.2.0 release plan
 
 The [0.2.0 release notes](../releases/0.2.0.md) record the source changes and upgrade path.
-Packaged release checks and publication review still apply. See [verification](../development/testing.md)
-for the applicable acceptance scope.
+See the [numbered upgrade checkpoint](../operations/family-server.md#numbered-020-upgrade--2026-11-28)
+for installed evidence and the [verification guide](../development/testing.md) for remaining acceptance.
 
 1. **Awards page — implemented in source.** Home links to an awards directory with recent winning
    works and individual archives grouped by year and category.
@@ -45,22 +47,21 @@ for the applicable acceptance scope.
 
 ## 0.2.x follow-ups
 
-- **0.2.1 candidate — airing and releases.** Make dated episodes and movies automatically eligible
-  for viewing on release. Keep release status separate from playable source availability,
-  including upcoming and undated entries. Confirm the additional movie-specific change later.
-- **0.2.5 idea — private cloud catalog and local sync.** Keep the home PostgreSQL database and
-  original artwork authoritative. Explore a private hosted catalog, optimized artwork, and an
-  authenticated API for app and web browsing while the home server is off. Start with a
-  **Sync now** action that publishes a complete revision. Explore per-account tracking sync next.
-  Home-server files and media jobs still depend on the home server.
+The [delivery plan](0.2x-plan.md) sequences the [Compose migration](compose-migration.md) alongside
+the viewer, catalog, and admin work and proposes [family access controls](account-access-plan.md)
+for 0.2.4. It targets Android phone
+in 0.2.5, with TV subject to acceptance. Earlier proposals remain
+available for review without release assignments.
 
-## 0.3.0 Android plan
-
-Ship the first Android phone client as a signed APK on GitHub Releases. Target Android TV in
-the same milestone using the shared Arabic RTL viewing UI, with physical-remote acceptance
-before listing TV as supported. The first APK prioritizes catalog browsing, tracking, and
-playback of linked server files. The [Android plan](android.md) defines the playback and
-packaging approach, plus the follow-up experiments for torrents and offline video.
+- **Airing and releases.** Use the [airing plan](airing-plan.md) for 0.2.1 release behavior,
+  0.2.2 provider refresh, and later following and reminders.
+- **Operator and legacy data.** Use the [HTTPS operator plan](../operations/catalog-operator.md)
+  and the [pre-Android migration plan](../catalog/pre-android-migration.md).
+- **Private cloud catalog and local sync.** Keep the home PostgreSQL database and original artwork
+  authoritative. Explore a private hosted catalog, optimized artwork, and an authenticated API for
+  app and web browsing while the home server is off. Start with a **Sync now** action that publishes
+  a complete revision. Explore per-account tracking sync next. Home-server files and media jobs
+  still depend on the home server.
 
 ## 0.1 Alpha foundation shortlist — catalog first
 
@@ -88,8 +89,8 @@ services, rehearse recovery, transfer the verified catalog, then verify reboot/L
 and Rust-service foundations are implemented. The earlier hosting checkpoint excluded playback
 and provider testing. Use the release-specific verification scope for current claims.
 
-The future remote operator CLI uses a server URL and API key from Shadow, backed by authorized
-HTTPS catalog operations. It is deferred; the existing CLI is still a direct-database operator.
+Use [catalog editing over HTTPS](../operations/catalog-operator.md) for routine authorized
+operations and the planned 0.2.2 CLI. The existing direct operator still uses PostgreSQL.
 
 ## Saved-work and playback requirements clarified by Aqua
 
@@ -112,17 +113,49 @@ source-policy overrides or offline ratings/notes mutations in the initial scope.
 
 ## Future work: promote selectively
 
-Complete remaining catalog/admin pages; provider imports and asset tools;
-advanced maintenance/revisions/restoration; durable server acquisition; offline sync; automatic
-subtitle retrieval; optional future transcoding; richer profiles/policies; statistics/graphs;
-production update automation and mature release compatibility. These are valuable backlog items,
-not prerequisites for every Alpha checkpoint.
+The [task inventory](#task-inventory) and [feature backlog](features.md) both contain unassigned
+work. An open item can represent source implementation awaiting acceptance, a design decision,
+or a missing feature. Use the [current inventory](current-product.md) and owning source to tell
+which applies before planning more implementation.
 
-LAN is the confirmed initial network scope for Linux and the planned Android clients.
-Public access and VPN remain future work.
-Guided explicit Alpha upgrades are the default; scheduled automatic upgrades can follow recovery.
-The initial accounts are admin and family user; more profiles/policy systems are optional future.
-The former Jellyfin integration is replaced by direct Nahhasio delivery; installed media acceptance remains separate from source checks.
+### Fold into the path to 0.2.5
+
+| Checkpoint                          | Backlog work to promote                                                                                                                                                                                                                                                                        | Evidence to collect                                                                                                                                                                                       |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0.2.0 baseline → 0.2.1**          | Complete installed login and linked-file playback, update and recovery rehearsal, and the [Linux playback work](viewer-plan.md#linux-playback-stability). Validate the first Compose connection slice, release rollover and the fourth risk.                                                   | Record installed Arabic subtitle and input checks, torrent startup and visible frames, and the Fedora windowed/fullscreen round trip. Keep source, fixture, packaged and installed observations distinct. |
+| **0.2.2 admin and providers**       | Promote actionable missing-data and unassessed-risk queues, field-level provider provenance, studio-to-Discover, validation links, partial-failure recovery, and one scoped HTTPS edit from a fresh agent session. Establish a selective schedule refresh with review and an audit trail.      | One film, one ambiguous series, duplicate and stale review, provider outage and revoked scope. Measure repeated typing and steps from search through verification.                                        |
+| **0.2.3 viewer and external pilot** | Promote predictable search → Work → Back, useful availability/error states, progress reconciliation for an explicit played/unplayed change, and performance checks on Home and shelf expansion. Prove one permitted external film and account-owned shelf before expanding sources or layouts. | Compare two accounts and two clients, narrow RTL, missing artwork, offline or failed source, and cold/warm request and image sizes.                                                                       |
+| **0.2.4 compatibility and access**  | Promote inventory of unsupported schema and API surfaces, restored legacy dubbing/data migration, effective audience/access checks, and client/server capability discovery. Add remote browsing only after the local checks pass.                                                              | Compare identity, permissions, tracked progress, media and artwork across a restored upgrade. Verify a supported old client and the new API. Exercise a real revoke and denial through a direct link.     |
+| **0.2.5 phone**                     | Promote install/update, playback handoff, useful offline or unavailable states, connection identity, subtitle/audio and progress acceptance.                                                                                                                                                   | Signed APK, supported server contract, phone hardware, narrow/short viewport, actual media. TV remains a separate hardware result.                                                                        |
+
+Tie these to the relevant existing families of tasks under [accounts](#02-authentication-accounts-profiles-and-permissions),
+[editors](#06-complete-work-structure-bulk-and-json-editors),
+[providers](#08-provider-configuration-and-metadata-imports),
+[desktop](#15-desktop-viewing-and-administration-experience),
+[operations](#16-server-operations-and-backups), and
+[acceptance](#20-consolidated-acceptance-and-website-retirement). Keep implementation detail in
+the [delivery plan](0.2x-plan.md) and the linked owning documents.
+
+## After 0.2.5
+
+The following groups are proposed priorities without release numbers. Reorder them using
+family usage and acceptance results from the first Android release.
+
+| Priority                                    | Work to consider                                                                                                                                                                                                                                            | When it is worth doing                                                                                                                                                                 |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stabilize Linux and Android**             | Resume reliability, device/session management, accessibility and low-data display, useful connection diagnostics, reminder controls, and core offline progress recovery. Promote Android TV if it missed 0.2.5. Evaluate the iOS host and player afterward. | Fix issues observed on supported packaged clients first. TV depends on a usable remote and actual playback on hardware.                                                                |
+| **Expand personal and family organization** | Manual and rule-based lists, list sharing with visible audiences, reversible import of personal lists/history, personal calendar and notifications, richer history and watch statistics.                                                                    | Define scope, deduplication and account permissions before syncing or sharing saved state. Keep editorial scores distinct from personal and external ratings.                          |
+| **Deepen catalog operations**               | More provider-assisted workflows, periodic refresh for enrolled works, reviewed episode refresh and clipping/crop previews, vocabulary and entity merges, revision restore, and durable repair jobs.                                                        | Measure time saved and preserve provenance. Promote sources only when the free shared-server model covers the intended use and the provider fills a demonstrated gap.                  |
+| **Broaden media support**                   | Android device downloads and saved offline metadata, additional subtitle matching, supported add-on catalogs or streams, and optional remote playback.                                                                                                      | Verify device storage, conflicts, format and network behavior separately. Consider transcoding only if supported clients, real files or bandwidth measurements show a need.            |
+| **Evaluate private hosted access**          | A read-only private catalog snapshot with optimized artwork and explicit **Sync now**; later consider tracking synchronization.                                                                                                                             | Start after validating private remote access to the live server. Define freshness, grants, backups and revisions. Keep one canonical catalog and preserve home-server media ownership. |
+| **Evaluate more clients**                   | A dedicated authenticated web viewer, Windows/macOS, or other platforms.                                                                                                                                                                                    | Use real family demand, secure credential/media storage and a supported playback path to decide. The public product site stays independent.                                            |
+
+A few experiments can inform these priorities without expanding the 0.2.5 gate. Measure a long
+Arabic title at large text size, compare small and full poster requests on a slow connection,
+and measure import-review steps before designing more automation. The
+[media tooling research](media-tooling-research.md#what-to-try-and-when) records API and tool
+trials for these phases. Use approved disposable data
+and existing fixtures to keep the comparison repeatable.
 
 ## Suggested long-term grouping
 

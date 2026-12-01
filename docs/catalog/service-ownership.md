@@ -16,7 +16,8 @@ have separate scope. Read the table below as a source-level map.
 Generic schema visibility and bounded table reads are available through inspection. Feature-specific
 read, write and enforcement support vary. Keep credentials and private rows out of projections.
 When reviewing possible removals, check schema constraints, runtime SQL, profile activity, admin
-inspection, generic CLI access, recovery tools and actual retained data before proposing a migration.
+inspection, generic CLI access, recovery tools and actual retained data before proposing a migration. The [pre-Android migration plan](pre-android-migration.md)
+records the candidate review and acceptance boundary.
 
 | Tables                                                                                                                                                                                                   | Owner and current use                                                                                                                                                                  |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

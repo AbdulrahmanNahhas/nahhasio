@@ -50,7 +50,8 @@ heavily on LLMs while building it, including **Claude Opus 5** and **GPT 6 Sol**
 
 The public gallery is awaiting demo captures. The [website guide](apps/website/README.md)
 documents the current build and screenshot wiring. Phone-width layouts are previews of the
-shared interface. Android phone and TV delivery are in the [0.3.0 plan](docs/project/android.md).
+current shared interface. The [Compose migration](docs/project/compose-migration.md) starts
+with Linux and targets a phone APK in 0.2.5. TV support depends on hardware testing.
 
 ## Highlights
 

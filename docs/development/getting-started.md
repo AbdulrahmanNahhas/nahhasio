@@ -53,25 +53,26 @@ separate step. UI SDK's installed documentation follows the installed package ve
 
 ## Repository map
 
-| Path                           | Responsibility                                                                                                                        |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| apps/server                    | Rust/Axum/SQLx authentication, bounded catalog/viewer API and authorized administration                                               |
-| apps/linux/src                 | GTK/WebKit lifecycle, contained assets, native network/session, player/device media                                                   |
-| apps/linux/ui                  | Shared React/Vite viewing and admin UI for GTK and the local browser preview                                                          |
-| apps/website                   | Static public product site and guides, built with its own `build:site` command                                                        |
-| crates/client-core             | UI-independent client policies/models, shared errors, preferences, byte ranges and storage-layout rules                               |
-| crates/native-player           | Isolated GTK/libmpv adapter and diagnostic examples                                                                                   |
-| crates/media-transfer          | UI-independent torrent engine and durable device state                                                                                |
-| crates/catalog-core            | Shared Rust database pool, schema discovery, local operator operations, redaction and explicit Drizzle-compatible migration execution |
-| crates/cli                     | Compiled `nahhasio` operator binary; database/migrations, whole-work documents and shared editor operations                           |
-| packages/api-contract          | Single OpenAPI definition, generator and validated TypeScript contract                                                                |
-| packages/contracts             | Shared work/editor schemas and domain contracts                                                                                       |
-| packages/database              | PostgreSQL schema, sole Drizzle migration ledger, explicit recovery tools                                                             |
-| packages/domain, packages/i18n | Scoring/policy/taxonomy and labels                                                                                                    |
-| packaging/                     | Flatpak, server images, installers and release tooling                                                                                |
-| docs/                          | Development, architecture, operations and release guides                                                                              |
-| tools/catalog-reference        | Development-only TypeScript export/report oracle and acceptance scripts                                                               |
-| tools/typescript/              | Base TypeScript compiler options inherited explicitly by shared and reference packages                                                |
+| Path                                       | Responsibility                                                                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| apps/server                                | Rust/Axum/SQLx authentication, bounded catalog/viewer API and authorized administration                                               |
+| apps/linux/src                             | GTK/WebKit lifecycle, contained assets, native network/session, player/device media                                                   |
+| apps/linux/ui                              | Shared React/Vite viewing and admin UI for GTK and the local browser preview                                                          |
+| [apps/client](../../apps/client/README.md) | Kotlin Multiplatform and Compose replacement client. Use the Compose development profile for the desktop target.                      |
+| apps/website                               | Static public product site and guides, built with its own `build:site` command                                                        |
+| crates/client-core                         | UI-independent client policies/models, shared errors, preferences, byte ranges and storage-layout rules                               |
+| crates/native-player                       | Isolated GTK/libmpv adapter and diagnostic examples                                                                                   |
+| crates/media-transfer                      | UI-independent torrent engine and durable device state                                                                                |
+| crates/catalog-core                        | Shared Rust database pool, schema discovery, local operator operations, redaction and explicit Drizzle-compatible migration execution |
+| crates/cli                                 | Compiled `nahhasio` operator binary; database/migrations, whole-work documents and shared editor operations                           |
+| packages/api-contract                      | Single OpenAPI definition, generator and validated TypeScript contract                                                                |
+| packages/contracts                         | Shared work/editor schemas and domain contracts                                                                                       |
+| packages/database                          | PostgreSQL schema, sole Drizzle migration ledger, explicit recovery tools                                                             |
+| packages/domain, packages/i18n             | Scoring/policy/taxonomy and labels                                                                                                    |
+| packaging/                                 | Flatpak, server images, installers and release tooling                                                                                |
+| docs/                                      | Development, architecture, operations and release guides                                                                              |
+| tools/catalog-reference                    | Development-only TypeScript export/report oracle and acceptance scripts                                                               |
+| tools/typescript/                          | Base TypeScript compiler options inherited explicitly by shared and reference packages                                                |
 
 The installed Rust server executes all editor, provider and artwork operations through
 `crates/catalog-core/src/editor`; it does not launch Node or load TypeScript source. The private
@@ -493,6 +494,6 @@ constraints, docs links, interfaces, and acceptance criteria. Prefer isolated ex
 progressive hints. Explain relevant ownership, lifetimes, errors and async behavior during review.
 Keep the working app runnable and give full solutions when explicitly requested.
 
-The future remote operator CLI will use a server URL and API key over HTTPS from Shadow. It is
-not implemented by the current direct-database CLI or installed host wrapper. See the deferred
-boundary in [PROJECT](../project/overview.md).
+The [HTTPS catalog operator guide](../operations/catalog-operator.md) covers routine family
+operations through the existing editor and the planned scoped remote CLI. The current
+direct-database CLI and installed host wrapper remain distinct.

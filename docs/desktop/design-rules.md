@@ -7,6 +7,10 @@ Tailwind 4 and official shadcn Base UI. `components.json` uses `base-maia`/Mist;
 and Aqua's reviewed source/screens are authoritative. Old purple/Nova/website palette plans are
 superseded. Preserve current design during technical changes.
 
+The [Compose visual parity process](../project/compose-migration.md#visual-parity) uses this
+React app as the baseline for each ported screen. Take colors, type, composition, assets, and
+interactions from the reviewed Nahhasio implementation at the same viewport and state.
+
 ## Design the journey before styling
 
 Identify the primary task and order sections by what the viewer needs next. Review the whole

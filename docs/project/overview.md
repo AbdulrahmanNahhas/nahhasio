@@ -17,8 +17,10 @@ interface, with TanStack Router/Query and official shadcn Base UI Maia/Mist comp
 installed server and operator CLI are Rust-only. Node/pnpm and Nix/devenv are development/build
 tools. The [static website source](../../apps/website/README.md) is for product information and
 documentation. Linux Flatpak remains the viewing and administration client for 0.2.0.
-[Android phone and Android TV](android.md) are planned for 0.3.0, with signed APKs
-distributed through GitHub Releases first.
+The [0.2.x delivery plan](0.2x-plan.md) covers viewer and admin improvements.
+The [Compose migration](compose-migration.md) defines the replacement client for Linux and mobile.
+The [Android phone app](android.md) targets 0.2.5 as a signed APK on GitHub Releases. Android TV
+is an optional target for the same milestone.
 
 The current release covers rootless hosting, coordinated backup/restore, catalog transfer,
 independent laptop development, signed server/Flatpak delivery and app maintenance controls.
@@ -30,7 +32,8 @@ for the acceptance procedure.
 ## Family use and ownership
 
 - Initial access is on the home network, often on the server PC connected to the TV. Public
-  access/VPN, other client platforms and advanced family profiles are future work.
+  access/VPN, advanced family profiles and [private remote browsing](account-access-plan.md) are
+  future work.
 - Initial accounts are administrator and family user. Keep account, viewing profile, device,
   server identity and library policy distinct.
 - PostgreSQL owns catalog records, identities, links, editorial notes/scores, permissions and
@@ -77,7 +80,8 @@ and archived/in-review/approved records retain their existing visibility rules.
 
 Editorial language badges have a work default and nullable installment overrides. Each installment
 shows its effective languages; the work page shows the union. They do not set viewing/audio/source
-preferences. Legacy dub languages and notes remain whole-work records; contributions can identify
+preferences. Legacy dub languages and notes remain whole-work records pending the
+[pre-Android migration](../catalog/pre-android-migration.md); contributions can identify
 dubbing studios and credit languages. Each work has at most one planet. Trailers use validated YouTube IDs. Episode
 stills are registered server artwork attached to episode UUIDs. Do not introduce edition systems,
 alternate episode listings or extra availability labels.
@@ -96,12 +100,9 @@ rollback. The app requests self-updates through Flatpak; Software handles fallba
 still owns automatic-update policy. Startup never
 migrates or seeds; schema and PostgreSQL major upgrades are explicit maintenance.
 
-A future operator CLI will run on Shadow and connect to the server over authenticated HTTPS
-using a server address and an API key. It is deferred, not currently implemented. Its design
-should use scoped, revocable credentials, server authorization/auditing and the same guarded
-catalog services. It must not expose PostgreSQL credentials, arbitrary SQL or host commands over
-the network. The existing direct-database Rust CLI remains available for local development and
-explicit host maintenance; SSH is not the desired routine catalog-editing workflow.
+The [HTTPS operator guide](../operations/catalog-operator.md) routes routine authorized
+catalog editing through the existing server editor. The scoped remote CLI is planned for 0.2.2.
+The direct-database Rust CLI remains available for local development and explicit host maintenance.
 
 ## Working guides
 
@@ -111,4 +112,5 @@ explicit host maintenance; SSH is not the desired routine catalog-editing workfl
 - [Testing](../development/testing.md): isolated checks and acceptance limits.
 - [Operations](../operations/runbook.md): runtime configuration, trust and recovery.
 - [Deployment](../operations/deployment.md): hosting sequence and remaining acceptance.
-- [Features](features.md) and [roadmap](roadmap.md): proposed backlog, not completion claims.
+- [Current product inventory](current-product.md): implemented features, technology and migrations.
+- [Feature checklist](features.md) and [roadmap](roadmap.md): release candidates and unassigned work.

@@ -7,7 +7,9 @@
 This is a planning inventory started on 2026-10-25. Checked items describe source or
 checkpoint implementation. Open items may still need a narrower implementation or acceptance
 review. Use [Client behavior](../desktop/behavior.md) for present-day flows and
-[Testing](../development/testing.md) for the applicable checks.
+[Testing](../development/testing.md) for the applicable checks. The [0.2.x delivery plan](0.2x-plan.md)
+links the detailed viewer and administration proposals. See the [0.2.0 inventory](current-product.md)
+for implemented features and technologies.
 
 ## Shared UI and Navigation
 
@@ -47,7 +49,7 @@ review. Use [Client behavior](../desktop/behavior.md) for present-day flows and
 - [x] Featured works
 - [x] Catalog shelves
 - [x] Planet shelves
-- [ ] Continue watching
+- [x] Continue Watching shelf in source
 - [ ] Recently watched
 - [ ] Saved works
 - [ ] Available on this device
@@ -185,6 +187,7 @@ review. Use [Client behavior](../desktop/behavior.md) for present-day flows and
 - [x] Upcoming releases
 - [x] Year/month/season selection
 - [x] Works/parts/episodes filters
+- [ ] Unified release eligibility and schedule refresh — [Airing plan](airing-plan.md)
 - [ ] Personal follow list
 - [ ] Release reminders
 - [ ] Available-on-server badges
@@ -551,6 +554,8 @@ review. Use [Client behavior](../desktop/behavior.md) for present-day flows and
 
 ## Admin Studios Page
 
+- [ ] Browse provider works from a studio, open reviewed references and prefill a work draft — [Discovery plan](provider-plan.md#browse-all-works-from-a-studio)
+
 - [x] Paginated grid/table, search, filters and most-works default sort
 - [x] Create/edit identity and aliases in a single Drawer
 - [x] Logo upload/selection and square artwork cards
@@ -789,7 +794,7 @@ review. Use [Client behavior](../desktop/behavior.md) for present-day flows and
 - [ ] Server download/import/delete permissions
 - [ ] Device/offline access permissions
 - [ ] Explain denied operations
-- [ ] Family/child restrictions — future
+- [ ] Enforced family content restrictions — [Family access](account-access-plan.md)
 - [ ] Review permission changes
 
 ## Admin Devices and Sessions Page
@@ -847,7 +852,7 @@ review. Use [Client behavior](../desktop/behavior.md) for present-day flows and
 - [ ] Provider connection settings
 - [ ] Test credentials/connections
 - [ ] Subtitle provider settings
-- [ ] Optional Jellyfin connection
+- [ ] Shared discovery providers and catalog add-ons — [Provider plan](provider-plan.md)
 - [ ] Library/item matching status
 - [ ] Rescan/reconnect actions
 - [ ] Explain unavailable services
@@ -899,7 +904,8 @@ review. Use [Client behavior](../desktop/behavior.md) for present-day flows and
 
 ## Future Clients
 
-- [ ] Android phone and Android TV — [0.3.0 plan](android.md)
+- [ ] Android phone client — [0.2.5 plan](android.md)
+- [ ] Android TV, pending physical-device acceptance — [Android plan](android.md)
 
 - [ ] Windows
 - [ ] macOS
@@ -919,4 +925,4 @@ review. Use [Client behavior](../desktop/behavior.md) for present-day flows and
 - [ ] Review subtitles/audio selection
 - [ ] Review Fedora installation/update/restore
 - [ ] Review fresh Flatpak installation/update
-- [x] Retire the website (approved cleanup, 2026-10-20)
+- [x] Retire the former catalog web dashboard. The separate static product site remains active.

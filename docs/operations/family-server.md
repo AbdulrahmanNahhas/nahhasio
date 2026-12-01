@@ -2,7 +2,9 @@
 
 [Documentation index](../README.md) · [Deployment](deployment.md) · [Operations](runbook.md)
 
-Verified live on **2026-10-30**, using HTTPS from Shadow and SSH to the family PC.
+The original inspection used HTTPS and SSH on **2026-10-30**. For the latest recorded version,
+see the [numbered 0.2.0 upgrade](#numbered-020-upgrade--2026-11-28). For routine catalog operations,
+start with [catalog editing over HTTPS](catalog-operator.md).
 This is the operational handoff for the installed machine, not a deployment proposal.
 Versions, counts, capacity and service state below are dated observations: recheck before work.
 See [DEPLOYMENT](deployment.md) for release ownership, [OPERATIONS](runbook.md) for policy,
@@ -272,7 +274,7 @@ The private local helper and receipts are under `data/backups/family-server-acce
 The helper is not guaranteed available in a fresh checkout. Obtain credentials securely from Ash;
 do not copy credentials from historical chats or commit receipts/tickets.
 
-### Current remote boundary
+### Remote boundary at the original inspection
 
 Server 0.1.2 has no authenticated **whole-work deletion** editor operation. Entity/asset deletion
 operations do not substitute for deleting a work. The older `/api/database/*` generic mutation
@@ -432,3 +434,31 @@ worker startup during this cutover.
 The user Flatpak selects the signed `rc` branch at `0.2.0-rc.1`; the previous Alpha branch remains
 installed. Live in-app playback, restore and reboot acceptance are pending. The retained
 collection files still need reviewed catalog matching.
+
+## Numbered 0.2.0 upgrade — 2026-11-28
+
+The preflight recorded the original family-server identity, trusted HTTPS readiness, and three
+applied migrations with zero pending. The installed schema fingerprint matched the signed 0.2.0
+manifest.
+
+The manual backup `20261128T111405Z-1e539181` is retained on the family PC. All seven backup
+checksums passed, and the backup worker verified 1,381 registered artwork originals. A disposable
+PostgreSQL restore with networking disabled matched the backup's server identity, counts for all
+75 catalog tables, and three migration records. The rehearsal container was removed after use.
+This checkpoint is on the family's disk. The weekly USB recovery procedure remains separate.
+
+The [numbered-feed transition](../releases/0.2.0.md#one-time-transition-from-rc) selected
+`nahhasio-alpha`. The maintenance worker completed the compatible update and retained its own
+verified pre-update backup, `20261128T113319Z-3b734718`. The API and media worker run the same
+signed 0.2.0 image, and the installed host tools select 0.2.0. The API retained its identity
+and returned ready over trusted HTTPS. Catalog, media, and account counts matched the manual
+backup, and the migration ledger still reported three applied and zero pending.
+
+The installed worker checked the numbered feed and reported 0.2.0 up to date. Both the backup
+and automatic update timers were active after the upgrade. The transition staging directory
+was removed. Fedora's rootless Podman network-wait unit timed out after 90 seconds while the
+host's `network-online.target` was inactive, delaying service starts during the cutover.
+
+The user Flatpak now selects the signed 0.2.0 `alpha` branch. The installed package passed a
+native bridge smoke check, and the previous `rc` branch remains available for recovery. A
+graphical sign-in, playback, and the installed app's update portal still need acceptance.

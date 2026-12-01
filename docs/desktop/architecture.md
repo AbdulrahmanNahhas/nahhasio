@@ -1,8 +1,8 @@
 # Client architecture and migration boundaries
 
-Updated 2026-11-15. This guide records the behavior-preserving client refactor, not approval to
-replace the UI, split repositories, publish packages or add another platform. Product scope stays
-in [PROJECT](../project/overview.md); checks and acceptance stay in [TESTING](../development/testing.md).
+This guide records the current GTK/WebKit client and its Rust boundaries. The approved
+[Compose migration](../project/compose-migration.md) owns the replacement architecture and
+cutover. See [product scope](../project/overview.md) and [verification](../development/testing.md).
 
 ## Current boundaries
 
@@ -74,12 +74,12 @@ native protocol tests remain in the desktop. Browser fixtures are not native pla
 Separate repositories are feasible later, but repository separation and runtime update independence
 are different things.
 
-| Component                                       | Build/release boundary                                                         | Updating it                                                                      |
-| ----------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| Client core library                             | Can compile/test without the desktop UI or native SDKs                         | A linked desktop must rebuild/release to incorporate a new library version       |
-| Desktop application                             | Builds UI assets and its native executable with selected core/adapter versions | Flatpak/Software owns installed client updates                                   |
-| Server and worker                               | Separate Rust/OCI artifacts, schema and maintenance compatibility gates        | Can update separately when the client/API and schema compatibility checks permit |
-| [Planned Android client](../project/android.md) | Shares the viewing UI and versioned API contracts through a platform adapter   | Signed APK through GitHub Releases                                               |
+| Component                                         | Build/release boundary                                                              | Updating it                                                                                    |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Client core library                               | Can compile/test without the desktop UI or native SDKs                              | A linked desktop must rebuild/release to incorporate a new library version                     |
+| Desktop application                               | Builds UI assets and its native executable with selected core/adapter versions      | Flatpak/Software owns installed client updates                                                 |
+| Server and worker                                 | Separate Rust/OCI artifacts, schema and maintenance compatibility gates             | Can update separately when the client/API and schema compatibility checks permit               |
+| [Compose client](../project/compose-migration.md) | Shared Kotlin application and versioned API contract, with native playback adapters | Separate preview while Linux parity is established. Signed Android APK through GitHub Releases |
 
 A Rust `rlib` is not a stable plugin ABI or an independently hot-updatable installed service. Do not
 add dynamic libraries, a local daemon or an executable downloader solely to avoid rebuilding a

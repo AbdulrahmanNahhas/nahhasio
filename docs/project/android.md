@@ -1,24 +1,31 @@
-# Android and Android TV for Nahhasio 0.3.0
+# Android delivery for Nahhasio 0.2.5
 
-[Project roadmap](roadmap.md#030-android-plan) · [Client architecture](../desktop/architecture.md)
+[0.2.x delivery plan](0.2x-plan.md) · [Viewer and shared UI](viewer-plan.md) ·
+[Client architecture](../desktop/architecture.md)
 
 ## First APK
 
-Start with a phone client for the family server over LAN. Reuse the Arabic RTL React/Vite viewing
-UI and the generated OpenAPI contract for sign-in, browsing, search, work and episode details, and
-watch progress. Keep administration on Linux for this milestone.
+Complete the [pre-Android catalog compatibility checkpoint](../catalog/pre-android-migration.md)
+for the supported server contract before releasing the first APK.
 
-- Use a thin Kotlin shell with AndroidX WebView. Bundle the UI locally with
-  [WebViewAssetLoader](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content).
-  Put host-specific calls behind a typed client adapter. Limit bridge access to the bundled UI,
-  keep session credentials in the native layer, and verify LAN HTTPS trust without bypassing
-  certificate validation. Keep cache and tracking tied to the selected server and account.
+Start with a phone client for the family server over LAN. Reuse the Arabic RTL Compose Multiplatform
+viewer and the generated Kotlin OpenAPI contract for sign-in, browsing, search, work and episode details, and
+watch progress. Reuse the account-backed Home and library experience where the supported API
+provides it. Reuse the [family access rules](account-access-plan.md) through the shared API.
+Keep administration on Linux for this milestone and verify private remote access separately from
+LAN acceptance.
+
+- Use an Android Compose host with the shared screen models and navigation. Keep playback,
+  credentials, file access and TLS trust in platform adapters. Verify LAN HTTPS trust and keep
+  cache and tracking tied to the selected server and account.
+  [Compose migration](compose-migration.md)
 - Use native [Media3 ExoPlayer](https://developer.android.com/media/media3/exoplayer/supported-formats)
   for authenticated linked home-library video first. Verify seeking, resume, Arabic subtitles,
   alternate audio, and progress sync with representative family-library formats. Enable permitted
   direct HTTPS and HLS sources as they pass those checks. Evaluate trailer and other embeds
   separately because behavior depends on the provider and device.
-- Reuse the UI's directional focus for Android TV. Verify launcher entry, D-pad navigation,
+- Treat Android TV as an optional target for 0.2.5. Use Compose for TV for surfaces that need
+  TV-specific focus and interaction. Verify launcher entry, D-pad navigation,
   Center and Back, focus restoration after dialogs and playback, and legibility from a sofa.
   Test with a physical remote on TV hardware. Ship the phone APK first if TV acceptance still
   needs work. [Android TV quality guidelines](https://developer.android.com/docs/quality-guidelines/tv-app-quality)
@@ -40,3 +47,20 @@ Preserve the three distinct actions. **Save work** caches catalog metadata and a
 **Download to device** retains video for disconnected playback. **Download to server** explicitly
 queues a server job. Verify storage recovery and offline progress sync before shipping device
 downloads. Keep whole-work files-only policy in force across all playback paths.
+
+## Phone and TV interaction review
+
+Use the same work and account fixtures on Linux and Android so differences in layout are easy to
+evaluate. Review the existing [shared UI plan](viewer-plan.md#small-and-large-screen-review) before
+introducing platform-specific components.
+
+- **Phone:** Test adding a server, signing in, finding a title with the keyboard open, choosing an
+  episode, rotating during playback, and returning to the same result. Include narrow portrait,
+  short landscape, large text, Arabic mixed with Latin titles, and gesture navigation.
+- **TV:** Test Home → Search or Library → Work → episode → playback → Back using only a physical
+  remote. Keep the selected item visible after shelf scroll, drawers, and player exit. Make every
+  card action reachable without hover. Check where focus lands after route transitions and whether
+  a long Arabic label can be read from the viewing distance.
+- **Interrupted session:** On both platforms test server disconnect, resume at the correct
+  position, account switching, and incompatible server version messaging. Use the typed host
+  adapter for lifecycle and playback state instead of pushing platform conditions into each screen.

@@ -29,6 +29,8 @@ core.*
 /.flatpak-builder/
 /.flatpak-user/
 **/build/
+/apps/client/.gradle/
+/apps/client/.kotlin/
 
 # Local library state (created on first run)
 data/*.db

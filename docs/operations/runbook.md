@@ -6,9 +6,10 @@
 
 Current implementation: rootless Podman server/PostgreSQL, signed server releases, Flatpak client,
 coordinated backup/restore and app maintenance controls. The Fedora family server and its desktop
-client were upgraded to `0.2.0-rc.1` on 2026-11-07. HTTPS readiness, the media worker, backup/update
-timers and the verified cutover backup passed. Installed restore, reboot and playback acceptance
-remain separate. [FAMILY-SERVER](family-server.md) records the actual layout and agent access;
+client last recorded the numbered `0.2.0` upgrade on 2026-11-28. Trusted HTTPS readiness, the signed
+server and worker update, and a native bridge smoke check passed. Graphical sign-in, playback, and
+the installed app's update portal need separate acceptance.
+The [family-server handoff](family-server.md) records the layout and agent access;
 [DEPLOYMENT](deployment.md) owns the sequence; exact commands belong to the
 [server installer](../../packaging/server/README.md), [maintenance tools](../../packaging/operations/README.md)
 and [Flatpak guide](../../packaging/flatpak/README.md).
@@ -82,10 +83,9 @@ The app queues fixed authenticated maintenance requests. It has no Podman socket
 command interface. Recovery tools remain usable if the API cannot start. Full installation and
 failed-update/restore behavior must be accepted on isolated data before production activation.
 
-Routine remote catalog editing will use a future local HTTPS CLI with server address/API key,
-scoped permissions, revocation and audits. It is deferred. Current `operator` tooling is trusted
-host maintenance with direct database credentials; never expose those credentials or PostgreSQL
-as a substitute for the future API.
+Use the [HTTPS catalog editor](catalog-operator.md) for routine authorized family catalog
+operations. The scoped remote CLI is planned for 0.2.2. The host `operator` uses direct database
+credentials for separately authorized maintenance.
 
 ## Private provider configuration
 
@@ -275,11 +275,11 @@ The operation stays on the host if the client closes or reconnects. Read its act
 retrying an unknown/interrupted request. Backup/restore and daily schedule/retention have their
 own controls under **Backups and restore**; video bytes remain a separate recovery copy.
 
-For the installed Linux application, choose **Open Software for updates** on that page. This opens
-the fixed Nahhasio AppStream identity through the desktop's URI/portal handler. Flatpak/Software
-owns installation and any confirmation; Nahhasio does not execute host update commands or replace
-its running executable. Close and relaunch after updating. A missing software handler produces an
-explicit error and manual Software guidance. This handoff still needs installed Fedora acceptance.
+For the installed Linux application, choose **Check and install app update** on that page to
+request an update through the Flatpak portal. When an update is staged, close and relaunch
+Nahhasio. Use **Open Software for updates** if the portal defers the update to the desktop
+software manager. Flatpak or Software owns installation and any confirmation. The server and
+client show separate update results. The installed Fedora portal flow still needs acceptance.
 
 A 0.1.3 API cannot accept the new schema-maintenance operations. Its one-time
 signed host-tool/bootstrap and media-root setup must be completed by the operator using the
