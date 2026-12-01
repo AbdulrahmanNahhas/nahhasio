@@ -29,6 +29,8 @@ struct Target {
     host: String,
     cancel: Cancellation,
     readers: Arc<Semaphore>,
+    #[cfg(feature = "native-diagnostics")]
+    trace: bool,
 }
 
 pub struct Gateway {
@@ -64,6 +66,8 @@ impl Gateway {
             host,
             cancel: cancel.clone(),
             readers: Arc::new(Semaphore::new(8)),
+            #[cfg(feature = "native-diagnostics")]
+            trace: std::env::args_os().any(|arg| arg == "--torrent-smoke"),
         };
         let router = Router::new()
             .route("/video/{capability}", get(serve))
@@ -134,6 +138,10 @@ async fn serve(
         || token.len() != target.token.len()
         || !bool::from(token.as_bytes().ct_eq(target.token.as_bytes()))
     {
+        #[cfg(feature = "native-diagnostics")]
+        if target.trace {
+            eprintln!("torrent-smoke: gateway rejected request");
+        }
         return response(StatusCode::FORBIDDEN, Body::empty());
     }
     if target.cancel.is_cancelled() {
@@ -155,6 +163,15 @@ async fn serve(
     } else {
         StatusCode::OK
     };
+    #[cfg(feature = "native-diagnostics")]
+    if target.trace {
+        eprintln!(
+            "torrent-smoke: gateway request {method} status={} offset={} length={}",
+            status.as_u16(),
+            range.offset,
+            range.length
+        );
+    }
     let body = if method == Method::HEAD || range.length == 0 {
         Body::empty()
     } else {
@@ -175,6 +192,8 @@ async fn serve(
                     let id = target.id.clone();
                     let file = target.file.index;
                     let read_cancel = cancel.clone();
+                    #[cfg(feature = "native-diagnostics")]
+                    let read_started = target.trace.then(std::time::Instant::now);
                     let task = tokio::task::spawn_blocking(move || {
                         engine.read_range(
                             &id,
@@ -189,6 +208,19 @@ async fn serve(
                         _ = send.closed() => { cancel.cancel(); break; }
                         result = task => result,
                     };
+                    #[cfg(feature = "native-diagnostics")]
+                    if let Some(started) = read_started {
+                        eprintln!(
+                            "torrent-smoke: gateway read offset={offset} length={length} time={}ms outcome={}",
+                            started.elapsed().as_millis(),
+                            match &result {
+                                Ok(Ok(bytes)) if bytes.len() == length => "complete",
+                                Ok(Err(media_transfer::Error::Cancelled)) => "cancelled",
+                                Ok(Err(media_transfer::Error::Timeout)) => "timeout",
+                                _ => "failed",
+                            }
+                        );
+                    }
                     let bytes = match result {
                         Ok(Ok(bytes)) if bytes.len() == length => bytes,
                         _ => {

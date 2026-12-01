@@ -25,19 +25,6 @@ pub fn install(
     let view = view.clone();
     glib::MainContext::default().spawn_local(async move {
         #[cfg(feature = "native-diagnostics")]
-        let fixture = if std::env::args().any(|arg| arg == "--torrent-smoke") {
-            match crate::torrent_smoke::install(&player, runtime.clone()).await {
-                Ok(fixture) => Some(fixture),
-                Err(error) => {
-                    eprintln!("torrent-smoke: FAIL {error}");
-                    app.quit();
-                    return;
-                }
-            }
-        } else {
-            None
-        };
-        #[cfg(feature = "native-diagnostics")]
         let home_fixture = if std::env::args().any(|arg| arg == "--home-smoke") {
             match crate::home_smoke::install(&player, runtime).await {
                 Ok(fixture) => Some(fixture),
@@ -53,8 +40,8 @@ pub fn install(
         #[cfg(not(feature = "native-diagnostics"))]
         {
             let _ = runtime;
-            if std::env::args().any(|arg| arg == "--torrent-smoke" || arg == "--home-smoke") {
-                eprintln!("torrent-smoke: enable the native-diagnostics build feature");
+            if std::env::args().any(|arg| arg == "--home-smoke") {
+                eprintln!("home-smoke: enable the native-diagnostics build feature");
                 app.quit();
                 return;
             }
@@ -69,7 +56,7 @@ pub fn install(
         }
         player.close();
         #[cfg(feature = "native-diagnostics")]
-        drop((fixture, home_fixture));
+        drop(home_fixture);
         app.quit();
     });
 }

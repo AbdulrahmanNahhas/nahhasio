@@ -166,6 +166,20 @@ impl Player {
     }
     pub fn open_local(&self, path: &Path) -> Result<(), Error> {
         let player = NativePlayer::local(path).map_err(playback_error)?;
+        let title = path.file_name().map_or_else(
+            || "Local video".into(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        self.open_source(player, title)
+    }
+
+    #[cfg(feature = "native-diagnostics")]
+    pub fn open_http_fixture(&self, endpoint: &str) -> Result<(), Error> {
+        let player = NativePlayer::loopback(endpoint).map_err(playback_error)?;
+        self.open_source(player, "Loopback HTTP fixture".into())
+    }
+
+    fn open_source(&self, player: NativePlayer, title: String) -> Result<(), Error> {
         let generation = self
             .generation
             .get()
@@ -179,10 +193,7 @@ impl Player {
         self.attach_surface(player.area())?;
         *self.session.borrow_mut() = Some(Session {
             id: format!("media-{generation}"),
-            title: path.file_name().map_or_else(
-                || "Local video".into(),
-                |name| name.to_string_lossy().into_owned(),
-            ),
+            title,
             player: Some(player),
             gateway: None,
             direct_gateway: None,
@@ -309,6 +320,15 @@ impl Player {
             .as_ref()
             .and_then(|session| session.player.as_ref())
             .map_or(0, NativePlayer::render_count)
+    }
+
+    #[cfg(feature = "native-diagnostics")]
+    pub fn file_loaded(&self) -> bool {
+        self.session
+            .borrow()
+            .as_ref()
+            .and_then(|session| session.player.as_ref())
+            .is_some_and(NativePlayer::file_loaded)
     }
 
     pub async fn execute(self: &Rc<Self>, command: Command) -> Result<Value, Error> {

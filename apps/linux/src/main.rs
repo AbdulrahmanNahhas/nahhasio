@@ -125,6 +125,15 @@ fn main() -> glib::ExitCode {
     // libmpv requires C numeric parsing. Establish this before GTK and workers;
     // never mutate process-global locale from an active player.
     gtk::disable_setlocale();
+    if std::env::args().any(|arg| arg == "--torrent-smoke") {
+        #[cfg(feature = "native-diagnostics")]
+        return torrent_smoke::run();
+        #[cfg(not(feature = "native-diagnostics"))]
+        {
+            eprintln!("torrent-smoke: enable the native-diagnostics build feature");
+            return glib::ExitCode::FAILURE;
+        }
+    }
     #[cfg(feature = "native-diagnostics")]
     if std::env::args().any(|arg| arg == "--anime-smoke") {
         return anime_smoke::run();
@@ -180,8 +189,7 @@ fn main() -> glib::ExitCode {
             return glib::ExitCode::FAILURE;
         }
     };
-    let player_smoke = std::env::args()
-        .any(|arg| arg == "--player-smoke" || arg == "--torrent-smoke" || arg == "--home-smoke");
+    let player_smoke = std::env::args().any(|arg| arg == "--player-smoke" || arg == "--home-smoke");
     let smoke_mode = smoke.is_some() || player_smoke;
     let application = adw::Application::builder()
         .application_id(if config.dev {
@@ -885,7 +893,7 @@ fn build_window(
         }
     });
     *player_handle.borrow_mut() = Some(player.clone());
-    if !std::env::args().any(|arg| arg == "--torrent-smoke" || arg == "--home-smoke")
+    if !std::env::args().any(|arg| arg == "--home-smoke")
         && let Some(path) = &config.playback_file
         && let Err(error) = player.open_local(path)
     {
@@ -983,9 +991,7 @@ fn build_window(
     window.add_controller(keys);
     view.load_uri(&config.ui);
     window.present();
-    if std::env::args()
-        .any(|arg| arg == "--player-smoke" || arg == "--torrent-smoke" || arg == "--home-smoke")
-    {
+    if std::env::args().any(|arg| arg == "--player-smoke" || arg == "--home-smoke") {
         if config.playback_file.is_none() {
             eprintln!("player-smoke: NAHHASIO_PLAY_FILE must name a generated local fixture");
             app.quit();

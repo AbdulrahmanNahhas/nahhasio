@@ -266,6 +266,10 @@ impl NativePlayer {
         self.state.borrow().diagnostics.renders
     }
 
+    pub fn file_loaded(&self) -> bool {
+        self.state.borrow().diagnostics.loaded > 0
+    }
+
     pub fn pause(&self, paused: bool) -> Result<(), String> {
         self.set("pause", if paused { "yes" } else { "no" })
     }

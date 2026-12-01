@@ -170,6 +170,15 @@ order, long Arabic titles, narrow windows, and focus return after closing playba
 
 ### Torrent startup, stalls, and black video
 
+On December 1, 2026, the logged-out GTK/WebKit diagnostic served the player's initial and tail
+ranges and detected a track. The WebKit UI then sent `player.close`, causing the diagnostic to
+report a timeout on an already closed session. The [standalone GTK diagnostic](../development/testing.md#direct-server-media)
+subsequently showed moving frames from the same MP4 locally, over loopback HTTP, and on a fresh
+and reopened loopback torrent on Shadow. The H.264 4:2:0 fixture used `vulkan-copy`; a 10-bit H.264
+4:4:4 fixture used software decoding. Both recovered from a seek on fresh and reopened playback.
+This resolves the fixture failure; the installed reports with real peers and the WebKit playback
+surface still need their own reproduction.
+
 - Compare the same media as a local file and through the controlled torrent fixture. Record
   cold and warm time from Play to first visible frame, stall count and duration, seek recovery,
   CPU and memory. Exercise delayed metadata, an unavailable file, slow peers, and switching

@@ -364,12 +364,31 @@ assertions. The November 5 fresh binary/bundle run passed; inspect the retained 
 Physical input, actual YouTube availability, OCI/Flatpak builds and installed worker/update/restore
 acceptance remain separate from these fixtures.
 
-The same build enables `--torrent-smoke` with the generated video. It starts isolated loopback
-peers and gives the leecher a magnet so the diagnostic exercises metadata lookup before file
-selection and gateway playback. The log separates magnet-to-metadata, the first verified range,
-the HTTP range response, the player request, and player clock advancement. The range probes
-warm the start of the file. Render calls show renderer activity. Confirm visible frames
-separately with the synthetic video, including the windowed and fullscreen round trip.
+The same build enables the standalone `--torrent-smoke` on a graphical Linux session. It uses
+the production GTK/libmpv player and torrent gateway without WebKit, sign-in or a catalog server.
+Generate a moving MP4 with audio and leave its index at the end so libmpv must request the tail
+during startup. The generated clip must be 1 byte to 32 MiB and long enough for a forward seek.
+
+```sh
+devenv shell -- cargo build --locked -p nahhasio-linux --features native-diagnostics
+devenv shell -- bash -eu <<'SH'
+fixture=$(mktemp -d)
+trap 'rm -f -- "$fixture/fixture.mp4"; rmdir -- "$fixture"' EXIT
+ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=30 \
+  -f lavfi -i sine=frequency=440:sample_rate=48000 -t 25 \
+  -c:v libx264 -pix_fmt yuv420p -c:a aac "$fixture/fixture.mp4"
+NAHHASIO_PLAY_FILE="$fixture/fixture.mp4" timeout 120s target/debug/nahhasio-linux --torrent-smoke
+SH
+```
+
+The diagnostic compares the same clip on disk, over ordinary loopback HTTP, and through two
+loopback torrent peers. The first torrent playback starts from a fresh leecher without a range
+probe; the second reopens from the same cache. The log reports magnet metadata, libmpv's request
+offsets and lengths, verified read completion, track discovery, file-loaded, render calls and the
+playback clock. Each source must draw three distinct non-black samples in the window. Both
+torrent runs must recover after a forward seek. These are startup checks; GTK readback and polling
+affect timings. Use the packaged client separately for the WebKit controls, real peers, audio and
+subtitles, resize and fullscreen.
 
 The November 6 review adds `episode-media.spec.ts` (six file states, focus restoration, mixed
 seasons, unsaved-episode guards and language inheritance) and `media-tour.spec.ts` (folder/upload/
