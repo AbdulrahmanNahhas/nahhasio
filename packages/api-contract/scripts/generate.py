@@ -50,8 +50,25 @@ schemas = ordered
 def validator(schema):
     if schema.get("x-zod-json"):
         return "z.json()"
+    if isinstance(schema.get("type"), list):
+        types = schema["type"]
+        non_null = [kind for kind in types if kind != "null"]
+        if len(types) != 2 or len(non_null) != 1:
+            raise ValueError(f"Unsupported property type union: {types}")
+        member = {**schema, "type": non_null[0]}
+        if "enum" in member:
+            if None not in member["enum"]:
+                return validator(member)
+            member["enum"] = [value for value in member["enum"] if value is not None]
+        return validator(member) + ".nullable()"
     if "anyOf" in schema or "oneOf" in schema:
         members = schema.get("anyOf", schema.get("oneOf"))
+        if len(members) == 2 and any(
+            member == {"type": "null"} for member in members
+        ):
+            member = next(member for member in members if member != {"type": "null"})
+            if "$ref" in member:
+                return validator(member) + ".nullable()"
         return "z.union([" + ",".join(validator(member) for member in members) + "])"
     if schema.get("type") == "null":
         return "z.null()"

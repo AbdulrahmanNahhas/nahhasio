@@ -63,20 +63,61 @@ Record product improvements such as new navigation options as separate, reviewab
 after the affected source screen is matched.
 [React design rules and references](../desktop/design-rules.md)
 
+## 0.2.1 foundation and playback proof
+
+1. **Contract gate.** Validate the canonical OpenAPI document, regenerate TypeScript and the
+   Kotlin models in use, and run their observable contract tests. Add a comparison against the
+   previous supported contract before expanding authenticated routes. Review removed fields,
+   narrowed values, new required inputs and changed success or error responses. Rehearse a
+   rolling upgrade with both clients against the supported server versions.
+2. **Desktop playback before broad UI work.** Prove local libmpv frames from Compose first and
+   reuse the Rust media engine through a small native adapter. Use a moving, generated fixture
+   with known audio and subtitle tracks. Compare native Wayland and XWayland as distinct
+   results. Verify software and GPU decoding, visible frame pacing, resize, fullscreen and
+   surface recreation. Run the same case in a development build and a test Flatpak, including
+   Fedora Atomic. A failed display backend stays an explicit support gap.
+3. **Android alongside desktop.** Add a shared KMP Android library target and a separate
+   Android application host. Build the same server probe and connection state on both
+   targets, then start LAN trust and the local Media3 fixture. Android phone, Android TV,
+   desktop and future iOS have independent build and acceptance records.
+   [Official Android KMP module guidance](https://kotlinlang.org/docs/multiplatform/multiplatform-project-agp-9-migration.html)
+4. **Shared conventions.** Use a shared module for feature state, UI, navigation, design tokens
+   and generated API DTOs. Keep credential stores, window and media surfaces, and client HTTP
+   engines in platform adapters. Use ViewModel and StateFlow at screen lifetimes. Centralize
+   dependency versions as hosts split. Verify common logic in tests, then Arabic RTL, keyboard
+   or D-pad focus, text scaling, accessible names and reduced motion on the target.
+5. **Server access before rollout.** Start access enforcement in 0.2.1 and verify essential
+   authorization before onboarding an additional client, exposing external titles, or allowing
+   remote access. Include direct media and artwork lookups in the verification. Keep admin
+   permission UX and optional policy expansion separate. [Access plan](account-access-plan.md)
+6. **Performance baseline.** On the same machine and fixtures, record cold and warm time to a
+   usable window, idle RSS and CPU, scrolling frame pacing, cached and uncached artwork loads,
+   and playback CPU, RAM, dropped frames and time to first visible frame. Record the runtime,
+   graphics path, scale, fixture and repeat count. Start with the shared connection and native
+   playback fixtures. Add shelf and image comparisons when Compose can render the same views.
+7. **Development tooling.** Use the official AGP 9 migration skill as a reference for the Android
+   module split. Keep project-specific guidance in AGENTS.md and these owning docs. Pilot Compose Hot
+   Reload MCP on a disposable desktop profile to check screenshots, semantics and reload time.
+   Its JetBrains Runtime and MCP setup belong in the development workflow. Keep ordinary Gradle
+   tests and packaged acceptance independent of that pilot.
+   [Kotlin AI skills](https://kotlinlang.org/docs/kotlin-ai-skills.html) ·
+   [Compose Hot Reload MCP](https://kotlinlang.org/docs/multiplatform/compose-hot-reload.html#mcp-server-for-ai-agents)
+
 ## Delivery order
 
-| Target    | Client work and acceptance                                                                                                                                                                                                                                                                                         |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **0.2.1** | Bootstrap the Compose desktop target and validate the read-only server probe against a disposable server. Port server selection and trust next. Reproduce and address current Linux playback problems in parallel, so the existing release remains useful while the new client matures.                            |
-| **0.2.2** | Compose preview for server sign-in and a full read-only Browse → Work → episode journey. Check Arabic RTL, role-filtered results, LAN trust, and return focus. Continue using the current Linux admin for the provider-assisted editor and operator flows while the Compose catalog surfaces come up.              |
-| **0.2.3** | Complete everyday viewer and playback flows in the preview: Home, Browse, My Library, shelves, posters, top bar/sidebar, Watch, tracking, and linked-file playback. Add the libmpv surface and torrent work only as their controlled acceptance passes.                                                            |
-| **0.2.4** | Target Linux cutover once viewer, admin, playback, transfer and update parity are established, and legacy device-state adoption is rehearsed. If a capability is still missing, extend the preview and keep the supported numbered Linux path available. The catalog migration stays a separate server checkpoint. |
-| **0.2.5** | Ship the first Compose Android phone APK against the supported server. Ship TV in the same milestone only after physical D-pad and playback acceptance. The phone milestone depends on its own supported server/media flow and can proceed while remaining Linux-specific work is finished.                        |
-| **Later** | iOS host and player, Android torrent/advanced format work, and additional desktop targets where packaging and device demand justify them. Retire the old native client at verified parity and after an upgrade/rollback rehearsal.                                                                                 |
+| Target    | Client work and acceptance                                                                                                                                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0.2.1** | Prove Compose Desktop and libmpv, establish the Android target and app host, and validate the shared API, engineering foundations, server access and benchmarks. Keep critical GTK fixes in scope.                                 |
+| **0.2.2** | Preview secure sign-in and an essential read-only Browse → Work → episode journey. Keep provider-assisted catalog features on their own delivery track.                                                                            |
+| **0.2.3** | Port essential viewer, admin, playback, transfer and offline paths. Verify React design parity and entry-point behavior. Widen optional features after these flows are working.                                                    |
+| **0.2.4** | Cut over Linux when essential workflows, target playback, signed update and rollback, credential and device-state adoption, and server compatibility pass. Optional catalog or provider changes ship independently.                |
+| **0.2.5** | Target the signed Android phone APK. Accept and ship TV separately on working hardware, and keep the Linux release independent.                                                                                                    |
+| **Later** | iOS host and player, Android torrent/advanced format work, and additional desktop targets where packaging and device demand justify them. Retire the old native client at verified parity and after an upgrade/rollback rehearsal. |
 
 Use the [product inventory](current-product.md) to check existing viewer and admin capabilities.
-Avoid implementing the same new surface twice during migration. Keep user-visible defect fixes
-and data-safety fixes available in the active app.
+Ship essential viewer and admin parity before widening product scope. External titles, additional
+providers, advanced discovery, custom shelves and notifications have separate rollout decisions.
+Limit legacy GTK work to critical playback, usability and data-safety fixes.
 
 ## Cutover and maintenance
 
@@ -84,8 +125,13 @@ Retire the old GTK/WebKit application, React viewer/admin workspace, bridge, bui
 tests from the active tree after the Compose replacement passes the relevant Linux viewer,
 admin, playback and device-state scenarios. Move each still-relevant test or fixture to its
 new owner before deleting the old build path. Preserve the old numbered release and installed
-profile through the upgrade and rollback rehearsal. Keep server/website tooling and shared
-Rust code that the product still uses.
+profile through the upgrade and rollback rehearsal. Verify that the previous signed client
+still connects, signs in and reads its supported catalog after the server upgrade. Verify
+that returning to the previous client preserves account data, media and pending progress.
+Adopt credentials only through a compatible secure platform store after checking server and
+account identity. Require reauthentication when secure adoption is unavailable. Keep server and
+website tooling and shared Rust code that the product still uses. Cutover depends on these
+acceptance checks and essential workflows. Optional catalog or provider changes ship separately.
 
 Maintain a small set of tested, pinned dependencies and one shared server configuration for
 family clients. Update dependencies in batches after running connection, playback and

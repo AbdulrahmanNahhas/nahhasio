@@ -1,5 +1,5 @@
 {
-  "openapi": "3.0.3",
+  "openapi": "3.1.0",
   "info": {
     "title": "Nahhasio local client API",
     "version": "1.0.0",
@@ -277,7 +277,9 @@
           {
             "name": "includeOwnReview",
             "in": "query",
-            "schema": { "type": "boolean" }
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1102,7 +1104,9 @@
             "name": "Prefer",
             "in": "header",
             "description": "Send include=installment-banner to include banner in installment summaries.",
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "page",
@@ -3610,14 +3614,12 @@
         "required": ["installmentId", "episodeId", "isPlayed"],
         "properties": {
           "installmentId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "episodeId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "isPlayed": {
             "type": "boolean"
@@ -3674,18 +3676,16 @@
         ],
         "properties": {
           "stateId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "installmentId": {
             "type": "string",
             "format": "uuid"
           },
           "episodeId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "isReleased": {
             "type": "boolean"
@@ -3695,9 +3695,8 @@
             "minimum": 0
           },
           "durationSeconds": {
-            "type": "integer",
-            "minimum": 0,
-            "nullable": true
+            "type": ["integer", "null"],
+            "minimum": 0
           },
           "isPlayed": {
             "type": "boolean"
@@ -3706,16 +3705,13 @@
             "type": "boolean"
           },
           "playedAt": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "subtitleOffsetMs": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "updatedAt": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "revision": {
             "type": "integer",
@@ -3813,15 +3809,13 @@
             "type": "boolean"
           },
           "rating": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 1,
-            "maximum": 5,
-            "nullable": true
+            "maximum": 5
           },
           "parentId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "author": {
             "$ref": "#/components/schemas/ActivityAuthor"
@@ -3850,12 +3844,14 @@
             }
           },
           "ownReview": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/WorkActivityItem"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "total": {
             "type": "integer",
@@ -4050,48 +4046,41 @@
             "type": "string"
           },
           "workTitleAr": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "installmentId": {
             "type": "string",
             "format": "uuid"
           },
           "installmentTitle": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "installmentKind": {
             "type": "string"
           },
           "episodeNumber": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "title": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "kind": {
             "type": "string",
             "enum": ["installment", "episode"]
           },
           "releaseDate": {
-            "type": "string",
-            "format": "date",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "date"
           },
           "status": {
             "type": "string"
           },
           "runtimeMinutes": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "episodeCount": {
-            "type": "integer",
-            "minimum": 0,
-            "nullable": true
+            "type": ["integer", "null"],
+            "minimum": 0
           },
           "work": {
             "$ref": "#/components/schemas/WorkSummary"
@@ -4100,20 +4089,24 @@
             "$ref": "#/components/schemas/UpcomingInstallment"
           },
           "viewing": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/HomeViewingItem"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "poster": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           }
         }
       },
@@ -4321,20 +4314,16 @@
         "required": ["tmdbId", "imdbId", "anilistId", "malId"],
         "properties": {
           "tmdbId": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "imdbId": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "anilistId": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "malId": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           }
         }
       },
@@ -4352,28 +4341,22 @@
         ],
         "properties": {
           "story": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "characters": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "depth": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "worldBuilding": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "originality": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "craft": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "updatedAt": {
             "type": "string",
@@ -4413,20 +4396,17 @@
             "type": "integer"
           },
           "title": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "summary": {
             "type": "string"
           },
           "releaseDate": {
-            "type": "string",
-            "format": "date",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "date"
           },
           "runtimeMinutes": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "releaseState": {
             "type": "string",
@@ -4461,12 +4441,14 @@
             "format": "date-time"
           },
           "still": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           }
         }
       },
@@ -4514,13 +4496,11 @@
             "type": "string"
           },
           "releaseDate": {
-            "type": "string",
-            "format": "date",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "date"
           },
           "runtimeMinutes": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "status": {
             "type": "string",
@@ -4530,12 +4510,14 @@
             "$ref": "#/components/schemas/ExternalIds"
           },
           "scores": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Scores"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "hasMediaFile": {
             "type": "boolean"
@@ -4622,15 +4604,13 @@
             "type": "string"
           },
           "titleAr": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "summary": {
             "type": "string"
           },
           "releaseYear": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "format": {
             "type": "string",
@@ -4644,12 +4624,14 @@
             "type": "string"
           },
           "poster": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "installmentCount": {
             "type": "integer"
@@ -4664,20 +4646,24 @@
             "$ref": "#/components/schemas/ScoreSummary"
           },
           "banner": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "logo": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "playbackPolicy": {
             "type": "string",
@@ -4715,8 +4701,7 @@
             "type": "string"
           },
           "language": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "isPreferred": {
             "type": "boolean"
@@ -4726,8 +4711,7 @@
             "format": "uuid"
           },
           "script": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           }
         }
       },
@@ -4826,8 +4810,7 @@
             "type": "string"
           },
           "titleAr": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "kind": {
             "type": "string"
@@ -4895,15 +4878,13 @@
             "type": "string"
           },
           "titleAr": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "summary": {
             "type": "string"
           },
           "releaseYear": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "format": {
             "type": "string",
@@ -4917,12 +4898,14 @@
             "type": "string"
           },
           "poster": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "installmentCount": {
             "type": "integer"
@@ -4931,12 +4914,10 @@
             "type": "integer"
           },
           "contentWarnings": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "analysisNotes": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "sexualityRisk": {
             "type": "string",
@@ -5002,9 +4983,8 @@
             "type": "integer"
           },
           "verifiedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "date-time"
           },
           "createdAt": {
             "type": "string",
@@ -5060,20 +5040,24 @@
             "$ref": "#/components/schemas/ScoreSummary"
           },
           "banner": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "logo": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "playbackPolicy": {
             "type": "string",
@@ -5160,12 +5144,10 @@
             }
           },
           "yearMin": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "yearMax": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "planets": {
             "type": "array",
@@ -5207,28 +5189,23 @@
         "required": ["audience", "age", "sexualityRisk", "behavioralRisk", "theologyRisk"],
         "properties": {
           "audience": {
-            "type": "string",
-            "enum": ["general", "teen", "young-adult", "adult"],
-            "nullable": true
+            "type": ["string", "null"],
+            "enum": ["general", "teen", "young-adult", "adult", null]
           },
           "age": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "sexualityRisk": {
-            "type": "string",
-            "enum": ["none", "low", "medium", "high"],
-            "nullable": true
+            "type": ["string", "null"],
+            "enum": ["none", "low", "medium", "high", null]
           },
           "behavioralRisk": {
-            "type": "string",
-            "enum": ["none", "low", "medium", "high"],
-            "nullable": true
+            "type": ["string", "null"],
+            "enum": ["none", "low", "medium", "high", null]
           },
           "theologyRisk": {
-            "type": "string",
-            "enum": ["none", "low", "medium", "high"],
-            "nullable": true
+            "type": ["string", "null"],
+            "enum": ["none", "low", "medium", "high", null]
           }
         }
       },
@@ -5248,8 +5225,7 @@
             "type": "string"
           },
           "url": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           }
         }
       },
@@ -5279,8 +5255,7 @@
             "type": "string"
           },
           "nameEn": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "icon": {
             "type": "string"
@@ -5295,8 +5270,7 @@
             "type": "string"
           },
           "featuredRank": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           }
         }
       },
@@ -5309,8 +5283,7 @@
             "type": "string"
           },
           "language": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           }
         }
       },
@@ -5337,20 +5310,16 @@
             "enum": ["video", "audio", "subtitle"]
           },
           "streamIndex": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "language": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "codec": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "title": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "isDefault": {
             "type": "boolean"
@@ -5377,8 +5346,7 @@
             "format": "uuid"
           },
           "durationSeconds": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "jellyfinLinked": {
             "type": "boolean"
@@ -5407,15 +5375,13 @@
             "type": "string"
           },
           "nameEn": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "description": {
             "type": "string"
           },
           "websiteUrl": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           }
         }
       },
@@ -5435,8 +5401,7 @@
             "type": "string"
           },
           "nameEn": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "description": {
             "type": "string"
@@ -5456,20 +5421,17 @@
             "type": "integer"
           },
           "edition": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "label": {
             "type": "string"
           },
           "heldOn": {
-            "type": "string",
-            "format": "date",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "date"
           },
           "sourceUrl": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           }
         }
       },
@@ -5498,9 +5460,8 @@
             "format": "uuid"
           },
           "installmentId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "organizationSlug": {
             "type": "string"
@@ -5512,8 +5473,7 @@
             "type": "string"
           },
           "year": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "result": {
             "type": "string",
@@ -5523,39 +5483,43 @@
             "type": "boolean"
           },
           "sourceUrl": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "notes": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "position": {
             "type": "integer"
           },
           "organization": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/AwardOrganization"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "awardCategory": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/AwardCategory"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "ceremony": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/AwardCeremony"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           }
         }
       },
@@ -5583,8 +5547,7 @@
             "type": "string"
           },
           "nameEn": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "icon": {
             "type": "string"
@@ -5605,8 +5568,7 @@
         "required": ["rating", "scored", "total"],
         "properties": {
           "rating": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "scored": {
             "type": "integer"
@@ -5645,8 +5607,7 @@
             "type": "boolean"
           },
           "rating": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "createdAt": {
             "type": "string"
@@ -5690,8 +5651,7 @@
             "type": "string"
           },
           "workTitleAr": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "title": {
             "type": "string"
@@ -5701,27 +5661,33 @@
             "enum": ["season", "movie", "special"]
           },
           "releaseDate": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "runtimeMinutes": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "episodeCount": {
             "type": "integer"
           },
           "poster": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "banner": {
-            "allOf": [{ "$ref": "#/components/schemas/Artwork" }],
-            "nullable": true
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "score": {
             "$ref": "#/components/schemas/ScoreSummary"
@@ -5762,37 +5728,34 @@
             "type": "string"
           },
           "episodeId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "episodeNumber": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "episodeTitle": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "releaseDate": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "artwork": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/Artwork"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "positionSeconds": {
             "type": "integer",
             "minimum": 0
           },
           "durationSeconds": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "isPlayed": {
             "type": "boolean"
@@ -5866,8 +5829,7 @@
             }
           },
           "selectedYear": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "totalEntries": {
             "type": "integer"
@@ -5902,15 +5864,13 @@
             "type": "string"
           },
           "installmentId": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "title": {
             "type": "string"
           },
           "installmentTitle": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "category": {
             "type": "string"
@@ -5923,12 +5883,10 @@
             "enum": ["winner", "nominee"]
           },
           "year": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "posterId": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           }
         }
       },
@@ -5988,28 +5946,22 @@
         "required": ["story", "characters", "depth", "worldBuilding", "originality", "craft"],
         "properties": {
           "story": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "characters": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "depth": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "worldBuilding": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "originality": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "craft": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           }
         }
       },
@@ -6051,12 +6003,14 @@
             "$ref": "#/components/schemas/WorkSummary"
           },
           "installment": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/UpcomingInstallment"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "classification": {
             "$ref": "#/components/schemas/Classification"
@@ -6130,9 +6084,8 @@
             "description": "Creation time for people and studio options; omitted on older servers."
           },
           "artworkId": {
-            "type": "string",
+            "type": ["string", "null"],
             "format": "uuid",
-            "nullable": true,
             "description": "Registered entity artwork UUID; omitted by older servers and null when no suitable image is assigned."
           },
           "value": {
@@ -6210,12 +6163,10 @@
             }
           },
           "yearMin": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "yearMax": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           }
         }
       },
@@ -6511,12 +6462,10 @@
             "type": "string"
           },
           "titleAr": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "releaseYear": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "format": {
             "type": "string",
@@ -6534,9 +6483,8 @@
             "format": "date-time"
           },
           "verifiedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "date-time"
           },
           "isSeries": {
             "type": "boolean"
@@ -6550,9 +6498,8 @@
             "minimum": 0
           },
           "posterId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           }
         }
       },
@@ -6615,8 +6562,7 @@
             "minLength": 1
           },
           "titleAr": {
-            "type": "string",
-            "nullable": true,
+            "type": ["string", "null"],
             "maxLength": 1000
           },
           "summary": {
@@ -6624,22 +6570,19 @@
             "maxLength": 100000
           },
           "contentWarnings": {
-            "type": "string",
-            "maxLength": 100000,
-            "nullable": true
+            "type": ["string", "null"],
+            "maxLength": 100000
           },
           "analysisNotes": {
-            "type": "string",
-            "maxLength": 100000,
-            "nullable": true
+            "type": ["string", "null"],
+            "maxLength": 100000
           },
           "curatorNotes": {
             "type": "string",
             "maxLength": 100000
           },
           "releaseYear": {
-            "type": "integer",
-            "nullable": true,
+            "type": ["integer", "null"],
             "minimum": 1,
             "maximum": 9999
           },
@@ -6713,9 +6656,8 @@
             "$ref": "#/components/schemas/WorkFields"
           },
           "posterId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "installmentCount": {
             "type": "integer",
@@ -13551,34 +13493,28 @@
             "format": "uuid"
           },
           "episodeId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "expectedUpdatedAt": {
-            "type": "string",
-            "nullable": true,
+            "type": ["string", "null"],
             "maxLength": 64
           },
           "isPlayed": {
-            "type": "boolean",
-            "nullable": true
+            "type": ["boolean", "null"]
           },
           "positionSeconds": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 0,
-            "maximum": 31536000,
-            "nullable": true
+            "maximum": 31536000
           },
           "durationSeconds": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 0,
-            "maximum": 31536000,
-            "nullable": true
+            "maximum": 31536000
           },
           "expectedRevision": {
-            "type": "integer",
-            "nullable": true,
+            "type": ["integer", "null"],
             "minimum": 0
           }
         }
@@ -13681,8 +13617,7 @@
             "type": "string"
           },
           "language": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "isPrimary": {
             "type": "boolean"
@@ -13713,8 +13648,7 @@
             "type": "boolean"
           },
           "defaultValue": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "enumValues": {
             "type": "array",
@@ -13953,14 +13887,12 @@
             "maximum": 5
           },
           "commentId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "parentId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "body": {
             "type": "string",
@@ -14060,8 +13992,7 @@
             }
           },
           "viewing": {
-            "type": "object",
-            "nullable": true,
+            "type": ["object", "null"],
             "additionalProperties": false,
             "required": ["works", "episodes", "movies", "recordedSeconds"],
             "properties": {
@@ -14104,35 +14035,28 @@
             "type": "string"
           },
           "body": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "workId": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "artworkId": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "createdAt": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "detail": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "value": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "spoiler": {
             "type": "boolean"
           },
           "status": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           }
         }
       },
@@ -14206,22 +14130,19 @@
             "enum": ["ar", "en", "fr", "es"]
           },
           "year": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 1880,
-            "maximum": 2200,
-            "nullable": true
+            "maximum": 2200
           },
           "season": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 0,
-            "maximum": 1000,
-            "nullable": true
+            "maximum": 1000
           },
           "episode": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 0,
-            "maximum": 10000,
-            "nullable": true
+            "maximum": 10000
           },
           "page": {
             "type": "integer",
@@ -14229,14 +14150,12 @@
             "maximum": 100
           },
           "imdbId": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "tmdbId": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 1,
-            "maximum": 2147483647,
-            "nullable": true
+            "maximum": 2147483647
           }
         }
       },
@@ -14409,14 +14328,12 @@
                 "type": "boolean"
               },
               "applied": {
-                "type": "integer",
-                "minimum": 0,
-                "nullable": true
+                "type": ["integer", "null"],
+                "minimum": 0
               },
               "pending": {
-                "type": "integer",
-                "minimum": 0,
-                "nullable": true
+                "type": ["integer", "null"],
+                "minimum": 0
               }
             }
           },
@@ -15183,20 +15100,24 @@
             "$ref": "#/components/schemas/InstalledUpdate"
           },
           "activeJob": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/MaintenanceJob"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "lastJob": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/MaintenanceJob"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "supportedOperations": {
             "type": "array",
@@ -15278,23 +15199,19 @@
             "type": "string"
           },
           "availableVersion": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "message": {
             "type": "string"
           },
           "pendingVersion": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "automatic": {
-            "type": "boolean",
-            "nullable": true
+            "type": ["boolean", "null"]
           },
           "lastCheck": {
-            "type": "integer",
-            "nullable": true
+            "type": ["integer", "null"]
           },
           "manager": {
             "type": "string",
@@ -15369,31 +15286,25 @@
             "type": "string"
           },
           "episodeId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "episodeTitle": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "episodeNumber": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "relativePath": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "byteSize": {
-            "type": "integer",
-            "minimum": 0,
-            "nullable": true
+            "type": ["integer", "null"],
+            "minimum": 0
           },
           "durationSeconds": {
-            "type": "integer",
-            "minimum": 0,
-            "nullable": true
+            "type": ["integer", "null"],
+            "minimum": 0
           },
           "availability": {
             "type": "string",
@@ -15403,19 +15314,16 @@
             "x-zod-json": true
           },
           "lastVerifiedAt": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "sha256": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "isTrashed": {
             "type": "boolean"
           },
           "trashExpiresAt": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "revision": {
             "type": "string"
@@ -15536,9 +15444,8 @@
             "format": "uuid"
           },
           "episodeId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "byteSize": {
             "type": "integer",
@@ -15551,13 +15458,11 @@
             "type": "boolean"
           },
           "youtubeId": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "quality": {
-            "type": "string",
-            "enum": ["720", "1080", "best"],
-            "nullable": true
+            "type": ["string", "null"],
+            "enum": ["720", "1080", "best", null]
           },
           "sourceRoot": {
             "type": "string",
@@ -15630,8 +15535,7 @@
             "x-zod-json": true
           },
           "error": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "createdAt": {
             "type": "string"
@@ -15696,15 +15600,13 @@
         "type": "object",
         "properties": {
           "videoId": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "title": {
             "type": "string"
           },
           "durationSeconds": {
-            "type": "number",
-            "nullable": true
+            "type": ["number", "null"]
           },
           "available": {
             "type": "boolean"
@@ -15721,8 +15623,7 @@
             "enum": ["preview"]
           },
           "title": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "entries": {
             "type": "array",
@@ -15742,28 +15643,23 @@
             "enum": ["trash", "restore", "purge", "verify", "reassign", "replace"]
           },
           "workId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "installmentId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "episodeId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "expectedRevision": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           },
           "replacementFileId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           }
         },
         "required": ["action"],
@@ -15858,8 +15754,7 @@
             "type": "string"
           },
           "error": {
-            "type": "string",
-            "nullable": true
+            "type": ["string", "null"]
           }
         },
         "required": ["id", "name", "bytes", "offset", "status", "error"],
@@ -15963,8 +15858,7 @@
               "type": "boolean"
             },
             "error": {
-              "type": "string",
-              "nullable": true
+              "type": ["string", "null"]
             }
           },
           "required": ["id", "queued", "error"],
@@ -15975,9 +15869,8 @@
         "type": "object",
         "properties": {
           "episodeId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "totalFiles": {
             "type": "integer",

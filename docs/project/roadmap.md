@@ -47,9 +47,8 @@ for installed evidence and the [verification guide](../development/testing.md) f
 
 ## 0.2.x follow-ups
 
-The [delivery plan](0.2x-plan.md) sequences the [Compose migration](compose-migration.md) alongside
-the viewer, catalog, and admin work and proposes [family access controls](account-access-plan.md)
-for 0.2.4. It targets Android phone
+The [delivery plan](0.2x-plan.md) starts [Compose playback and Android development](compose-migration.md#021-foundation-and-playback-proof)
+and essential [server access enforcement](account-access-plan.md) in 0.2.1. It targets Android phone
 in 0.2.5, with TV subject to acceptance. Earlier proposals remain
 available for review without release assignments.
 

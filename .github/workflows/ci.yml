@@ -57,7 +57,10 @@ jobs:
       - name: Documentation links and skill metadata
         run: python3 tools/docs/check_docs.py
       - name: Contract drift and TypeScript
-        run: pnpm typecheck
+        run: |
+          python3 packages/api-contract/scripts/generate.py
+          git diff --exit-code -- packages/api-contract/src/generated.ts
+          pnpm typecheck
       - name: Bootstrap disposable database fixtures
         run: |
           pnpm db:migrate

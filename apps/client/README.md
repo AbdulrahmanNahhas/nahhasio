@@ -21,10 +21,9 @@ and the JVM's standard trust validation. The first slice sends no login data and
 no connection or server records. Private CA enrollment and authenticated calls are the next
 connection work.
 
-Gradle validates the server-info slice projected from the canonical OpenAPI document and
-generates the Kotlin model into the build directory. The full contract contains 3.1 schema
-keywords in some unrelated 3.0 operations. Expand the generated slice with each ported workflow
-and resolve those schema-version gaps before adopting full-document generation.
+Gradle validates the canonical OpenAPI 3.1 document and generates the server-info models used
+by the current slice. Add models to the generator selection as the next shared API flows land.
+The pinned Kotlin generator still reports its upstream OpenAPI 3.1 beta warning.
 
 The [migration plan](../../docs/project/compose-migration.md) owns sequencing, client and native
 boundaries, legacy state and acceptance before cutover.

@@ -7,6 +7,10 @@ Give the operator an easy way to answer two questions. What can this account see
 do at home or away? Keep the family catalog, preferences, tracking, and grants on the home server.
 Reuse the same decisions for Linux, Android, and any future authenticated viewer.
 
+Start essential server enforcement in 0.2.1. Verify enforced audience and direct media access
+before onboarding new clients or enabling external titles and remote access. The later
+account workspace can add additional policy controls after the server boundary is in place.
+
 ## What is present in 0.2.0 source
 
 - The [viewer guard](../../apps/server/src/auth/mod.rs) currently accepts unrestricted viewers,

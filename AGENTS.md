@@ -23,6 +23,10 @@ to select the relevant workflow and guides.
 
 ## Product boundaries
 
+- `apps/client` is the Compose replacement. Follow the [0.2.1 foundation and playback proof](docs/project/compose-migration.md#021-foundation-and-playback-proof).
+  Keep shared state, networking and UI in Kotlin and native media and server policy in Rust.
+  Keep OS APIs in platform adapters. Use the reviewed React screens for visual and RTL parity.
+  Run the relevant target checks and use synthetic data for agent-driven UI tools.
 - `apps/linux/ui` is the shared viewer and admin frontend running in GTK/WebKit and the local
   browser preview. `apps/website` is the separate static product site. See the
   [development map](docs/development/getting-started.md#repository-map) and

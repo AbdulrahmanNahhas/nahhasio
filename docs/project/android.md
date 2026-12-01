@@ -3,6 +3,13 @@
 [0.2.x delivery plan](0.2x-plan.md) · [Viewer and shared UI](viewer-plan.md) ·
 [Client architecture](../desktop/architecture.md)
 
+## Start in 0.2.1
+
+Compile the shared KMP connection slice for Android in 0.2.1 with a separate application host.
+Use the same generated contract and shared UI as Linux, then test Android trust and Media3 on
+their own fixtures. Preserve separate phone, TV, and desktop acceptance.
+[Compose foundations](compose-migration.md#021-foundation-and-playback-proof)
+
 ## First APK
 
 Complete the [pre-Android catalog compatibility checkpoint](../catalog/pre-android-migration.md)

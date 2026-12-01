@@ -1,10 +1,12 @@
 # Nahhasio API contract
 
-`openapi.json` is the single versioned network-contract source. The generated TypeScript
-schemas/client live in `src/generated.ts`; never edit that file by hand.
+`openapi.json` is the single versioned OpenAPI 3.1 contract. The generated TypeScript
+schemas and client live in `src/generated.ts`. Kotlin models are generated into the
+[Compose client](../../apps/client/README.md) build. Regenerate both from the same document.
 
 ```sh
 devenv shell -- pnpm --filter @nahhasio/api-contract generate
+devenv --profile compose shell -- gradle -p apps/client desktopTest
 ```
 
 Native Rust owns bounded HTTP transport and session secrets. Desktop UI validates native
