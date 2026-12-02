@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -74,12 +75,13 @@ internal fun ViewerScreen(
     model: ViewerViewModel,
     brand: ImageBitmap?,
     decodeImage: (ByteArray) -> ImageBitmap?,
+    player: (@Composable (LinkedPlayback, () -> Unit) -> Unit)?,
 ) {
     val library = state.library ?: return
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val layout = ViewerLayout(maxWidth, maxHeight)
         if (state.viewerName == null) SignIn(state, library, brand, model, layout)
-        else Catalog(state, model, decodeImage, layout)
+        else Catalog(state, model, decodeImage, layout, player)
     }
 }
 
@@ -89,6 +91,7 @@ private fun Catalog(
     model: ViewerViewModel,
     decodeImage: (ByteArray) -> ImageBitmap?,
     layout: ViewerLayout,
+    player: (@Composable (LinkedPlayback, () -> Unit) -> Unit)?,
 ) {
     val grid = rememberLazyGridState()
     var query by remember { mutableStateOf(state.browse.query) }
@@ -112,6 +115,12 @@ private fun Catalog(
                 },
             )
         } else {
+            val workList = rememberLazyListState()
+            val episodeList = rememberLazyListState()
+            if (state.playback != null && player != null) {
+                player(state.playback, model::back)
+                return@Column
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = layout.gutter),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -125,7 +134,9 @@ private fun Catalog(
             if (route.detail == null && !state.busy) {
                 TextButton(onClick = { model.openWork(route.id) }) { Text("إعادة المحاولة") }
             }
-            route.detail?.let { detail -> Work(detail, route, model, decodeImage, layout) }
+            route.detail?.let { detail ->
+                Work(detail, route, model, decodeImage, layout, workList, episodeList, player != null)
+            }
         }
     }
 }
@@ -403,11 +414,18 @@ private fun Work(
     model: ViewerViewModel,
     decodeImage: (ByteArray) -> ImageBitmap?,
     layout: ViewerLayout,
+    workList: LazyListState,
+    episodeList: LazyListState,
+    canPlay: Boolean,
 ) {
     val episode = route.episode
     val title = detail.titleAr?.takeIf { it.isNotBlank() } ?: detail.canonicalTitle
-    val workList = rememberLazyListState()
-    val episodeList = rememberLazyListState()
+    val selectedPart = if (episode == null) detail.installments.singleOrNull()
+    else detail.installments.find { part -> part.episodes.any { it.id == episode.id } }
+    val playTarget = selectedPart?.takeIf {
+        canPlay && (episode?.hasMediaFile ?: it.hasMediaFile) &&
+            LinkedTarget.from(detail, it.id, episode?.id) != null
+    }
     LazyColumn(
         state = if (episode == null) workList else episodeList,
         contentPadding = PaddingValues(horizontal = layout.gutter, vertical = if (layout.short) 4.dp else 12.dp),
@@ -460,6 +478,11 @@ private fun Work(
                 }
             }
         }
+        if (playTarget != null) {
+            item(key = "play-linked") {
+                Button(onClick = { model.playLinked(playTarget.id) }) { Text("تشغيل من المنزل") }
+            }
+        }
         val summary = (episode?.summary ?: detail.summary).ifBlank { "لا يوجد ملخص." }
         item(key = "work-summary") {
             Text(summary, Modifier.widthIn(max = 720.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -474,6 +497,9 @@ private fun Work(
                     )
                     if (part.episodes.isEmpty() && part.summary.isNotBlank()) {
                         Text(part.summary, Modifier.widthIn(max = 720.dp))
+                    }
+                    if (playTarget == null && canPlay && part.hasMediaFile && LinkedTarget.from(detail, part.id, null) != null) {
+                        TextButton(onClick = { model.playLinked(part.id) }) { Text("تشغيل من المنزل") }
                     }
                 }
                 items(part.episodes.size, key = { "episode-${part.episodes[it].id}" }) { index ->

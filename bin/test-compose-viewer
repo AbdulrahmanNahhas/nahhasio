@@ -27,7 +27,11 @@ python3 bin/development-fixtures.py "$root"
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f "$root/seed.sql"
 mkdir "$root/library"
 printf '0123456789' > "$root/library/range.mp4"
-psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v library="$root/library" <<'SQL'
+ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=30 -t 18 \
+  -c:v libx264 -pix_fmt yuv420p "$root/library/motion.mp4"
+file_size=$(wc -c < "$root/library/motion.mp4" | tr -d '[:space:]')
+bash bin/build-compose-player "$root/libnahhasio-compose-player.so"
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v library="$root/library" -v file_size="$file_size" <<'SQL'
 SET default_transaction_read_only = off;
 UPDATE account_content_policies SET audience = 'general' WHERE account_id = '97000000-0000-4000-8000-000000000002';
 INSERT INTO library_roots(id, name, path)
@@ -36,6 +40,10 @@ INSERT INTO media_files(id, episode_id, path, library_root_id, relative_path, by
 SELECT '97500000-0000-4000-8000-000000000001', id, :'library' || '/range.mp4',
        '97400000-0000-4000-8000-000000000001', 'range.mp4', 10, 'present'
 FROM episodes WHERE installment_id = '97200000-0000-4000-8000-000000000001' AND position = 1;
+INSERT INTO media_files(id, episode_id, path, library_root_id, relative_path, byte_size, availability)
+SELECT '97500000-0000-4000-8000-000000000002', id, :'library' || '/motion.mp4',
+       '97400000-0000-4000-8000-000000000001', 'motion.mp4', :file_size, 'present'
+FROM episodes WHERE installment_id = '97200000-0000-4000-8000-000000000001' AND position = 2;
 SQL
 
 port="$(python3 - <<'PY'
@@ -54,7 +62,8 @@ server_pid=$!
 origin="http://127.0.0.1:$port"
 for _ in {1..50}; do
   if curl --silent --fail "$origin/api/v1/server/info" >/dev/null; then
-    NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
+    env -u LC_ALL LC_NUMERIC=C NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
+      NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
       gradle -p apps/client desktopTest --rerun --tests io.nahhasio.client.DesktopViewerServerTest
     exit
   fi

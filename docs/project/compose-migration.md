@@ -11,6 +11,25 @@ integration, and individually approved interaction ideas. Build and verify the r
 parallel with the numbered Linux client. The Rust/Axum backend, PostgreSQL, Rust torrent engine,
 and static product website continue through the transition.
 
+## Progress checkpoint
+
+**2026-12-02 — Linux development preview, not a cutover.** The current GTK/React client is still
+the complete Linux application. The next public Linux release target is **0.5.0**; the 0.2.x labels
+below are internal checkpoints. The evidence here is from development fixtures, not a new
+installed or published artifact.
+
+| Area                        | Verified so far                                                                                                                                                                                                                                                                                 | Still needed                                                                                                                                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connection and accounts     | Save and switch libraries, verify server identity and per-origin CA trust. Email sign-in and sign-out work with an in-memory session.                                                                                                                                                           | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                                                                 |
+| Viewer and design           | Read-only Browse, search, artwork, Work, episodes and Back against the real Rust server with disposable data. Arabic RTL preview tested in narrow, short and wide X11 windows.                                                                                                                  | Home, remaining viewer surfaces and controls, tracking, preferences, and side-by-side design, keyboard and accessibility acceptance against the reviewed Nahhasio client.                                                      |
+| Playback and device state   | Separate local-file libmpv proof under XWayland. Linked episode playback shows moving frames in Compose on X11 with disposable Rust-server data; the integration test verifies seeking and return to the episode. Authenticated ranges are denied after sign-out or under a restricted account. | Verify audio/subtitles and recovery. Port resume/progress, remaining playback sources, downloads, transfers and offline recovery.                                                                                              |
+| API, access and admin       | Canonical OpenAPI generation and a 0.2.0 candidate compatibility check for nine preview endpoints. Restricted-account denials verified on the preview path.                                                                                                                                     | Port admin workflows; verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not a full family-policy implementation.                                                 |
+| Cutover and other platforms | Linux is the only Compose target in the build.                                                                                                                                                                                                                                                  | Verify native Wayland, GPU playback, performance, Fedora Atomic/Flatpak, signed upgrade and rollback, and device-state migration before retiring GTK. Android phone and TV have independent acceptance and do not block Linux. |
+
+**Next implementation:** expand the linked-file player to cover audio and subtitle selection,
+progress and resume, and installed acceptance. See the [Compose preview](../../apps/client/README.md)
+for the commands and fixture scope. New features remain separate from migration parity.
+
 ## Monorepo layout
 
 | Path                                                                                                  | Owns                                                                                                                                                                                                                            |
@@ -94,8 +113,8 @@ after the affected source screen is matched.
    dependency versions as hosts split. Verify common logic in tests, then Arabic RTL, keyboard
    or D-pad focus, text scaling, accessible names and reduced motion on the target.
    The [desktop library-picker preview](../../apps/client/README.md) saves and rechecks connections
-   with per-origin trust. Continue with LAN acceptance, shared host support, and a separate
-   authenticated session flow.
+   with per-origin trust. The email sign-in preview uses an in-memory session. Continue with LAN
+   acceptance, shared host support, and secure remembered sessions.
 5. **Server access before rollout.** Start access enforcement in 0.2.1 and verify essential
    authorization before onboarding an additional client, exposing external titles, or allowing
    remote access. Include direct media and artwork lookups in the verification. Keep admin

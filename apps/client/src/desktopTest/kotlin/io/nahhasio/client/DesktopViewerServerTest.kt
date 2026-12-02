@@ -1,6 +1,7 @@
 package io.nahhasio.client
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -15,6 +16,56 @@ import kotlin.test.assertTrue
 
 class DesktopViewerServerTest {
     @Test
+    fun rendersMovingFramesFromAnAuthenticatedEpisodeAndReturnsToIt() = runBlocking {
+        val library = fixtureLibrary()
+        assertTrue(desktopPlayerAvailable)
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(library)
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        assertNull(viewer.idle().error)
+        withContext(Dispatchers.Main) { viewer.openWork("97100000-0000-4000-8000-000000000001") }
+        val part = assertNotNull(viewer.idle().work?.detail).installments.single()
+        val episode = part.episodes[1]
+        withContext(Dispatchers.Main) {
+            viewer.openEpisode(episode.id)
+            viewer.playLinked(part.id)
+        }
+        val playback = assertNotNull(viewer.idle().playback)
+        assertEquals("97500000-0000-4000-8000-000000000002", playback.file.id)
+        val source = DesktopMediaSource(playback)
+        val native = NativeProof.openLinked(source, playback.file.size)
+        try {
+            withTimeout(12_000) {
+                val samples = mutableSetOf<Int>()
+                while (samples.size < 3) {
+                    NativeProof.frame(native)?.let { frame ->
+                        if (frame.any { it != 0.toByte() }) samples += frame.contentHashCode()
+                    }
+                    delay(16)
+                }
+            }
+            NativeProof.control(native, 2)
+            withTimeout(12_000) {
+                while (NativeProof.position(native) < 9.0) {
+                    NativeProof.frame(native)
+                    delay(16)
+                }
+            }
+        } finally {
+            source.cancel()
+            NativeProof.close(native)
+        }
+        withContext(Dispatchers.Main) { viewer.back() }
+        assertNull(viewer.state.value.playback)
+        assertEquals(episode.id, viewer.state.value.work?.episode?.id)
+        withContext(Dispatchers.Main) { viewer.logout() }
+        assertNull(viewer.idle().error)
+    }
+
+    @Test
     fun readsOnlyVerifiedRangesForTheSelectedEpisode() = runBlocking {
         val library = fixtureLibrary()
         val api = ViewerApi(library, desktopHttpClient())
@@ -24,7 +75,7 @@ class DesktopViewerServerTest {
             val part = work.installments.single()
             val episode = part.episodes.first()
             val target = assertNotNull(LinkedTarget.from(work, part.id, episode.id))
-            val another = assertNotNull(LinkedTarget.from(work, part.id, part.episodes[1].id))
+            val another = assertNotNull(LinkedTarget.from(work, part.id, part.episodes[2].id))
             assertNull(LinkedTarget.from(work, part.id, null))
             assertTrue(api.linkedFiles(another).isEmpty())
             val found = api.linkedFiles(target).single()

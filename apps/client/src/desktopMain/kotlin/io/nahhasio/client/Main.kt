@@ -5,6 +5,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -45,10 +47,11 @@ fun main(args: Array<String>) {
 
 private fun runClient() = application {
     var windowViewer by remember { mutableStateOf<ViewerViewModel?>(null) }
+    val placement = rememberWindowState(width = 820.dp, height = 560.dp)
     Window(
         onCloseRequest = ::exitApplication,
         title = "نحاسيو",
-        state = rememberWindowState(width = 820.dp, height = 560.dp),
+        state = placement,
         onPreviewKeyEvent = {
             val viewer = windowViewer
             if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && viewer?.state?.value?.work != null) {
@@ -77,7 +80,20 @@ private fun runClient() = application {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MaterialTheme(colorScheme = viewerColors, typography = typography) {
                     Surface(color = viewerColors.background, contentColor = viewerColors.onBackground) {
-                        ViewerScreen(state, viewer, brand, ::decodeDesktopImage)
+                        ViewerScreen(
+                            state, viewer, brand, ::decodeDesktopImage,
+                            player = if (desktopPlayerAvailable) {
+                                { linked, close ->
+                                    val original = remember { placement.placement }
+                                    DisposableEffect(Unit) { onDispose { placement.placement = original } }
+                                    DesktopLinkedPlayer(linked, close) {
+                                        placement.placement = if (placement.placement == WindowPlacement.Fullscreen) {
+                                            if (original == WindowPlacement.Fullscreen) WindowPlacement.Floating else original
+                                        } else WindowPlacement.Fullscreen
+                                    }
+                                }
+                            } else null,
+                        )
                     }
                 }
             }

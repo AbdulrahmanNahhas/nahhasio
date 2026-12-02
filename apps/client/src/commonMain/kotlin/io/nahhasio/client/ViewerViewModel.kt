@@ -22,6 +22,7 @@ internal data class ViewerState(
     val viewerName: String? = null,
     val browse: BrowseState = BrowseState(),
     val work: WorkRoute? = null,
+    val playback: LinkedPlayback? = null,
     val busy: Boolean = false,
     val error: ViewerError? = null,
 )
@@ -103,7 +104,26 @@ internal class ViewerViewModel(
     fun back() {
         val work = state.value.work ?: return
         cancelRequest()
+        if (state.value.playback != null) {
+            mutableState.update { it.copy(playback = null, error = null) }
+            return
+        }
         mutableState.update { it.copy(work = if (work.episode == null) null else work.copy(episode = null), error = null) }
+    }
+
+    fun playLinked(installmentId: String) {
+        val transport = api ?: return
+        val route = state.value.work ?: return
+        val detail = route.detail ?: return
+        val target = LinkedTarget.from(detail, installmentId, route.episode?.id) ?: return
+        runRequest {
+            val file = transport.linkedFiles(target).firstOrNull() ?: throw ViewerException(ViewerError.NoLinkedFile)
+            mutableState.update {
+                it.copy(playback = LinkedPlayback(file) { offset, length ->
+                    transport.readLinkedRange(file, offset, length)
+                })
+            }
+        }
     }
 
     suspend fun artwork(id: String, width: Int): ByteArray? = api?.artwork(id, width)

@@ -43,13 +43,19 @@ import java.nio.file.Path
 
 internal object NativeProof {
     external fun open(filename: ByteArray): Long
+    external fun openLinked(source: DesktopMediaSource, size: Long): Long
     external fun frame(handle: Long): ByteArray?
+    external fun position(handle: Long): Double
+    external fun control(handle: Long, action: Int)
     external fun close(handle: Long)
 }
 
 private const val WIDTH = 640
 private const val HEIGHT = 360
 private val frameInfo = ImageInfo(WIDTH, HEIGHT, ColorType.RGB_888X, ColorAlphaType.OPAQUE)
+
+internal fun frameImage(pixels: ByteArray): ImageBitmap =
+    SkiaImage.makeRaster(frameInfo, pixels, WIDTH * 4).use { it.toComposeImageBitmap() }
 
 private data class ProofFrame(val image: ImageBitmap, val signature: Int)
 
@@ -93,9 +99,7 @@ internal fun runPlaybackProof(smoke: Boolean) {
                                     signature = 31 * signature + pixels[offset + channel]
                                 }
                             }
-                            val image = SkiaImage.makeRaster(frameInfo, pixels, WIDTH * 4).use {
-                                it.toComposeImageBitmap()
-                            }
+                            val image = frameImage(pixels)
                             ProofFrame(image, signature)
                         }
                     }

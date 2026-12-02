@@ -29,6 +29,8 @@ internal class LinkedTarget private constructor(
 
 internal data class LinkedFile(val id: String, val size: Long)
 
+internal class LinkedPlayback(val file: LinkedFile, val read: suspend (Long, Int) -> ByteArray)
+
 // Projection of ServerMediaFile. The Kotlin generator cannot serialize its untyped probeMetadata
 // and maps byteSize to Int. Neither the probe payload nor server paths belong in the player.
 @Serializable

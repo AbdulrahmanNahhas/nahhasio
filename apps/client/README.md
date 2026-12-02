@@ -42,8 +42,20 @@ acceptance are separate.
 
 Sign-in verifies the saved library UUID again before sending credentials. The access token lives in
 memory for the open session. Sign-out clears catalog data and revokes that session on the server
-when reachable. Restarting requires sign-in again. Remembered profiles, video playback, tracking
-and admin are later slices; use the GTK app for those workflows.
+when reachable. Restarting requires sign-in again. Remembered profiles, tracking and admin
+are later slices; use the GTK app for those workflows.
+
+To try linked-file playback in the Linux development client, launch with the libmpv adapter:
+
+```sh
+devenv --profile compose shell -- bash bin/nahhasio-compose-playback-proof
+```
+
+Open a film or episode with a registered server file and choose **تشغيل من المنزل**.
+The player consumes authenticated ranges through a private byte callback and offers pause,
+relative seek, fullscreen and Back. The Compose preview does not install a native player when
+started with plain Gradle `run`. Hardware decoding, track controls, resume, torrent and provider
+sources, and release packaging are separate work.
 
 Run the read-only journey and restricted-account check against a fresh synthetic catalog:
 
@@ -56,19 +68,22 @@ sign-in, Browse and search, authorized artwork, Work → episode → Back, sign-
 restricted account. It does not use a configured family server.
 The same runner verifies the linked-media transport: exact episode matching, bounded authenticated
 byte ranges, response size checks, and denial after sign-out or under a restricted account.
-The Compose player does not consume those ranges yet.
+It also passes moving fixture bytes through libmpv, checks seeking and verifies return to the
+selected episode in the viewer state.
+The desktop window showed moving video for the same linked episode at 360×680 on an isolated
+X11 display. Escape returned to the episode. This is development evidence, not Flatpak acceptance.
 The normal Compose application also passed sign-in, Browse → Work → episode, Escape back to
 Browse, and sign-out at 820×560 and 520×440 on a disposable X11 display with the same catalog fixtures.
 The adaptive layout was checked on the same fixtures while resizing between 360×680, 900×440,
 and 1366×800. The sign-in draft and navigation continued to work across those changes. That
 check does not establish installed Flatpak behavior or full visual parity with GTK.
 
-Gradle validates the canonical OpenAPI 3.1 document and generates the server-info models used
-by the current slice. Add models to the generator selection as the next shared API flows land.
+Gradle validates the canonical OpenAPI 3.1 document and generates the connection, sign-in and
+catalog models used by the preview. Add models to the generator selection as new API flows land.
 The pinned Kotlin generator still reports its upstream OpenAPI 3.1 beta warning.
 
-The [migration plan](../../docs/project/compose-migration.md) owns sequencing, client and native
-boundaries, legacy state and acceptance before cutover.
+The [migration checkpoint](../../docs/project/compose-migration.md#progress-checkpoint) records
+what works and what still blocks cutover.
 
 ## Linux playback proof
 
