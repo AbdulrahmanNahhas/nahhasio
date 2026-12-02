@@ -5,9 +5,10 @@
 
 The target is a full replacement of the GTK/WebKit and React viewer and admin clients with a
 shared Kotlin Multiplatform and Compose Multiplatform application. Preserve Nahhasio's Arabic
-RTL design and the existing journeys as each feature moves. The current React client is the
-visual baseline for the port. Nuvio is a reference for platform architecture, native media
-integration, and individually approved interaction ideas. Build and verify the replacement in
+RTL identity and the existing journeys as each feature moves. React is a functional and visual
+reference, not a pixel-copy requirement. Use Nuvio as a reference for platform architecture,
+native media and useful interactions. Improve and review the Compose UI as features move.
+Build and verify the replacement in
 parallel with the numbered Linux client. The Rust/Axum backend, PostgreSQL, Rust torrent engine,
 and static product website continue through the transition.
 
@@ -18,17 +19,20 @@ the complete Linux application. The next public Linux release target is **0.5.0*
 below are internal checkpoints. The evidence here is from development fixtures, not a new
 installed or published artifact.
 
-| Area                        | Verified so far                                                                                                                                                                                                                                                                                 | Still needed                                                                                                                                                                                                                   |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Connection and accounts     | Save and switch libraries, verify server identity and per-origin CA trust. Email sign-in and sign-out work with an in-memory session.                                                                                                                                                           | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                                                                 |
-| Viewer and design           | Read-only Browse, search, artwork, Work, episodes and Back against the real Rust server with disposable data. Arabic RTL preview tested in narrow, short and wide X11 windows.                                                                                                                  | Home, remaining viewer surfaces and controls, tracking, preferences, and side-by-side design, keyboard and accessibility acceptance against the reviewed Nahhasio client.                                                      |
-| Playback and device state   | Separate local-file libmpv proof under XWayland. Linked episode playback shows moving frames in Compose on X11 with disposable Rust-server data; the integration test verifies seeking and return to the episode. Authenticated ranges are denied after sign-out or under a restricted account. | Verify audio/subtitles and recovery. Port resume/progress, remaining playback sources, downloads, transfers and offline recovery.                                                                                              |
-| API, access and admin       | Canonical OpenAPI generation and a 0.2.0 candidate compatibility check for nine preview endpoints. Restricted-account denials verified on the preview path.                                                                                                                                     | Port admin workflows; verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not a full family-policy implementation.                                                 |
-| Cutover and other platforms | Linux is the only Compose target in the build.                                                                                                                                                                                                                                                  | Verify native Wayland, GPU playback, performance, Fedora Atomic/Flatpak, signed upgrade and rollback, and device-state migration before retiring GTK. Android phone and TV have independent acceptance and do not block Linux. |
+| Area                        | Verified so far                                                                                                                                                                                                                                                                                                       | Still needed                                                                                                                                                                                                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connection and accounts     | Save and switch libraries, verify server identity and per-origin CA trust. Email sign-in and sign-out work with an in-memory session.                                                                                                                                                                                 | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                                                                 |
+| Viewer and design           | Read-only Browse, search, artwork, Work, episodes and Back against the real Rust server with disposable data. Arabic RTL preview tested in narrow, short and wide X11 windows.                                                                                                                                        | Home, remaining viewer surfaces and controls, tracking, preferences, and side-by-side design, keyboard and accessibility acceptance against the reviewed Nahhasio client.                                                      |
+| Playback and device state   | Local and linked files share the Compose/libmpv player. The linked integration checks moving frames, pause, absolute seek, resume, return to the episode, and denial after sign-out or under a restricted account. An explicit Compose torrent fixture uses the same player and verified ranges from the Rust engine. | Port catalog torrent selection, provider embeds, track controls, resume/progress, downloads, transfers and offline recovery. Public peers and installed playback remain separate checks.                                       |
+| API, access and admin       | Canonical OpenAPI generation and a 0.2.0 candidate compatibility check for nine preview endpoints. Restricted-account denials verified on the preview path.                                                                                                                                                           | Port admin workflows; verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not a full family-policy implementation.                                                 |
+| Cutover and other platforms | Linux is the only Compose target in the build.                                                                                                                                                                                                                                                                        | Verify native Wayland, GPU playback, performance, Fedora Atomic/Flatpak, signed upgrade and rollback, and device-state migration before retiring GTK. Android phone and TV have independent acceptance and do not block Linux. |
 
-**Next implementation:** expand the linked-file player to cover audio and subtitle selection,
-progress and resume, and installed acceptance. See the [Compose preview](../../apps/client/README.md)
-for the commands and fixture scope. New features remain separate from migration parity.
+**Next implementation:** the [shared Rust add-on adapter](../../crates/torrent-sources) is now
+used by GTK without moving its existing configuration. Put discovery behind an authenticated
+server contract for the exact catalog target, then connect source selection to the verified
+torrent player. Port track controls and progress/resume and keep provider embeds separate.
+See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.
+New features remain separate from migration parity.
 
 ## Monorepo layout
 
@@ -71,15 +75,14 @@ uses them.
 
 ## Visual parity
 
-Port the reviewed React screens with their existing colors, typography, artwork, layout,
-spacing, control sizes, icon placement, and Arabic RTL behavior. Keep the same information
-order and available actions for viewer and admin. Translate the existing semantic tokens into
-Compose and reuse the fonts and assets as their screens move. Use screenshots from the same
+Preserve the reviewed user journeys, Arabic RTL behavior, and recognizably Nahhasio typography,
+artwork and semantic colors. Refine hierarchy, layout and controls where the target benefits.
+Translate the existing semantic tokens into Compose and reuse the fonts and assets that still
+serve the design. Use screenshots from the same
 catalog fixtures and viewports in React and Compose to check empty, loading, error, and ready
 states as well as the normal page. Compare keyboard focus, motion, and return paths on the
 actual target. Start with server selection and login, then Home, Browse, Work, Watch, and admin.
-Record product improvements such as new navigation options as separate, reviewable changes
-after the affected source screen is matched.
+Review meaningful design changes during each migration slice, not only after cutover.
 [React design rules](../desktop/design-rules.md) ·
 [Sign-in and profile reference](../desktop/design-references.md#sign-in-and-device-profiles)
 
@@ -102,8 +105,14 @@ after the affected source screen is matched.
    software frame path on Shadow. OpenJDK reported its X11 toolkit in the Wayland session,
    and Compose drew changing RGB frames before, during and after fullscreen. Native Wayland,
    GPU decoding, audio and subtitles, visible-pixel review and Flatpak remain separate checks.
-3. **Android alongside desktop.** Add a shared KMP Android library target and a separate
-   Android application host. Build the same server probe and connection state on both
+   The [loopback torrent proof](../../apps/client/README.md#loopback-torrent-playback) drew
+   changing frames on isolated X11 through fullscreen and after a seek. Keep the existing
+   Rust torrent engine outside the JVM: both tested in-process disk backends replaced JVM
+   signal handlers and the Compose preview crashed during seeking. The fixture helper uses
+   private byte-range pipes, not a local HTTP endpoint.
+3. **Android alongside desktop.** The shared KMP Android library target and separate
+   Android application host are early architectural requirements, not spare-capacity work.
+   Build the same server probe and connection state on both
    targets, then start LAN trust and the local Media3 fixture. Android phone, Android TV,
    desktop and future iOS have independent build and acceptance records.
    [Official Android KMP module guidance](https://kotlinlang.org/docs/multiplatform/multiplatform-project-agp-9-migration.html)
@@ -153,8 +162,8 @@ Limit legacy GTK work to critical playback, usability and data-safety fixes.
 
 ## Cutover and maintenance
 
-Retire the old GTK/WebKit application, React viewer/admin workspace, bridge, build profiles and
-tests from the active tree after the Compose replacement passes the relevant Linux viewer,
+Retire the old GTK/WebKit application, React viewer/admin workspace, bridge, build profiles,
+obsolete tests and dependencies before publishing 0.5.0, after Compose passes the relevant Linux viewer,
 admin, playback and device-state scenarios. Move each still-relevant test or fixture to its
 new owner before deleting the old build path. Preserve the old numbered release and installed
 profile through the upgrade and rollback rehearsal. Verify that the previous signed client

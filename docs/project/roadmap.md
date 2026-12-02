@@ -9,7 +9,9 @@ recorded rollout and verification limits, use [Operations](../operations/runbook
 [family-server handoff](../operations/family-server.md).
 
 **Current source milestone is 0.2.0; the next public release target is 0.5.0.** Use the
-[delivery plan](0.2x-plan.md) for the internal checkpoints. The 0.1 Alpha foundation and
+[delivery plan](0.2x-plan.md) for the unpublished internal checkpoints and
+[Compose progress checkpoint](compose-migration.md#progress-checkpoint) for completed work,
+remaining gaps and verification evidence. The 0.1 Alpha foundation and
 long-term inventory follow below.
 [Project overview](overview.md) owns confirmed scope. The inventory includes long-term work
 beyond the numbered milestones. The delivered catalog and viewing experience runs in native

@@ -17,22 +17,31 @@ to select the relevant workflow and guides.
 - Keep fixes scoped. Establish the failure with source or a focused check and verify through the
   normal entry point. Follow the [verification guide](docs/development/testing.md). Distinguish
   source, browser fixtures, GTK, packaged builds, and installed behavior.
+- Keep build and validation commands reproducible and locally runnable without a Git host or CI
+  service. Prefer existing owners and implementations; avoid temporary architectural paths,
+  duplicated logic, unnecessary abstractions and dependencies without a demonstrated purpose.
 - Update any guidance made stale by your change in its owning guide. For Markdown and skills,
   follow [maintenance](.agents/skills/nahhasio-maintenance/SKILL.md). Keep plans, historical evidence,
-  and operational procedures in their owning docs.
+  and operational procedures in their owning docs. After meaningful milestones, update the
+  applicable roadmap checkpoint with completed work, remaining gaps and actual verification.
 
 ## Product boundaries
 
 - `apps/client` is the Compose replacement. Follow the [0.2.1 foundation and playback proof](docs/project/compose-migration.md#021-foundation-and-playback-proof).
   Keep shared state, networking and UI in Kotlin and native media and server policy in Rust.
-  Keep OS APIs in platform adapters. Use the reviewed React screens for visual and RTL parity.
-  Run the relevant target checks and use synthetic data for agent-driven UI tools.
+  Keep OS APIs in platform adapters. Establish the shared Android target and app host early;
+  Linux remains the primary release target. Use React as a functional and visual reference, not
+  a pixel-copy requirement. Improve Compose during migration, taking useful cues from Nuvio
+  while preserving Nahhasio's Arabic RTL identity. Use synthetic data for agent-driven UI tools.
+- Start installed Linux test Flatpak verification early; development proofs are not installed
+  acceptance. Follow the [0.5.0 delivery plan](docs/project/0.2x-plan.md) for release and retirement.
 - `apps/linux/ui` is the shared viewer and admin frontend running in GTK/WebKit and the local
   browser preview. `apps/website` is the separate static product site. See the
   [development map](docs/development/getting-started.md#repository-map) and
   [desktop design rules](docs/desktop/design-rules.md).
-- Keep the reviewed interface, typed native bridge, generated OpenAPI boundary, bounded queries,
-  and server-enforced permissions. Keep runtime secrets and native operations behind the bridge.
+- Keep the typed native bridge, generated OpenAPI boundary and bounded queries. Enforce
+  authorization on the server in every new workflow, not in client controls alone. Keep runtime
+  secrets and native operations behind their owning boundary.
   The browser preview owns its development adapter. Keep the product site independent of the API.
   Do not hand-edit `routeTree.gen.ts` or `packages/api-contract/src/generated.ts`.
 - Keep GTK, mpv, database and server dependencies out of `crates/client-core`. Follow the
