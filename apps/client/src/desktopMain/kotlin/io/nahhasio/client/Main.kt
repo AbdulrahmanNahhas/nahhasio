@@ -2,8 +2,15 @@ package io.nahhasio.client
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -27,26 +34,28 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jetbrains.skia.Codec
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.Image
+import java.awt.FileDialog
 import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
 
 fun main(args: Array<String>) {
     when (args.singleOrNull()) {
-        "--playback-proof" -> runPlaybackProof(smoke = false)
-        "--playback-proof-smoke" -> runPlaybackProof(smoke = true)
+        "--playback-proof-smoke" -> runPlaybackProof()
         else -> runClient()
     }
 }
 
 private fun runClient() = application {
     var windowViewer by remember { mutableStateOf<ViewerViewModel?>(null) }
+    var local by remember { mutableStateOf<DesktopPlayback.Local?>(null) }
     val placement = rememberWindowState(width = 820.dp, height = 560.dp)
     Window(
         onCloseRequest = ::exitApplication,
@@ -54,7 +63,10 @@ private fun runClient() = application {
         state = placement,
         onPreviewKeyEvent = {
             val viewer = windowViewer
-            if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && viewer?.state?.value?.work != null) {
+            if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && local != null) {
+                local = null
+                true
+            } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && viewer?.state?.value?.work != null) {
                 viewer.back()
                 true
             } else {
@@ -68,35 +80,62 @@ private fun runClient() = application {
         val connection = viewModel {
             ConnectionViewModel(::serverOrigin, ::probeDesktopServer, DesktopLibraryStore(desktopLibraryDirectory()))
         }
-        if (state.library == null) {
-            ConnectionScreen(connection) { viewer.openLibrary(it) }
-        } else {
-            val typography = remember { desktopTypography() }
-            val brand = remember {
-                ViewerViewModel::class.java.getResourceAsStream("/brand/nahhasio.png")?.use {
-                    decodeDesktopImage(it.readAllBytes())
-                }
+        val typography = remember { desktopTypography() }
+        val brand = remember {
+            ViewerViewModel::class.java.getResourceAsStream("/brand/nahhasio.png")?.use {
+                decodeDesktopImage(it.readAllBytes())
             }
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme(colorScheme = viewerColors, typography = typography) {
-                    Surface(color = viewerColors.background, contentColor = viewerColors.onBackground) {
-                        ViewerScreen(
-                            state, viewer, brand, ::decodeDesktopImage,
-                            player = if (desktopPlayerAvailable) {
-                                { linked, close ->
-                                    val original = remember { placement.placement }
-                                    DisposableEffect(Unit) { onDispose { placement.placement = original } }
-                                    DesktopLinkedPlayer(linked, close) {
-                                        placement.placement = if (placement.placement == WindowPlacement.Fullscreen) {
-                                            if (original == WindowPlacement.Fullscreen) WindowPlacement.Floating else original
-                                        } else WindowPlacement.Fullscreen
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            MaterialTheme(colorScheme = viewerColors, typography = typography) {
+                Surface(color = viewerColors.background, contentColor = viewerColors.onBackground) {
+                    Box(Modifier.fillMaxSize()) {
+                        val localPlayback = local
+                        if (localPlayback != null) {
+                            PlayerWithFullscreen(localPlayback, { local = null }, placement)
+                        } else if (state.library == null) {
+                            ConnectionScreen(connection) { viewer.openLibrary(it) }
+                            if (desktopPlayerAvailable) {
+                                TextButton(
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                    onClick = {
+                                        val dialog = FileDialog(window, "فتح فيديو", FileDialog.LOAD)
+                                        try {
+                                            dialog.isVisible = true
+                                            dialog.files.firstOrNull()?.let { local = DesktopPlayback.Local(it.toPath()) }
+                                        } finally {
+                                            dialog.dispose()
+                                        }
+                                    },
+                                ) { Text("فتح فيديو") }
+                            }
+                        } else {
+                            ViewerScreen(
+                                state, viewer, brand, ::decodeDesktopImage,
+                                player = if (desktopPlayerAvailable) {
+                                    { linked, close ->
+                                        val playback = remember(linked) { DesktopPlayback.Linked(linked) }
+                                        PlayerWithFullscreen(playback, close, placement)
                                     }
-                                }
-                            } else null,
-                        )
+                                } else null,
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlayerWithFullscreen(playback: DesktopPlayback, close: () -> Unit, window: WindowState) {
+    val original = remember { window.placement }
+    DisposableEffect(window) { onDispose { window.placement = original } }
+    DesktopPlayer(playback, close) {
+        window.placement = when {
+            window.placement != WindowPlacement.Fullscreen -> WindowPlacement.Fullscreen
+            original != WindowPlacement.Fullscreen -> original
+            else -> WindowPlacement.Floating
         }
     }
 }

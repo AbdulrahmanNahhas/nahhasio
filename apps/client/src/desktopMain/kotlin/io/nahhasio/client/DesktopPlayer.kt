@@ -32,9 +32,44 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption.READ
+
+internal sealed interface DesktopPlayback {
+    class Linked(val playback: LinkedPlayback) : DesktopPlayback
+    class Local(val path: Path) : DesktopPlayback
+
+    fun open(): DesktopMediaSource = when (this) {
+        is Linked -> DesktopMediaSource(playback.file.size, playback.read)
+        is Local -> {
+            require(Files.isRegularFile(path))
+            val channel = FileChannel.open(path, READ)
+            try {
+                DesktopMediaSource(channel.size(), readRange = { offset, length ->
+                    val buffer = ByteBuffer.allocate(length)
+                    while (buffer.hasRemaining()) {
+                        check(channel.read(buffer, offset + buffer.position()) > 0) { "Local file changed during playback" }
+                    }
+                    buffer.array()
+                }, closeInput = channel::close)
+            } catch (error: Exception) {
+                channel.close()
+                throw error
+            }
+        }
+    }
+}
 
 /** One callback source per player. JNI sees bytes and offsets, not credentials or URLs. */
-internal class DesktopMediaSource(private val linked: LinkedPlayback) {
+internal class DesktopMediaSource(
+    val size: Long,
+    private val readRange: suspend (Long, Int) -> ByteArray,
+    private val closeInput: () -> Unit = {},
+) {
+    init { require(size > 0) }
     private val job = Job()
     private var start = -1L
     private var chunk = ByteArray(0)
@@ -43,11 +78,12 @@ internal class DesktopMediaSource(private val linked: LinkedPlayback) {
 
     @Synchronized
     fun read(offset: Long, length: Int): ByteArray? {
-        if (!job.isActive || offset < 0 || length <= 0 || linked.file.size - length < offset) return null
+        if (!job.isActive || offset < 0 || length !in 1..256 * 1024 || size - length < offset) return null
         return try {
             if (start < 0 || offset < start || offset - start > chunk.size.toLong() - length) {
                 chunk = runBlocking(job + Dispatchers.IO) {
-                    linked.read(offset, minOf(256L * 1024, linked.file.size - offset).toInt())
+                    val count = minOf(256L * 1024, size - offset).toInt()
+                    readRange(offset, count).also { check(it.size == count) }
                 }
                 start = offset
             }
@@ -62,6 +98,7 @@ internal class DesktopMediaSource(private val linked: LinkedPlayback) {
     }
 
     fun cancel() { job.cancel() }
+    fun close() { closeInput() }
 }
 
 internal val desktopPlayerAvailable: Boolean by lazy {
@@ -75,32 +112,40 @@ internal val desktopPlayerAvailable: Boolean by lazy {
 }
 
 @Composable
-internal fun DesktopLinkedPlayer(linked: LinkedPlayback, close: () -> Unit, toggleFullscreen: () -> Unit) {
-    var bitmap by remember(linked) { mutableStateOf<ImageBitmap?>(null) }
-    var error by remember(linked) { mutableStateOf<String?>(null) }
-    var handle by remember(linked) { mutableStateOf(0L) }
-    LaunchedEffect(linked) {
-        val source = DesktopMediaSource(linked)
+internal fun DesktopPlayer(playback: DesktopPlayback, close: () -> Unit, toggleFullscreen: () -> Unit) {
+    var bitmap by remember(playback) { mutableStateOf<ImageBitmap?>(null) }
+    var error by remember(playback) { mutableStateOf<String?>(null) }
+    var handle by remember(playback) { mutableStateOf(0L) }
+    LaunchedEffect(playback) {
+        var source: DesktopMediaSource? = null
         var native = 0L
         try {
-            withContext(Dispatchers.IO) { native = NativeProof.openLinked(source, linked.file.size) }
+            withContext(Dispatchers.IO) {
+                val input = playback.open()
+                source = input
+                native = NativeProof.openLinked(input, input.size)
+            }
             handle = native
             while (isActive) {
                 val next = withContext(Dispatchers.IO) { NativeProof.frame(native)?.let(::frameImage) }
                 if (next != null) bitmap = next
-                source.error?.let { throw ViewerException(it) }
+                source?.error?.let { throw ViewerException(it) }
                 delay(12)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            error = (source.error ?: (failure as? ViewerException)?.reason)?.message
-                ?: "تعذّر تشغيل ملف المكتبة."
+            error = (source?.error ?: (failure as? ViewerException)?.reason)?.message
+                ?: "تعذّر تشغيل الفيديو."
         } finally {
             handle = 0L
-            source.cancel()
+            source?.cancel()
             withContext(NonCancellable + Dispatchers.IO) {
-                if (native != 0L) NativeProof.close(native)
+                try {
+                    if (native != 0L) NativeProof.close(native)
+                } finally {
+                    source?.close()
+                }
             }
         }
     }
@@ -112,7 +157,7 @@ internal fun DesktopLinkedPlayer(linked: LinkedPlayback, close: () -> Unit, togg
             bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             if (error != null || bitmap == null) {
                 Text(
-                    error ?: "جارٍ فتح ملف المكتبة…",
+                    error ?: "جارٍ فتح الفيديو…",
                     Modifier.padding(16.dp),
                     color = if (error == null) Color.White else MaterialTheme.colorScheme.error,
                 )

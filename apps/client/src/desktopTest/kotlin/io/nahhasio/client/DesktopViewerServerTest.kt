@@ -35,7 +35,7 @@ class DesktopViewerServerTest {
         }
         val playback = assertNotNull(viewer.idle().playback)
         assertEquals("97500000-0000-4000-8000-000000000002", playback.file.id)
-        val source = DesktopMediaSource(playback)
+        val source = DesktopPlayback.Linked(playback).open()
         val native = NativeProof.openLinked(source, playback.file.size)
         try {
             withTimeout(12_000) {

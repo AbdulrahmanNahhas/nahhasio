@@ -42,7 +42,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 internal object NativeProof {
-    external fun open(filename: ByteArray): Long
     external fun openLinked(source: DesktopMediaSource, size: Long): Long
     external fun frame(handle: Long): ByteArray?
     external fun position(handle: Long): Double
@@ -71,7 +70,7 @@ private class DrawnFrames {
     }
 }
 
-internal fun runPlaybackProof(smoke: Boolean) {
+internal fun runPlaybackProof() {
     val fixture = Path.of(checkNotNull(System.getenv("NAHHASIO_COMPOSE_PROOF_VIDEO"))).toRealPath()
     require(Files.isRegularFile(fixture)) { "Playback proof requires a local regular file" }
     System.load(checkNotNull(System.getenv("NAHHASIO_COMPOSE_PROOF_LIBRARY")))
@@ -84,10 +83,13 @@ internal fun runPlaybackProof(smoke: Boolean) {
         var failed by remember { mutableStateOf(false) }
         val drawn = remember { DrawnFrames() }
         LaunchedEffect(fixture) {
+            var source: DesktopMediaSource? = null
             var handle = 0L
             try {
                 withContext(Dispatchers.IO) {
-                    handle = NativeProof.open(fixture.toString().encodeToByteArray())
+                    val input = DesktopPlayback.Local(fixture).open()
+                    source = input
+                    handle = NativeProof.openLinked(input, input.size)
                 }
                 while (isActive) {
                     val next = withContext(Dispatchers.IO) {
@@ -112,10 +114,15 @@ internal fun runPlaybackProof(smoke: Boolean) {
                 failure = error.message ?: "Native player error"
                 failed = true
                 System.err.println("compose-playback-proof: $failure")
-                if (smoke) exitApplication()
+                exitApplication()
             } finally {
+                source?.cancel()
                 withContext(NonCancellable + Dispatchers.IO) {
-                    if (handle != 0L) NativeProof.close(handle)
+                    try {
+                        if (handle != 0L) NativeProof.close(handle)
+                    } finally {
+                        source?.close()
+                    }
                 }
             }
         }
@@ -144,8 +151,7 @@ internal fun runPlaybackProof(smoke: Boolean) {
             },
         ) {
             SideEffect { proofWindow = window }
-            LaunchedEffect(smoke) {
-                if (!smoke) return@LaunchedEffect
+            LaunchedEffect(Unit) {
                 println("compose-playback-proof: toolkit=" + java.awt.Toolkit.getDefaultToolkit().javaClass.name)
                 try {
                     withTimeout(15_000) {
@@ -181,5 +187,5 @@ internal fun runPlaybackProof(smoke: Boolean) {
             }
         }
     }
-    if (smoke) check(passed) { failure ?: "Playback proof stopped before it completed" }
+    check(passed) { failure ?: "Playback proof stopped before it completed" }
 }

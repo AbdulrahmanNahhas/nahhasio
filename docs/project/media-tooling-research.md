@@ -17,6 +17,16 @@ behavior was reviewed from documentation and source. No service was configured o
 
 ## Nuvio Desktop and Nahhasio technology
 
+The upstream snapshots reviewed for the shared player were
+[Nuvio Desktop `0beb0ed`](https://github.com/NuvioMedia/NuvioDesktop/tree/0beb0eda89de3a5ec1ab00ce0906fc11db3f6c32)
+and [Nuvio Mobile `81e9cc6`](https://github.com/NuvioMedia/NuvioMobile/tree/81e9cc60de41d7b079fb1ce2144205d7ac9c4fc8).
+Desktop embeds libmpv into an AWT/X11 host on Linux and uses a separate GTK/WebKit controls overlay.
+Mobile's Android Compose host supports ExoPlayer and libmpv. Adapt the engine/surface boundary,
+not the overlay or X11 requirement: Nahhasio keeps its Compose RTL controls and uses a single
+desktop libmpv player for local and linked files. Feed verified torrent bytes from the existing
+Rust engine into the same player when that source is ported. Provider embeds remain a separate
+platform surface; do not send embed URLs to the native byte-stream player.
+
 | Area                     | Nuvio Desktop                                                                                                   | Nahhasio                                                                                                                                                    |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Desktop UI and packaging | Kotlin Multiplatform with Compose Multiplatform. Gradle builds a desktop JVM app for Linux, macOS, and Windows. | React, TypeScript, TanStack, and UI SDK in a Rust GTK4/libadwaita shell with WebKitGTK. The Linux release ships as a Flatpak.                               |

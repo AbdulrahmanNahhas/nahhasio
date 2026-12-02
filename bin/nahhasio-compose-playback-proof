@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# != 0 && ( $# != 2 || ( "$mode" != --playback-proof && "$mode" != --playback-proof-smoke ) || ! -f "$2" ) ]]; then
-  echo "Usage: bash bin/nahhasio-compose-playback-proof [{--playback-proof|--playback-proof-smoke} LOCAL_VIDEO]" >&2
+if [[ $# != 0 && ( $# != 2 || "$mode" != --playback-proof-smoke || ! -f "$2" ) ]]; then
+  echo "Usage: bash bin/nahhasio-compose-playback-proof [--playback-proof-smoke LOCAL_VIDEO]" >&2
   exit 2
 fi
 

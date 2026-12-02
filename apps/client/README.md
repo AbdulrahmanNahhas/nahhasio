@@ -52,6 +52,9 @@ devenv --profile compose shell -- bash bin/nahhasio-compose-playback-proof
 ```
 
 Open a film or episode with a registered server file and choose **تشغيل من المنزل**.
+To play a local file without signing in, choose **فتح فيديو** on the library picker. Both
+sources use the same libmpv player and Compose controls. The local-file picker hands the
+player a read-only file source; it does not send the file to the server.
 The player consumes authenticated ranges through a private byte callback and offers pause,
 relative seek, fullscreen and Back. The Compose preview does not install a native player when
 started with plain Gradle `run`. Hardware decoding, track controls, resume, torrent and provider
@@ -87,8 +90,8 @@ what works and what still blocks cutover.
 
 ## Linux playback proof
 
-Run the isolated, software-rendered libmpv proof with a generated local video that has visible
-motion. Use F11 to toggle fullscreen and Escape to return or exit. The smoke form checks that
+Run the automated, software-rendered libmpv proof with a generated local video that has visible
+motion. Use **فتح فيديو** in the regular desktop preview for manual playback. The smoke mode checks that
 the window reports each mode and Compose draws distinct RGB frames in windowed mode,
 fullscreen, and after returning.
 

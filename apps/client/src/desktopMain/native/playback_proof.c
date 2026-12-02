@@ -89,25 +89,25 @@ static int start(struct proof *proof, const char *path) {
         {"config", "no"}, {"load-scripts", "no"}, {"ytdl", "no"},
         {"access-references", "no"}, {"demuxer", "lavf"},
         {"sub-auto", "no"}, {"audio-file-auto", "no"},
-        {"audio", proof->source ? "auto" : "no"}, {"hwdec", "no"}, {"vo", "libmpv"},
-        {"keep-open", proof->source ? "yes" : "no"},
-        {"loop-file", proof->source ? "no" : "inf"}, {"video-timing-offset", "0"},
+        {"audio", "auto"}, {"hwdec", "no"}, {"vo", "libmpv"},
+        {"keep-open", "yes"},
+        {"video-timing-offset", "0"},
     };
     for (size_t i = 0; status >= 0 && i < sizeof(options) / sizeof(*options); i++) {
         status = mpv_set_option_string(proof->player, options[i][0], options[i][1]);
     }
     char *keys[] = {"protocol_whitelist", "format_whitelist"};
     mpv_node values[] = {
-        {.format = MPV_FORMAT_STRING, .u.string = proof->source ? "nahhasio-media" : "file"},
+        {.format = MPV_FORMAT_STRING, .u.string = "nahhasio-media"},
         {.format = MPV_FORMAT_STRING, .u.string = "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg,ogg,flv"},
     };
     mpv_node_list options_map = {.num = 2, .keys = keys, .values = values};
     mpv_node node = {.format = MPV_FORMAT_NODE_MAP, .u.list = &options_map};
     if (status >= 0) status = mpv_set_option(proof->player, "demuxer-lavf-o", MPV_FORMAT_NODE, &node);
     if (status >= 0) status = mpv_initialize(proof->player);
-    if (status >= 0 && proof->source)
+    if (status >= 0)
         status = mpv_stream_cb_add_ro(proof->player, "nahhasio-media", proof, linked_open);
-    if (status >= 0 && proof->source)
+    if (status >= 0)
         status = mpv_observe_property(proof->player, 1, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_render_param render[] = {
         {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_SW},
@@ -116,42 +116,6 @@ static int start(struct proof *proof, const char *path) {
     if (status >= 0) status = mpv_render_context_create(&proof->render, proof->player, render);
     const char *command[] = {"loadfile", path, "replace", NULL};
     return status < 0 ? status : mpv_command_async(proof->player, 0, command);
-}
-
-JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_open(
-    JNIEnv *env, jobject self, jbyteArray filename
-) {
-    (void)self;
-    const char *numeric = setlocale(LC_NUMERIC, NULL);
-    if (!numeric || strcmp(numeric, "C") != 0) {
-        fail(env, "The playback proof requires LC_NUMERIC=C");
-        return 0;
-    }
-    jsize length = (*env)->GetArrayLength(env, filename);
-    if (length <= 0 || length > 16384) {
-        fail(env, "Invalid local fixture path");
-        return 0;
-    }
-    char *path = calloc((size_t)length + 1, 1);
-    struct proof *proof = calloc(1, sizeof(*proof));
-    if (!path || !proof || posix_memalign(&proof->pixels, 64, FRAME_BYTES) != 0) {
-        free(path);
-        release(proof);
-        fail(env, "Could not allocate playback proof");
-        return 0;
-    }
-    (*env)->GetByteArrayRegion(env, filename, 0, length, (jbyte *)path);
-    if ((*env)->ExceptionCheck(env)) {
-        free(path);
-        release(proof);
-        return 0;
-    }
-    int status = start(proof, path);
-    free(path);
-    if (status >= 0) return (jlong)(intptr_t)proof;
-    release(proof);
-    fail(env, mpv_error_string(status));
-    return 0;
 }
 
 JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openLinked(
