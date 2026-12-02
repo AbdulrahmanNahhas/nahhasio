@@ -1,0 +1,21 @@
+[package]
+name = "nahhasio-torrent-sources"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hex.workspace = true
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+url = "2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "time"] }
+
+[lints]
+workspace = true

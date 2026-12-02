@@ -1,14 +1,17 @@
 #define _POSIX_C_SOURCE 200112L
 #include <jni.h>
 #include <locale.h>
+#include <math.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
 #include <mpv/stream_cb.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 enum { WIDTH = 640, HEIGHT = 360, FRAME_BYTES = WIDTH * HEIGHT * 4 };
+enum { PROP_POSITION = 1, PROP_DURATION, PROP_PAUSE };
 
 struct proof {
     mpv_handle *player;
@@ -20,6 +23,8 @@ struct proof {
     int64_t size;
     int64_t offset;
     double position;
+    double duration;
+    int paused;
 };
 
 static void release(struct proof *proof) {
@@ -35,7 +40,7 @@ static void fail(JNIEnv *env, const char *reason) {
     if (type) (*env)->ThrowNew(env, type, reason);
 }
 
-static int64_t linked_read(void *cookie, char *buffer, uint64_t count) {
+static int64_t media_read(void *cookie, char *buffer, uint64_t count) {
     struct proof *proof = cookie;
     if (proof->offset == proof->size || !count) return 0;
     int64_t remaining = proof->size - proof->offset;
@@ -61,24 +66,24 @@ static int64_t linked_read(void *cookie, char *buffer, uint64_t count) {
     return read;
 }
 
-static int64_t linked_seek(void *cookie, int64_t offset) {
+static int64_t media_seek(void *cookie, int64_t offset) {
     struct proof *proof = cookie;
     if (offset < 0 || offset > proof->size) return MPV_ERROR_GENERIC;
     return proof->offset = offset;
 }
 
-static int64_t linked_size(void *cookie) { return ((struct proof *)cookie)->size; }
-static void linked_close(void *cookie) { (void)cookie; }
+static int64_t media_size(void *cookie) { return ((struct proof *)cookie)->size; }
+static void media_close(void *cookie) { (void)cookie; }
 
-static int linked_open(void *cookie, char *uri, mpv_stream_cb_info *info) {
-    if (strcmp(uri, "nahhasio-media://linked") != 0) return MPV_ERROR_LOADING_FAILED;
+static int media_open(void *cookie, char *uri, mpv_stream_cb_info *info) {
+    if (strcmp(uri, "nahhasio-media://source") != 0) return MPV_ERROR_LOADING_FAILED;
     struct proof *proof = cookie;
     proof->offset = 0;
     info->cookie = proof;
-    info->read_fn = linked_read;
-    info->seek_fn = linked_seek;
-    info->size_fn = linked_size;
-    info->close_fn = linked_close;
+    info->read_fn = media_read;
+    info->seek_fn = media_seek;
+    info->size_fn = media_size;
+    info->close_fn = media_close;
     return 0;
 }
 
@@ -106,9 +111,13 @@ static int start(struct proof *proof, const char *path) {
     if (status >= 0) status = mpv_set_option(proof->player, "demuxer-lavf-o", MPV_FORMAT_NODE, &node);
     if (status >= 0) status = mpv_initialize(proof->player);
     if (status >= 0)
-        status = mpv_stream_cb_add_ro(proof->player, "nahhasio-media", proof, linked_open);
+        status = mpv_stream_cb_add_ro(proof->player, "nahhasio-media", proof, media_open);
     if (status >= 0)
-        status = mpv_observe_property(proof->player, 1, "time-pos", MPV_FORMAT_DOUBLE);
+        status = mpv_observe_property(proof->player, PROP_POSITION, "time-pos", MPV_FORMAT_DOUBLE);
+    if (status >= 0)
+        status = mpv_observe_property(proof->player, PROP_DURATION, "duration", MPV_FORMAT_DOUBLE);
+    if (status >= 0)
+        status = mpv_observe_property(proof->player, PROP_PAUSE, "pause", MPV_FORMAT_FLAG);
     mpv_render_param render[] = {
         {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_SW},
         {MPV_RENDER_PARAM_INVALID, NULL},
@@ -118,19 +127,19 @@ static int start(struct proof *proof, const char *path) {
     return status < 0 ? status : mpv_command_async(proof->player, 0, command);
 }
 
-JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openLinked(
+JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openMedia(
     JNIEnv *env, jobject self, jobject source, jlong size
 ) {
     (void)self;
     const char *numeric = setlocale(LC_NUMERIC, NULL);
     if (!numeric || strcmp(numeric, "C") != 0 || !source || size <= 0) {
-        fail(env, "Invalid linked playback environment");
+        fail(env, "Invalid media playback environment");
         return 0;
     }
     struct proof *proof = calloc(1, sizeof(*proof));
     if (!proof || posix_memalign(&proof->pixels, 64, FRAME_BYTES) != 0) {
         release(proof);
-        fail(env, "Could not allocate linked player");
+        fail(env, "Could not allocate media player");
         return 0;
     }
     proof->size = size;
@@ -138,7 +147,7 @@ JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openLinked(
     proof->read = (*env)->GetMethodID(env, type, "read", "(JI)[B");
     if (proof->read) proof->source = (*env)->NewGlobalRef(env, source);
     int status = proof->source && (*env)->GetJavaVM(env, &proof->vm) == JNI_OK
-        ? start(proof, "nahhasio-media://linked") : MPV_ERROR_GENERIC;
+        ? start(proof, "nahhasio-media://source") : MPV_ERROR_GENERIC;
     if (status >= 0) return (jlong)(intptr_t)proof;
     jobject ref = proof->source;
     release(proof);
@@ -154,10 +163,15 @@ JNIEXPORT jbyteArray JNICALL Java_io_nahhasio_client_NativeProof_frame(
     struct proof *proof = (struct proof *)(intptr_t)handle;
     mpv_event *event;
     while ((event = mpv_wait_event(proof->player, 0))->event_id != MPV_EVENT_NONE) {
-        if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == 1) {
+        if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
             const mpv_event_property *property = event->data;
-            if (property->format == MPV_FORMAT_DOUBLE && property->data)
-                proof->position = *(const double *)property->data;
+            const void *value = property->data;
+            if (event->reply_userdata == PROP_POSITION)
+                proof->position = value && property->format == MPV_FORMAT_DOUBLE ? *(const double *)value : 0;
+            if (event->reply_userdata == PROP_DURATION)
+                proof->duration = value && property->format == MPV_FORMAT_DOUBLE ? *(const double *)value : 0;
+            if (event->reply_userdata == PROP_PAUSE)
+                proof->paused = value && property->format == MPV_FORMAT_FLAG && *(const int *)value;
         }
         if (event->event_id != MPV_EVENT_END_FILE) continue;
         const mpv_event_end_file *end = event->data;
@@ -189,12 +203,28 @@ JNIEXPORT jbyteArray JNICALL Java_io_nahhasio_client_NativeProof_frame(
     return pixels;
 }
 
-JNIEXPORT jdouble JNICALL Java_io_nahhasio_client_NativeProof_position(
+JNIEXPORT jdoubleArray JNICALL Java_io_nahhasio_client_NativeProof_status(
     JNIEnv *env, jobject self, jlong handle
+) {
+    (void)self;
+    const struct proof *proof = (struct proof *)(intptr_t)handle;
+    const jdouble values[] = {proof->position, proof->duration, proof->paused};
+    jdoubleArray status = (*env)->NewDoubleArray(env, 3);
+    if (status) (*env)->SetDoubleArrayRegion(env, status, 0, 3, values);
+    return status;
+}
+
+JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_seek(
+    JNIEnv *env, jobject self, jlong handle, jdouble seconds
 ) {
     (void)env;
     (void)self;
-    return ((struct proof *)(intptr_t)handle)->position;
+    if (!handle || !isfinite(seconds) || seconds < 0 || seconds > 1e9) return;
+    char argument[32];
+    snprintf(argument, sizeof(argument), "%.3f", seconds);
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    const char *command[] = {"seek", argument, "absolute+exact", NULL};
+    mpv_command_async(proof->player, 0, command);
 }
 
 JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_close(
@@ -212,6 +242,7 @@ JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_control(
 ) {
     (void)env;
     (void)self;
+    if (!handle || action < 0 || action > 2) return;
     struct proof *proof = (struct proof *)(intptr_t)handle;
     const char *pause[] = {"cycle", "pause", NULL};
     const char *back[] = {"seek", "-10", "relative+exact", NULL};

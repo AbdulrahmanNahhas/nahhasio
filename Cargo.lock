@@ -2193,6 +2193,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nahhasio-desktop-transfer"
+version = "0.2.0"
+dependencies = [
+ "media-transfer",
+ "tempfile",
+]
+
+[[package]]
 name = "nahhasio-linux"
 version = "0.2.0"
 dependencies = [
@@ -2208,6 +2216,7 @@ dependencies = [
  "media-transfer",
  "nahhasio-client-core",
  "nahhasio-native-player",
+ "nahhasio-torrent-sources",
  "regex",
  "reqwest 0.12.28",
  "rustix",
@@ -2259,6 +2268,20 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unicode-normalization",
+]
+
+[[package]]
+name = "nahhasio-torrent-sources"
+version = "0.2.0"
+dependencies = [
+ "hex",
+ "regex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "tokio",
+ "url",
 ]
 
 [[package]]

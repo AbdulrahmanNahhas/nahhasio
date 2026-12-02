@@ -429,7 +429,10 @@ void Session::connect_peer(rust::Str id, uint16_t port) {
 uint16_t Session::listen_port() const { return uint16_t(engine.listen_port()); }
 rust::Vec<uint8_t> fixture(rust::Str root, uint8_t version) {
     lt::file_storage fs;
-    fs.add_file("fixture/movie.mp4", std::filesystem::file_size(std::filesystem::path(std::string(root)) / "fixture/movie.mp4"));
+    const std::filesystem::path base{std::string(root)};
+    fs.add_file("fixture/movie.mp4", std::filesystem::file_size(base / "fixture/movie.mp4"));
+    if (std::filesystem::is_regular_file(base / "fixture/other.mp4"))
+        fs.add_file("fixture/other.mp4", std::filesystem::file_size(base / "fixture/other.mp4"));
     fs.add_file("fixture/readme.txt", 32);
     auto flags = version == 1 ? lt::create_torrent::v1_only : version == 2 ? lt::create_torrent::v2_only : lt::create_flags_t{};
     lt::create_torrent torrent(fs, 16384, flags);

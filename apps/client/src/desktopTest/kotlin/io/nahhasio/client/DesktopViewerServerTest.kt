@@ -35,28 +35,31 @@ class DesktopViewerServerTest {
         }
         val playback = assertNotNull(viewer.idle().playback)
         assertEquals("97500000-0000-4000-8000-000000000002", playback.file.id)
-        val source = DesktopPlayback.Linked(playback).open()
-        val native = NativeProof.openLinked(source, playback.file.size)
-        try {
+        withDesktopPlayer(DesktopPlayback.Linked(playback)) { native, source ->
             withTimeout(12_000) {
                 val samples = mutableSetOf<Int>()
                 while (samples.size < 3) {
-                    NativeProof.frame(native)?.let { frame ->
+                    pollFrame(native, source)?.let { frame ->
                         if (frame.any { it != 0.toByte() }) samples += frame.contentHashCode()
                     }
                     delay(16)
                 }
             }
-            NativeProof.control(native, 2)
-            withTimeout(12_000) {
-                while (NativeProof.position(native) < 9.0) {
-                    NativeProof.frame(native)
+            assertTrue(playerStatus(native).duration in 17.0..19.0)
+            suspend fun awaitStatus(accept: (PlayerStatus) -> Boolean) = withTimeout(6_000) {
+                var sample = playerStatus(native)
+                while (!accept(sample)) {
+                    pollFrame(native, source)
+                    sample = playerStatus(native)
                     delay(16)
                 }
             }
-        } finally {
-            source.cancel()
-            NativeProof.close(native)
+            NativeProof.control(native, 0)
+            awaitStatus { it.paused }
+            NativeProof.seek(native, 12.0)
+            awaitStatus { it.position in 11.9..12.2 && it.paused }
+            NativeProof.control(native, 0)
+            awaitStatus { it.position > 12.2 && !it.paused }
         }
         withContext(Dispatchers.Main) { viewer.back() }
         assertNull(viewer.state.value.playback)

@@ -1,5 +1,5 @@
-//! Native torrent addon discovery. Private provider URLs/configuration never enter JavaScript.
-use crate::bridge::Error;
+//! Stremio stream requests, response parsing, and the private transfer projection.
+use crate::Error;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, sync::OnceLock, time::Duration};
 
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Search {
     pub imdb_id: String,
@@ -17,7 +17,7 @@ pub struct Search {
     pub episode: Option<u32>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Movie,
@@ -48,9 +48,69 @@ impl Search {
     }
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+// Deliberately not serializable: clients send the summary, not the engine input.
+#[derive(Clone)]
 pub struct Candidate {
+    pub id: String,
+    provider: String,
+    label: String,
+    release: String,
+    resolution: Option<u16>,
+    codec: Option<String>,
+    hdr: bool,
+    size_bytes: Option<u64>,
+    seeders: Option<u32>,
+    reported_languages: Vec<String>,
+    info_hash: Option<String>,
+    pub file_index: Option<u32>,
+    trackers: Vec<String>,
+}
+
+impl Candidate {
+    /// The transfer engine receives only a validated torrent identity and bounded trackers.
+    pub fn magnet(&self) -> Option<String> {
+        let hash = self.info_hash.as_deref()?;
+        if !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let identity = match hash.len() {
+            40 => format!("urn:btih:{hash}"),
+            64 => format!("urn:btmh:1220{hash}"),
+            _ => return None,
+        };
+        let mut magnet = url::Url::parse("magnet:?").expect("static magnet URI");
+        {
+            let mut query = magnet.query_pairs_mut();
+            query.append_pair("xt", &identity);
+            for tracker in self.trackers.iter().take(16) {
+                query.append_pair("tr", tracker);
+            }
+        }
+        Some(magnet.into())
+    }
+
+    pub fn summary(&self) -> CandidateSummary {
+        CandidateSummary {
+            id: self.id.clone(),
+            provider: self.provider.clone(),
+            label: self.label.clone(),
+            release: self.release.clone(),
+            resolution: self.resolution,
+            codec: self.codec.clone(),
+            hdr: self.hdr,
+            size_bytes: self.size_bytes,
+            seeders: self.seeders,
+            reported_languages: self.reported_languages.clone(),
+            available: self.info_hash.is_some(),
+            file_selection_known: self.file_index.is_some(),
+            tracker_count: self.trackers.len(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateSummary {
     pub id: String,
     pub provider: String,
     pub label: String,
@@ -62,22 +122,8 @@ pub struct Candidate {
     pub seeders: Option<u32>,
     pub reported_languages: Vec<String>,
     pub available: bool,
-    #[serde(skip_serializing)]
-    pub info_hash: Option<String>,
-    #[serde(skip_serializing)]
-    pub file_index: Option<u32>,
-    #[serde(skip_serializing)]
-    pub trackers: Vec<String>,
-}
-
-impl Candidate {
-    pub fn public_value(&self) -> Result<Value, Error> {
-        let mut value = serde_json::to_value(self).map_err(|_| malformed())?;
-        value["available"] = Value::Bool(self.info_hash.is_some());
-        value["fileSelectionKnown"] = Value::Bool(self.file_index.is_some());
-        value["trackerCount"] = Value::from(self.trackers.len());
-        Ok(value)
-    }
+    pub file_selection_known: bool,
+    pub tracker_count: usize,
 }
 
 #[derive(Deserialize)]
@@ -120,7 +166,7 @@ fn stream_url(input: &Search, base: &str, config: Option<&str>) -> Result<url::U
     Ok(url)
 }
 
-pub async fn search_addon(
+pub(crate) async fn search_addon(
     input: Search,
     base: &str,
     config: Option<&str>,
@@ -268,7 +314,6 @@ fn parse_provider(bytes: &[u8], provider: &str) -> Result<Vec<Candidate>, Error>
             size_bytes,
             seeders: seeders(&upper),
             reported_languages: languages,
-            available: info_hash.is_some(),
             info_hash,
             file_index,
             trackers,
@@ -277,7 +322,7 @@ fn parse_provider(bytes: &[u8], provider: &str) -> Result<Vec<Candidate>, Error>
     // Prefer a reasonable playback size; never silently select a source or pretend unknown seeds are zero.
     candidates.sort_by_key(|candidate| {
         (
-            !candidate.available,
+            candidate.info_hash.is_none(),
             candidate.resolution.is_some_and(|height| height > 1080),
             std::cmp::Reverse(candidate.resolution.unwrap_or(0)),
             std::cmp::Reverse(candidate.seeders.unwrap_or(0)),
@@ -326,7 +371,7 @@ fn mapping_error() -> Error {
 fn configuration_error() -> Error {
     Error::new(
         "source_config",
-        "إعداد مصدر التورنت غير صالح. تحقق من إعداد العميل الخاص.",
+        "إعداد مصدر التورنت غير صالح. تحقق من إعداد المزوّد.",
     )
 }
 fn malformed() -> Error {
@@ -428,16 +473,19 @@ mod tests {
         assert_eq!(candidates[0].seeders, Some(42));
         assert_eq!(candidates[0].reported_languages, vec!["ar"]);
         assert_eq!(candidates[0].size_bytes, Some(2_500_000_000));
-        let view = serde_json::to_value(&candidates).unwrap();
-        assert!(view[0].get("infoHash").is_none());
-        assert!(view[0].get("trackers").is_none());
-        assert!(view[0].get("fileIndex").is_none());
+        let view = serde_json::to_value(candidates[0].summary()).unwrap();
+        assert_eq!(view["fileSelectionKnown"], true);
+        assert_eq!(view["trackerCount"], 1);
+        assert!(view.get("infoHash").is_none());
+        assert!(view.get("trackers").is_none());
+        assert!(view.get("fileIndex").is_none());
     }
     #[test]
     fn empty_direct_and_malformed_responses_are_distinct() {
         assert!(parse(br#"{"streams":[]}"#).unwrap().is_empty());
         assert!(
             !parse(br#"{"streams":[{"url":"https://private.example/token"}]}"#).unwrap()[0]
+                .summary()
                 .available
         );
         assert!(parse(br#"{"streams":[{"infoHash":"a","fileIdx":-1}]}"#).is_err());

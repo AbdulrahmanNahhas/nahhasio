@@ -37,6 +37,14 @@ pub struct ResolvedTarget {
     #[serde(skip_serializing)]
     pub search: torrent_addon::Search,
 }
+impl ResolvedTarget {
+    fn matches_source(&self, previous: &Self) -> bool {
+        self.work_id == previous.work_id
+            && self.installment_id == previous.installment_id
+            && self.episode_id == previous.episode_id
+            && self.search == previous.search
+    }
+}
 #[derive(Deserialize)]
 #[serde(
     tag = "command",
@@ -196,7 +204,7 @@ pub enum Ready {
 #[derive(Serialize)]
 pub struct Sources {
     pub target: ResolvedTarget,
-    pub candidates: Vec<Value>,
+    pub candidates: Vec<torrent_addon::CandidateSummary>,
     pub providers: Vec<torrent_sources::ProviderStatus>,
 }
 impl Media {
@@ -340,8 +348,8 @@ impl Media {
         let candidates = discovery.candidates;
         let views = candidates
             .iter()
-            .map(torrent_addon::Candidate::public_value)
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(torrent_addon::Candidate::summary)
+            .collect();
         let mut sources = self.sources.lock().await;
         sources.retain(|_, source| {
             source.created.elapsed() < Duration::from_secs(900) && source.session != session
@@ -394,38 +402,19 @@ impl Media {
             .ok_or_else(|| Error::new("stale_source", "أعد البحث عن مصادر هذا الفيديو."))?;
         // Re-check catalog access/release/mapping immediately before playback.
         let resolved = self.resolve(&source.target).await?;
-        if resolved.work_id != source.resolved.work_id
-            || resolved.installment_id != source.resolved.installment_id
-            || resolved.episode_id != source.resolved.episode_id
-            || resolved.search.imdb_id != source.resolved.search.imdb_id
-        {
+        if !resolved.matches_source(&source.resolved) {
             return Err(Error::new(
                 "stale_source",
                 "تغيّرت بيانات العمل. أعد البحث عن المصدر.",
             ));
         }
-        let hash =
-            source.candidate.info_hash.as_ref().ok_or_else(|| {
-                Error::new("unsupported_source", "المصادر المباشرة ليست مربوطة بعد.")
-            })?;
-        let mut magnet = url::Url::parse("magnet:?").map_err(|_| transfer_error())?;
-        {
-            let mut query = magnet.query_pairs_mut();
-            query.append_pair(
-                "xt",
-                &if hash.len() == 40 {
-                    format!("urn:btih:{hash}")
-                } else {
-                    format!("urn:btmh:1220{hash}")
-                },
-            );
-            for tracker in source.candidate.trackers.iter().take(16) {
-                query.append_pair("tr", tracker);
-            }
-        }
+        let magnet = source
+            .candidate
+            .magnet()
+            .ok_or_else(|| Error::new("unsupported_source", "المصادر المباشرة ليست مربوطة بعد."))?;
         let engine = self.engine().await?;
         let importer = engine.clone();
-        let id = tokio::task::spawn_blocking(move || importer.import_magnet(magnet.into()))
+        let id = tokio::task::spawn_blocking(move || importer.import_magnet(magnet))
             .await
             .map_err(|_| transfer_error())?
             .map_err(|_| transfer_error())?;
@@ -1291,7 +1280,7 @@ mod tests {
     }
     #[test]
     fn series_mapping_excludes_films_and_cannot_play_another_parts_episode() {
-        let work = json!({"canonicalTitle":"Fixture","externalIds":{"imdbId":"tt1234567"},"installments":[
+        let mut work = json!({"canonicalTitle":"Fixture","externalIds":{"imdbId":"tt1234567"},"installments":[
             {"id":"film","kind":"movie","position":0,"status":"completed"},
             {"id":"season-one","kind":"season","position":2,"status":"completed","episodes":[]},
             {"id":"special","kind":"special","position":3,"status":"completed"},
@@ -1304,6 +1293,11 @@ mod tests {
         let resolved = resolve_target(&work, &selected).unwrap();
         assert_eq!(resolved.search.season, Some(2));
         assert_eq!(resolved.search.episode, Some(3));
+        work["installments"][3]["episodes"][0]["number"] = json!("5.00");
+        let remapped = resolve_target(&work, &selected).unwrap();
+        assert_eq!(remapped.episode_id, resolved.episode_id);
+        assert!(!remapped.matches_source(&resolved));
+        assert!(remapped.matches_source(&remapped));
         selected.episode_id = Some("future".into());
         assert!(resolve_target(&work, &selected).is_err());
         selected.installment_id = Some("season-one".into());

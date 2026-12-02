@@ -40,7 +40,7 @@ mod stream_capabilities;
 mod stream_provider;
 mod stream_registry;
 mod subtitle_attachments;
-mod torrent_addon;
+use nahhasio_torrent_sources::addon as torrent_addon;
 #[cfg(feature = "native-diagnostics")]
 mod torrent_smoke;
 mod torrent_sources;

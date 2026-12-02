@@ -49,6 +49,7 @@ import java.util.Locale
 fun main(args: Array<String>) {
     when (args.singleOrNull()) {
         "--playback-proof-smoke" -> runPlaybackProof()
+        "--torrent-playback-smoke" -> runPlaybackProof(torrent = true)
         else -> runClient()
     }
 }

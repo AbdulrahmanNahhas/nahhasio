@@ -29,7 +29,9 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -42,10 +44,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 internal object NativeProof {
-    external fun openLinked(source: DesktopMediaSource, size: Long): Long
+    external fun openMedia(source: DesktopMediaSource, size: Long): Long
     external fun frame(handle: Long): ByteArray?
-    external fun position(handle: Long): Double
+    // Sample on the same thread of execution as frame(), which drains mpv events.
+    external fun status(handle: Long): DoubleArray
     external fun control(handle: Long, action: Int)
+    external fun seek(handle: Long, seconds: Double)
     external fun close(handle: Long)
 }
 
@@ -70,10 +74,11 @@ private class DrawnFrames {
     }
 }
 
-internal fun runPlaybackProof() {
+internal fun runPlaybackProof(torrent: Boolean = false) {
     val fixture = Path.of(checkNotNull(System.getenv("NAHHASIO_COMPOSE_PROOF_VIDEO"))).toRealPath()
-    require(Files.isRegularFile(fixture)) { "Playback proof requires a local regular file" }
-    System.load(checkNotNull(System.getenv("NAHHASIO_COMPOSE_PROOF_LIBRARY")))
+    require(Files.isRegularFile(fixture)) { "Playback proof requires a generated regular file" }
+    check(desktopPlayerAvailable) { "Playback proof requires the libmpv adapter" }
+    val playback = if (torrent) DesktopPlayback.TorrentFixture(fixture) else DesktopPlayback.Local(fixture)
     var passed = false
     var failure: String? = null
     application(exitProcessOnExit = false) {
@@ -81,32 +86,37 @@ internal fun runPlaybackProof() {
         var proofWindow by remember { mutableStateOf<ComposeWindow?>(null) }
         var frame by remember { mutableStateOf<ProofFrame?>(null) }
         var failed by remember { mutableStateOf(false) }
+        var playbackJob by remember { mutableStateOf<Job?>(null) }
+        var handle by remember { mutableStateOf(0L) }
+        var position by remember { mutableStateOf(0.0) }
         val drawn = remember { DrawnFrames() }
-        LaunchedEffect(fixture) {
-            var source: DesktopMediaSource? = null
-            var handle = 0L
+        LaunchedEffect(playback) {
+            playbackJob = currentCoroutineContext()[Job]
             try {
-                withContext(Dispatchers.IO) {
-                    val input = DesktopPlayback.Local(fixture).open()
-                    source = input
-                    handle = NativeProof.openLinked(input, input.size)
-                }
-                while (isActive) {
-                    val next = withContext(Dispatchers.IO) {
-                        NativeProof.frame(handle)?.let { pixels ->
-                            // mpv's fourth RGB0 byte is padding and carries no image information.
-                            var signature = 0
-                            for (offset in pixels.indices step 68) {
-                                for (channel in 0..2) {
-                                    signature = 31 * signature + pixels[offset + channel]
+                withDesktopPlayer(playback) { native, source ->
+                    handle = native
+                    try {
+                        while (isActive) {
+                            val (next, seconds) = withContext(Dispatchers.IO) {
+                                val next = pollFrame(native, source)?.let { pixels ->
+                                    // mpv's fourth RGB0 byte is padding, not image information.
+                                    var signature = 0
+                                    for (offset in pixels.indices step 68) {
+                                        for (channel in 0..2) {
+                                            signature = 31 * signature + pixels[offset + channel]
+                                        }
+                                    }
+                                    ProofFrame(frameImage(pixels), signature)
                                 }
+                                next to playerStatus(native).position
                             }
-                            val image = frameImage(pixels)
-                            ProofFrame(image, signature)
+                            if (next != null) frame = next
+                            position = seconds
+                            delay(8)
                         }
+                    } finally {
+                        handle = 0L
                     }
-                    if (next != null) frame = next
-                    delay(8)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -115,15 +125,6 @@ internal fun runPlaybackProof() {
                 failed = true
                 System.err.println("compose-playback-proof: $failure")
                 exitApplication()
-            } finally {
-                source?.cancel()
-                withContext(NonCancellable + Dispatchers.IO) {
-                    try {
-                        if (handle != 0L) NativeProof.close(handle)
-                    } finally {
-                        source?.close()
-                    }
-                }
             }
         }
         Window(
@@ -154,7 +155,7 @@ internal fun runPlaybackProof() {
             LaunchedEffect(Unit) {
                 println("compose-playback-proof: toolkit=" + java.awt.Toolkit.getDefaultToolkit().javaClass.name)
                 try {
-                    withTimeout(15_000) {
+                    withTimeout(if (torrent) 50_000 else 15_000) {
                         for (fullscreen in listOf(false, true, false)) {
                             window.placement = if (fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating
                             while ((window.placement == WindowPlacement.Fullscreen) != fullscreen) delay(25)
@@ -162,6 +163,21 @@ internal fun runPlaybackProof() {
                             while (drawn.changed < before + 3) delay(25)
                             println("compose-playback-proof: ${window.placement} drew at least 3 distinct frames")
                         }
+                        if (torrent) {
+                            check(handle != 0L)
+                            val start = position
+                            println("compose-playback-proof: requesting torrent seek from ${"%.2f".format(start)} s")
+                            NativeProof.seek(handle, start + 10)
+                            withTimeout(6_000) {
+                                while (position < start + 8.0) delay(25)
+                            }
+                            val before = drawn.changed
+                            while (drawn.changed < before + 3) delay(25)
+                            println("compose-playback-proof: torrent seek advanced position and drew new frames")
+                        }
+                        checkNotNull(playbackJob).cancelAndJoin()
+                        check(failure == null) { failure ?: "Playback cleanup failed" }
+                        println("compose-playback-proof: player and input closed")
                     }
                     passed = true
                 } catch (error: kotlinx.coroutines.TimeoutCancellationException) {

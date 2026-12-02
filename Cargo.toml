@@ -6,8 +6,10 @@ members = [
   "crates/catalog-core",
   "crates/cli",
   "crates/client-core",
+  "crates/desktop-transfer",
   "crates/media-transfer",
   "crates/native-player",
+  "crates/torrent-sources",
 ]
 
 [workspace.package]

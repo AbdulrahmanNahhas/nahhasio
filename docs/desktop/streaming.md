@@ -39,6 +39,9 @@ accepts HTTPS endpoints and loopback HTTP for local development. Requests have a
 timeout, a 2 MiB response limit, and no redirects. Selecting a torrent remains explicit.
 
 Debrid playback remains deferred. Direct URLs in addon results are not treated as torrents.
+The [shared Rust source adapter](../../crates/torrent-sources) parses configured add-on responses
+and keeps native transfer inputs separate from the viewer summary. GTK still owns its existing
+configuration; the Compose preview does not use it to contact providers.
 
 ## Direct links
 
@@ -94,7 +97,8 @@ of nested list scrolling.
 | `apps/linux/src/display.rs`                              | Episode-number display formatting, including retained playback titles.                           |
 | `apps/linux/ui/src/features/player/stream-providers.ts`  | Typed native replies, query keys and provider actions.                                           |
 | `apps/linux/ui/src/features/player/source-selection.tsx` | Source-mode coordination, status, retry and switching.                                           |
-| `apps/linux/src/torrent_sources.rs`                      | Environment-configured native addon discovery and provider status.                               |
+| `apps/linux/src/torrent_sources.rs`                      | GTK's legacy environment configuration adapter.                                                  |
+| `crates/torrent-sources`                                 | Shared Rust add-on requests, typed results, and torrent engine inputs.                           |
 | `apps/linux/ui/src/features/player/provider-browser.tsx` | Compact provider and audio selection menu.                                                       |
 | `apps/linux/ui/src/features/player/source-controls.tsx`  | Torrent candidates, provider/quality/language filters and explicit file selection/downloads.     |
 
