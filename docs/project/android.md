@@ -1,7 +1,10 @@
-# Android delivery for Nahhasio 0.2.5
+# Android delivery for Nahhasio
 
-[0.2.x delivery plan](0.2x-plan.md) · [Viewer and shared UI](viewer-plan.md) ·
+[0.5.0 delivery plan](0.2x-plan.md) · [Viewer and shared UI](viewer-plan.md) ·
 [Client architecture](../desktop/architecture.md)
+
+The original 0.2.1 and 0.2.5 labels identify internal checkpoints. Phone and TV release only
+after their own acceptance and do not block Linux cutover.
 
 ## Start in 0.2.1
 

@@ -9,7 +9,7 @@ checkpoint is evidence for that run, not proof of today's source, installed vers
 | -------------------------------------------------- | --------------------------------------------------------------------- |
 | See what exists today and which technology it uses | [Current product inventory](project/current-product.md)               |
 | Confirm lasting product and ownership decisions    | [Project guide](project/overview.md)                                  |
-| Find release order and acceptance through Android  | [0.2.x delivery plan](project/0.2x-plan.md)                           |
+| Find release order and acceptance through Android  | [0.5.0 delivery plan](project/0.2x-plan.md)                           |
 | Migrate the desktop, phone, and TV client          | [Compose migration](project/compose-migration.md)                     |
 | Find backlog, future work, and stable task IDs     | [Roadmap](project/roadmap.md) · [Page checklist](project/features.md) |
 
