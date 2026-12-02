@@ -250,3 +250,73 @@ JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_control(
     const char **command = action == 0 ? pause : action == 1 ? back : forward;
     mpv_command_async(proof->player, 0, command);
 }
+
+static mpv_node *entry_value(mpv_node_list *map, const char *key) {
+    for (int i = 0; i < map->num; ++i) {
+        if (strcmp(map->keys[i], key) == 0) return &map->values[i];
+    }
+    return NULL;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_io_nahhasio_client_NativeProof_tracks(
+    JNIEnv *env, jobject self, jlong handle
+) {
+    (void)self;
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    mpv_node node = {0};
+    int status = mpv_get_property(proof->player, "track-list", MPV_FORMAT_NODE, &node);
+    if (status < 0) return NULL;
+    jclass string = (*env)->FindClass(env, "java/lang/String");
+    int count = node.format == MPV_FORMAT_NODE_ARRAY ? node.u.list->num : 0;
+    if (count > 128) count = 128;
+    jobjectArray result = string ? (*env)->NewObjectArray(env, count, string, NULL) : NULL;
+    for (int i = 0; result && i < count; ++i) {
+        mpv_node *entry = &node.u.list->values[i];
+        if (entry->format != MPV_FORMAT_NODE_MAP) continue;
+        mpv_node_list *map = entry->u.list;
+        mpv_node *type = entry_value(map, "type");
+        mpv_node *id = entry_value(map, "id");
+        if (!type || type->format != MPV_FORMAT_STRING ||
+            !id || id->format != MPV_FORMAT_INT64 || id->u.int64 <= 0 ||
+            id->u.int64 > INT32_MAX) continue;
+        char kind = strcmp(type->u.string, "audio") == 0 ? 'a'
+            : strcmp(type->u.string, "sub") == 0 ? 's' : 0;
+        if (!kind) continue;
+        mpv_node *language = entry_value(map, "lang");
+        mpv_node *selected = entry_value(map, "selected");
+        char tag[16] = {0};
+        if (language && language->format == MPV_FORMAT_STRING) {
+            for (size_t j = 0; j < sizeof(tag) - 1; ++j) {
+                char ch = language->u.string[j];
+                if (!ch) break;
+                if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                    (ch >= '0' && ch <= '9') || ch == '-') tag[j] = ch;
+                else { tag[0] = 0; break; }
+            }
+        }
+        char text[64];
+        snprintf(text, sizeof(text), "%c:%d:%s:%d", kind, (int)id->u.int64, tag,
+            selected && selected->format == MPV_FORMAT_FLAG && selected->u.flag);
+        jstring value = (*env)->NewStringUTF(env, text);
+        if (!value) break;
+        (*env)->SetObjectArrayElement(env, result, i, value);
+        (*env)->DeleteLocalRef(env, value);
+        if ((*env)->ExceptionCheck(env)) break;
+    }
+    mpv_free_node_contents(&node);
+    return result;
+}
+
+JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_selectTrack(
+    JNIEnv *env, jobject self, jlong handle, jboolean subtitle, jint id
+) {
+    (void)env;
+    (void)self;
+    if (!handle || id < 0 || (!subtitle && id == 0)) return;
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    char track[16];
+    if (id == 0) strcpy(track, "no");
+    else snprintf(track, sizeof(track), "%d", id);
+    const char *command[] = {"set", subtitle ? "sid" : "aid", track, NULL};
+    mpv_command_async(proof->player, 0, command);
+}

@@ -19,20 +19,20 @@ the complete Linux application. The next public Linux release target is **0.5.0*
 below are internal checkpoints. The evidence here is from development fixtures, not a new
 installed or published artifact.
 
-| Area                        | Verified so far                                                                                                                                                                                                                                                                                                       | Still needed                                                                                                                                                                                                                   |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Connection and accounts     | Save and switch libraries, verify server identity and per-origin CA trust. Email sign-in and sign-out work with an in-memory session.                                                                                                                                                                                 | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                                                                 |
-| Viewer and design           | Read-only Browse, search, artwork, Work, episodes and Back against the real Rust server with disposable data. Arabic RTL preview tested in narrow, short and wide X11 windows.                                                                                                                                        | Home, remaining viewer surfaces and controls, tracking, preferences, and side-by-side design, keyboard and accessibility acceptance against the reviewed Nahhasio client.                                                      |
-| Playback and device state   | Local and linked files share the Compose/libmpv player. The linked integration checks moving frames, pause, absolute seek, resume, return to the episode, and denial after sign-out or under a restricted account. An explicit Compose torrent fixture uses the same player and verified ranges from the Rust engine. | Port catalog torrent selection, provider embeds, track controls, resume/progress, downloads, transfers and offline recovery. Public peers and installed playback remain separate checks.                                       |
-| API, access and admin       | Canonical OpenAPI generation and a 0.2.0 candidate compatibility check for nine preview endpoints. Restricted-account denials verified on the preview path.                                                                                                                                                           | Port admin workflows; verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not a full family-policy implementation.                                                 |
-| Cutover and other platforms | Linux is the only Compose target in the build.                                                                                                                                                                                                                                                                        | Verify native Wayland, GPU playback, performance, Fedora Atomic/Flatpak, signed upgrade and rollback, and device-state migration before retiring GTK. Android phone and TV have independent acceptance and do not block Linux. |
+| Area                        | Verified so far                                                                                                                                                                                    | Still needed                                                                                                                                                                                                                   |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connection and accounts     | Save and switch libraries, verify server identity and per-origin CA trust. Email sign-in and sign-out work with an in-memory session.                                                              | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                                                                 |
+| Viewer and design           | Read-only Browse, search, artwork, Work, episodes and Back against the real Rust server with disposable data. Arabic RTL preview tested in narrow, short and wide X11 windows.                     | Home, remaining viewer surfaces and controls, tracking, preferences, and side-by-side design, keyboard and accessibility acceptance against the reviewed Nahhasio client.                                                      |
+| Playback and device state   | Local, linked and catalog-selected torrent videos share the Compose/libmpv player. Disposable runs check moving frames, seek, track selection, return to the episode and authorized server ranges. | Verify actual public peers and installed playback. Port provider embeds, durable progress, downloads, transfers and offline recovery.                                                                                          |
+| API, access and admin       | Canonical OpenAPI generation and a 0.2.0 candidate compatibility check for nine preview endpoints. Restricted-account denials verified on the preview path.                                        | Port admin workflows; verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not a full family-policy implementation.                                                 |
+| Cutover and other platforms | Linux is the only Compose target in the build.                                                                                                                                                     | Verify native Wayland, GPU playback, performance, Fedora Atomic/Flatpak, signed upgrade and rollback, and device-state migration before retiring GTK. Android phone and TV have independent acceptance and do not block Linux. |
 
 **2026-12-03 — torrent source contract.** The authenticated Rust server discovers and validates
 opaque torrent choices for an exact catalog target using the [shared Rust add-on adapter](../../crates/torrent-sources).
 The disposable [viewer runner](../../apps/client/README.md) verified denied access before provider
 lookup, session binding, stale mapping rejection, files-only policy, response redaction and
-provider outage/retry. GTK retains its existing configuration. Selection does not open a transfer;
-the Compose preview still plays torrents only through the loopback fixture.
+provider outage/retry. GTK retains its existing configuration. That first contract validated
+a selection without opening a transfer.
 
 **Server playback lease checkpoint.** The disposable viewer runner started a catalog-selected
 torrent against a loopback seeder, fetched exact verified bytes at three offsets, renewed the
@@ -42,9 +42,15 @@ profile permits one transfer, two range readers and an 8 GiB selected file, uses
 renewable lease, and does not send the server to upstream add-on tracker URLs. Public discovery
 and peers, the production server image, and actual household performance are not verified.
 
-**Next implementation:** issue bounded server-owned playback leases, wire source selection to the
-shared player, and verify the full episode workflow. Include track controls, progress preservation
-and recovery; keep provider embeds separate.
+**Compose catalog playback checkpoint.** The disposable viewer tests use a generated clip with
+Arabic audio and subtitles. Episode → Select Source → Play → Seek → Back passed through the server
+lease and libmpv, including track selection and retained position within the open Work.
+The server test covers cancellation during metadata lookup and a bounded no-peer failure.
+The old desktop-only torrent helper is retired; the test seeder remains loopback-only.
+
+**Next implementation:** include the native playback feature in the production server image,
+exercise disconnection and recovery with a packaged Compose Flatpak, and benchmark the household
+server. Keep provider embeds, persistent progress and offline transfers separate.
 See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.
 New features remain separate from migration parity.
 
@@ -148,11 +154,10 @@ Review meaningful design changes during each migration slice, not only after cut
    software frame path on Shadow. OpenJDK reported its X11 toolkit in the Wayland session,
    and Compose drew changing RGB frames before, during and after fullscreen. Native Wayland,
    GPU decoding, audio and subtitles, visible-pixel review and Flatpak remain separate checks.
-   The [loopback torrent proof](../../apps/client/README.md#loopback-torrent-playback) drew
-   changing frames on isolated X11 through fullscreen and after a seek. Keep the existing
-   Rust torrent engine outside the JVM: both tested in-process disk backends replaced JVM
-   signal handlers and the Compose preview crashed during seeking. The fixture helper uses
-   private byte-range pipes, not a local HTTP endpoint.
+   The former desktop-only proof drew changing frames on isolated X11 through fullscreen and
+   after a seek. Both tested in-process libtorrent disk backends replaced JVM signal handlers
+   and crashed Compose on seek. The [server-owned loopback test](../../apps/client/README.md#loopback-torrent-playback)
+   now verifies catalog selection and the production range route instead of the retired pipe helper.
 3. **Android alongside desktop.** The shared KMP Android library target and separate
    Android application host are early architectural requirements, not spare-capacity work.
    Build the same server probe and connection state on both

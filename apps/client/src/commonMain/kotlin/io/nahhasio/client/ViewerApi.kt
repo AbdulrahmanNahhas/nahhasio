@@ -17,6 +17,9 @@ import io.ktor.utils.io.readBuffer
 import io.nahhasio.client.api.model.CatalogPage
 import io.nahhasio.client.api.model.EmailLogin
 import io.nahhasio.client.api.model.LoginResponse
+import io.nahhasio.client.api.model.TorrentPlaybackLease
+import io.nahhasio.client.api.model.TorrentSourceSelection
+import io.nahhasio.client.api.model.TorrentSources
 import io.nahhasio.client.api.model.WorkDetail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
@@ -24,6 +27,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.io.readByteArray
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal enum class ViewerError(val message: String) {
     Connection("تعذّر الوصول إلى المكتبة. تحقّق من الاتصال ثم أعد المحاولة."),
@@ -34,6 +39,14 @@ internal enum class ViewerError(val message: String) {
     RateLimited("كثرت محاولات تسجيل الدخول. انتظر قليلًا ثم أعد المحاولة."),
     NotFound("لم يعد هذا العمل متاحًا في المكتبة."),
     NoLinkedFile("لا يوجد ملف متاح لهذا الإصدار في مكتبة المنزل."),
+    NoTorrentSource("لم يجد المزوّد مصدر تورنت متاحًا لهذا الإصدار."),
+    TorrentUnavailable("تعذّر الوصول إلى مصادر التورنت. أعد البحث بعد قليل."),
+    SourceChanged("لم يعد هذا المصدر صالحًا. أعد البحث عن المصادر."),
+    NoSourceMapping("لا يحمل هذا الإصدار معرّفًا صالحًا للبحث. جرّب التشغيل من المنزل."),
+    PlaybackBusy("يشغّل الخادم فيديو آخر أو ينهي تشغيله. أعد المحاولة بعد قليل."),
+    PlaybackExpired("انتهت صلاحية التشغيل. اختر المصدر مجددًا."),
+    PeersUnavailable("لم يستجب أقران التورنت في الوقت المحدد. جرّب مصدرًا آخر."),
+    TransferUnavailable("تعذّر فتح فيديو التورنت. جرّب مصدرًا آخر."),
     InvalidInput("تحقّق من البريد الإلكتروني وكلمة المرور."),
     InvalidResponse("أعاد الخادم بيانات غير متوافقة مع هذا الإصدار."),
     LogoutFailed("انتهت الجلسة على هذا الجهاز، وتعذّر تأكيد إنهائها على الخادم."),
@@ -96,14 +109,75 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
 
     suspend fun readLinkedRange(file: LinkedFile, offset: Long, length: Int): ByteArray {
-        require(isServerId(file.id) && length in 1..256 * 1024 &&
-            offset >= 0 && file.size >= length && offset <= file.size - length)
+        require(isServerId(file.id))
+        return readRange("/api/v1/media/${file.id}/content", file.size, offset, length)
+    }
+
+    suspend fun torrentSources(target: LinkedTarget): TorrentSources =
+        request(HttpMethod.Get, "/api/v1/works/${target.workId}/torrent-sources", torrent = true, configure = {
+            parameter("installmentId", target.installmentId)
+            target.episodeId?.let { parameter("episodeId", it) }
+        }) {
+            decode<TorrentSources>(64 * 1024).also {
+                if (it.sources.size > 40 || it.sources.any { source -> !opaqueId(source.id) }) {
+                    throw ViewerException(ViewerError.InvalidResponse)
+                }
+            }
+        }
+
+    suspend fun startTorrent(target: LinkedTarget, sourceId: String): TorrentPlaybackLease {
+        require(opaqueId(sourceId))
+        return request(HttpMethod.Post, "/api/v1/works/${target.workId}/torrent-playback", torrent = true, configure = {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(TorrentSourceSelection(
+                installmentId = target.installmentId, sourceId = sourceId, episodeId = target.episodeId,
+            )))
+        }) { torrentLease() }
+    }
+
+    suspend fun torrentStatus(id: String, renew: Boolean = false): TorrentPlaybackLease {
+        require(opaqueId(id))
+        return request(if (renew) HttpMethod.Put else HttpMethod.Get, "/api/v1/torrent-playback/$id", torrent = true) {
+            torrentLease(id)
+        }
+    }
+
+    suspend fun closeTorrent(id: String) {
+        require(opaqueId(id))
+        request(HttpMethod.Delete, "/api/v1/torrent-playback/$id", expectedStatus = 204, torrent = true) {}
+    }
+
+    fun torrentPlayback(lease: TorrentPlaybackLease): ServerPlayback {
+        val size = lease.sizeBytes?.takeIf { it > 0 } ?: throw ViewerException(ViewerError.InvalidResponse)
+        return object : ServerPlayback {
+            override val isTorrent = true
+            override val size = size
+            override val read: suspend (Long, Int) -> ByteArray = { offset, length ->
+                readRange("/api/v1/torrent-playback/${lease.id}/content", size, offset, length, torrent = true)
+            }
+            override suspend fun keepAlive() {
+                val current = torrentStatus(lease.id, renew = true)
+                if (current.stage != TorrentPlaybackLease.Stage.ready || current.sizeBytes != size) {
+                    throw ViewerException(ViewerError.PlaybackExpired)
+                }
+            }
+            override suspend fun close() = closeTorrent(lease.id)
+        }
+    }
+
+    private suspend fun HttpResponse.torrentLease(id: String? = null): TorrentPlaybackLease =
+        decode<TorrentPlaybackLease>(8 * 1024).also {
+            if (!opaqueId(it.id) || id != null && id != it.id) throw ViewerException(ViewerError.InvalidResponse)
+        }
+
+    private suspend fun readRange(path: String, size: Long, offset: Long, length: Int, torrent: Boolean = false): ByteArray {
+        require(length in 1..256 * 1024 && offset >= 0 && size >= length && offset <= size - length)
         val end = offset + length - 1
-        return request(HttpMethod.Get, "/api/v1/media/${file.id}/content", expectedStatus = 206, configure = {
+        return request(HttpMethod.Get, path, expectedStatus = 206, torrent = torrent, configure = {
             header(HttpHeaders.Range, "bytes=$offset-$end")
             header(HttpHeaders.AcceptEncoding, "identity")
         }) {
-            if (headers[HttpHeaders.ContentRange] != "bytes $offset-$end/${file.size}" ||
+            if (headers[HttpHeaders.ContentRange] != "bytes $offset-$end/$size" ||
                 headers[HttpHeaders.ContentEncoding]?.equals("identity", ignoreCase = true) == false
             ) throw ViewerException(ViewerError.InvalidResponse)
             boundedBytes(length).also {
@@ -146,6 +220,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         path: String,
         authenticated: Boolean = true,
         expectedStatus: Int = 200,
+        torrent: Boolean = false,
         configure: HttpRequestBuilder.() -> Unit = {},
         consume: suspend HttpResponse.() -> T,
     ): T = transport {
@@ -156,11 +231,31 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             configure()
         }.execute {
             if (it.status.value != expectedStatus) {
-                throw ViewerException(when (it.status.value) {
+                val reason = if (torrent && it.status.value in setOf(409, 410, 503)) {
+                    val body = it.boundedBytes(8 * 1024)
+                    val code = try {
+                        val payload = json.parseToJsonElement(body.decodeToString()) as? JsonObject
+                        (payload?.get("code") as? JsonPrimitive)?.content
+                    } catch (_: SerializationException) {
+                        null
+                    }
+                    when (code) {
+                        "stale_source" -> ViewerError.SourceChanged
+                        "playback_busy" -> ViewerError.PlaybackBusy
+                        "playback_expired" -> ViewerError.PlaybackExpired
+                        else -> ViewerError.TorrentUnavailable
+                    }
+                } else null
+                throw ViewerException(reason ?: when (it.status.value) {
                     400 -> if (authenticated) ViewerError.InvalidResponse else ViewerError.InvalidInput
                     401 -> if (authenticated) ViewerError.Expired else ViewerError.InvalidCredentials
                     403 -> ViewerError.Forbidden
-                    404 -> if (authenticated) ViewerError.NotFound else ViewerError.InvalidResponse
+                    404 -> when {
+                        torrent && path.startsWith("/api/v1/torrent-playback/") -> ViewerError.PlaybackExpired
+                        authenticated -> ViewerError.NotFound
+                        else -> ViewerError.InvalidResponse
+                    }
+                    422 -> if (torrent) ViewerError.NoSourceMapping else ViewerError.InvalidResponse
                     429 -> ViewerError.RateLimited
                     200, 409, 416 -> if (expectedStatus == 206) ViewerError.InvalidResponse else ViewerError.Connection
                     in 300..399 -> ViewerError.Identity
@@ -192,5 +287,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         throw ViewerException(ViewerError.Connection)
     }
 }
+
+private fun opaqueId(value: String): Boolean = value.length == 48 && value.all { it in '0'..'9' || it in 'a'..'f' }
 
 internal const val browsePageSize = 24

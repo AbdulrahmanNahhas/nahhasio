@@ -157,6 +157,7 @@ impl VerifiedStream {
             Body::from_stream(ResponseStream {
                 receiver: ReceiverStream::new(receive),
                 cancel,
+                cancelled: false,
                 _permit: permit,
             })
         };
@@ -179,12 +180,21 @@ impl VerifiedStream {
 struct ResponseStream {
     receiver: ReceiverStream<Result<Vec<u8>, io::Error>>,
     cancel: Cancellation,
+    cancelled: bool,
     _permit: OwnedSemaphorePermit,
 }
 impl Stream for ResponseStream {
     type Item = Result<Vec<u8>, io::Error>;
     fn poll_next(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Pin::new(&mut self.get_mut().receiver).poll_next(context)
+        let stream = self.get_mut();
+        if stream.cancel.is_cancelled() {
+            if stream.cancelled {
+                return Poll::Ready(None);
+            }
+            stream.cancelled = true;
+            return Poll::Ready(Some(Err(io::Error::other("Playback ended"))));
+        }
+        Pin::new(&mut stream.receiver).poll_next(context)
     }
 }
 impl Drop for ResponseStream {

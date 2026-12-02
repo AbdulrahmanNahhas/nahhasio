@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# != 0 && ( $# != 2 || ( "$mode" != --playback-proof-smoke && "$mode" != --torrent-playback-smoke ) || ! -f "${2:-}" ) ]]; then
-  echo "Usage: bash bin/nahhasio-compose-playback-proof [{--playback-proof-smoke|--torrent-playback-smoke} GENERATED_VIDEO]" >&2
+if [[ $# != 0 && ( $# != 2 || "$mode" != --playback-proof-smoke || ! -f "${2:-}" ) ]]; then
+  echo "Usage: bash bin/nahhasio-compose-playback-proof [--playback-proof-smoke GENERATED_VIDEO]" >&2
   exit 2
 fi
 
@@ -14,12 +14,6 @@ trap 'rm -rf -- "$scratch"' EXIT
 bash "$root/bin/build-compose-player" "$scratch/libnahhasio-playback-proof.so"
 
 export NAHHASIO_COMPOSE_PROOF_LIBRARY="$scratch/libnahhasio-playback-proof.so"
-if [[ "$mode" == --torrent-playback-smoke ]]; then
-  cargo build --locked --manifest-path "$root/Cargo.toml" --target-dir "$root/target" \
-    -p nahhasio-desktop-transfer --features playback-fixture
-  export NAHHASIO_COMPOSE_TORRENT_HELPER="$root/target/debug/nahhasio-torrent-fixture"
-  export NAHHASIO_COMPOSE_TORRENT_SCRATCH="$scratch"
-fi
 args=()
 if [[ -n "$mode" ]]; then
   export NAHHASIO_COMPOSE_PROOF_VIDEO

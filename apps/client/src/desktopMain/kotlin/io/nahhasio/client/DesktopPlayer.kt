@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -47,13 +50,11 @@ import java.nio.file.StandardOpenOption.READ
 import java.util.Locale
 
 internal sealed interface DesktopPlayback {
-    class Linked(val playback: LinkedPlayback) : DesktopPlayback
+    class Remote(val playback: ServerPlayback) : DesktopPlayback
     class Local(val path: Path) : DesktopPlayback
-    class TorrentFixture(val video: Path) : DesktopPlayback
 
     fun open(): DesktopMediaSource = when (this) {
-        is Linked -> DesktopMediaSource(playback.file.size, playback.read)
-        is TorrentFixture -> openTorrentFixture(video)
+        is Remote -> DesktopMediaSource(playback.size, playback.read)
         is Local -> {
             require(Files.isRegularFile(path))
             val channel = FileChannel.open(path, READ)
@@ -155,22 +156,50 @@ internal suspend fun withDesktopPlayer(
 }
 
 @Composable
-internal fun DesktopPlayer(playback: DesktopPlayback, close: () -> Unit, toggleFullscreen: () -> Unit) {
+internal fun DesktopPlayer(
+    playback: DesktopPlayback,
+    close: () -> Unit,
+    initialPosition: Double = 0.0,
+    reportPosition: (Double) -> Unit = {},
+    retry: (() -> Unit)? = null,
+    toggleFullscreen: () -> Unit,
+) {
     var bitmap by remember(playback) { mutableStateOf<ImageBitmap?>(null) }
     var error by remember(playback) { mutableStateOf<String?>(null) }
     var handle by remember(playback) { mutableStateOf(0L) }
     var status by remember(playback) { mutableStateOf(PlayerStatus()) }
+    var tracks by remember(playback) { mutableStateOf(emptyList<PlayerTrack>()) }
     LaunchedEffect(playback) {
         try {
             withDesktopPlayer(playback) { native, source ->
                 handle = native
                 try {
+                    var pendingResume = initialPosition > 0
+                    var resumePosition = 0.0
+                    var lastReported = Double.NaN
+                    var trackSampleAt = System.nanoTime()
                     while (isActive) {
                         val (next, sample) = withContext(Dispatchers.IO) {
                             val image = pollFrame(native, source)?.let(::frameImage)
                             image to playerStatus(native)
                         }
                         status = sample
+                        if (sample.duration > 0 && System.nanoTime() >= trackSampleAt) {
+                            tracks = withContext(Dispatchers.IO) { playerTracks(native) }
+                            trackSampleAt = System.nanoTime() + 750_000_000L
+                        }
+                        if (pendingResume && sample.duration > 0) {
+                            resumePosition = initialPosition.coerceIn(0.0, (sample.duration - 1).coerceAtLeast(0.0))
+                            if (resumePosition > 0) NativeProof.seek(native, resumePosition)
+                            pendingResume = false
+                        }
+                        if (!pendingResume && sample.duration > 0 && sample.position >= resumePosition - 0.5) {
+                            resumePosition = 0.0
+                            if (lastReported.isNaN() || kotlin.math.abs(lastReported - sample.position) >= 1.0) {
+                                lastReported = sample.position
+                                reportPosition(sample.position)
+                            }
+                        }
                         if (next != null) bitmap = next
                         delay(12)
                     }
@@ -191,11 +220,18 @@ internal fun DesktopPlayer(playback: DesktopPlayback, close: () -> Unit, toggleF
         ) {
             bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             if (error != null || bitmap == null) {
-                Text(
-                    error ?: "جارٍ فتح الفيديو…",
-                    Modifier.padding(16.dp),
-                    color = if (error == null) Color.White else MaterialTheme.colorScheme.error,
-                )
+                Column(
+                    Modifier.background(Color.Black).padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        error ?: "جارٍ فتح الفيديو…",
+                        color = if (error == null) Color.White else MaterialTheme.colorScheme.error,
+                    )
+                    if (error != null && retry != null) {
+                        TextButton(onClick = retry) { Text("العودة إلى المصادر") }
+                    }
+                }
             }
         }
         if (handle != 0L && status.duration > 0) {
@@ -211,7 +247,51 @@ internal fun DesktopPlayer(playback: DesktopPlayback, close: () -> Unit, toggleF
                 Text(if (status.paused) "متابعة" else "إيقاف مؤقت")
             }
             TextButton(onClick = { NativeProof.control(handle, 2) }, enabled = handle != 0L) { Text("+10 ث") }
+            if (handle != 0L) {
+                TrackMenu("الصوت", tracks.filterNot { it.subtitle }) { NativeProof.selectTrack(handle, false, it) }
+                TrackMenu("الترجمة", tracks.filter { it.subtitle }, allowOff = true) { NativeProof.selectTrack(handle, true, it) }
+            }
             TextButton(onClick = toggleFullscreen) { Text("ملء الشاشة") }
+        }
+    }
+}
+
+internal data class PlayerTrack(val subtitle: Boolean, val id: Int, val language: String, val active: Boolean)
+
+internal fun playerTracks(handle: Long): List<PlayerTrack> = NativeProof.tracks(handle).orEmpty().mapNotNull { track ->
+    val parts = track?.split(":") ?: return@mapNotNull null
+    val id = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+    if (parts.size != 4) return@mapNotNull null
+    PlayerTrack(parts[0] == "s", id, parts[2], parts[3] == "1")
+}
+
+@Composable
+private fun TrackMenu(label: String, tracks: List<PlayerTrack>, allowOff: Boolean = false, change: (Int) -> Unit) {
+    if (tracks.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }) { Text(label) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (allowOff) {
+                DropdownMenuItem(
+                    text = { Text("إيقاف الترجمة") },
+                    modifier = Modifier.semantics { selected = tracks.none { it.active } },
+                    onClick = { expanded = false; change(0) },
+                )
+            }
+            for (track in tracks) {
+                val language = when (track.language.lowercase().substringBefore('-')) {
+                    "ar", "ara" -> "العربية"
+                    "en", "eng" -> "الإنجليزية"
+                    "", "und" -> "لغة غير معروفة"
+                    else -> "⁦${track.language}⁩"
+                }
+                DropdownMenuItem(
+                    text = { Text("$language · ${track.id}") },
+                    modifier = Modifier.semantics { selected = track.active },
+                    onClick = { expanded = false; change(track.id) },
+                )
+            }
         }
     }
 }

@@ -18,7 +18,7 @@ TRACKER = "https://example.invalid/fixture-tracker"
 
 def addon(root, helper):
     seed = subprocess.Popen(
-        [helper, "--seed", root / "library" / "motion.mp4"],
+        [helper, root / "library" / "motion.mp4"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     )
     port, info_hash, index = seed.stdout.readline().split()
@@ -36,8 +36,9 @@ def addon(root, helper):
             if (root / "provider-outage").exists():
                 self.send_error(503)
                 return
+            supplied_hash = "b" * 64 if (root / "unavailable-peers").exists() else info_hash
             streams = [
-                {"infoHash": info_hash, "fileIdx": int(index), "name": SECRET, "title": TRACKER, "sources": [f"tracker:{TRACKER}"]},
+                {"infoHash": supplied_hash, "fileIdx": int(index), "name": SECRET, "title": TRACKER, "sources": [f"tracker:{TRACKER}"]},
                 {"url": "https://example.invalid/private-source"},
             ]
             body = json.dumps({"streams": streams}).encode()
@@ -48,9 +49,10 @@ def addon(root, helper):
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
         temporary = root / "addons.tmp"
-        temporary.write_text(json.dumps([{
-            "name": "Fixture", "url": f"http://127.0.0.1:{server.server_port}", "config": SECRET,
-        }]))
+        temporary.write_text(json.dumps([
+            {"name": name, "url": f"http://127.0.0.1:{server.server_port}", "config": SECRET}
+            for name in ("Fixture", "Alternate")
+        ]))
         temporary.rename(root / "addons.json")
         server.serve_forever()
 
@@ -62,11 +64,11 @@ def check(root, origin):
     assert os.environ["DATABASE_URL"] == dsn and (root / "db" / "PG_VERSION").is_file()
     info_hash = (root / "addon-hash").read_text()
 
-    def request(path, status, token=None, body=None):
+    def request(path, status, token=None, body=None, method=None):
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         if body is not None:
             headers["Content-Type"] = "application/json"
-        req = Request(origin + path, json.dumps(body).encode() if body is not None else None, headers)
+        req = Request(origin + path, json.dumps(body).encode() if body is not None else None, headers, method=method)
         try:
             with urlopen(req, timeout=10) as response:
                 actual, data = response.status, response.read()
@@ -97,7 +99,7 @@ def check(root, origin):
     request(endpoint, 401, body={**payload, "sourceId": "0" * 48})
     assert not (root / "addon-requests").exists(), "Unauthorized access contacted the provider"
     result = request(search, 200, admin)
-    assert not result["partial"] and len(result["sources"]) == 1
+    assert not result["partial"] and len(result["sources"]) == 2
     assert (root / "addon-requests").read_text().endswith("tt1234567:1:1.json\n")
     selection = {**payload, "sourceId": result["sources"][0]["id"]}
     request(endpoint, 204, admin, selection)
@@ -105,7 +107,7 @@ def check(root, origin):
     request(endpoint, 409, other_session, selection)
     request(endpoint, 409, admin, {**selection, "episodeId": other_episode})
     request(search.replace(episode, "00000000-0000-4000-8000-000000000001"), 404, admin)
-    assert len((root / "addon-requests").read_text().splitlines()) == 1
+    assert len((root / "addon-requests").read_text().splitlines()) == 2
     sql(f"UPDATE episodes SET number = 11 WHERE id = '{episode}'")
     request(endpoint, 409, admin, selection)
     sql(f"UPDATE titles SET playback_policy = 'files-only' WHERE id = '{WORK}'")
@@ -158,12 +160,33 @@ def check(root, origin):
         time.sleep(0.1)
     assert not list((root / "torrent-cache").glob("playback-*")), "Revoked lease retained payload"
     sql(f"UPDATE titles SET playback_policy = 'torrents-allowed' WHERE id = '{WORK}'")
+
+    unavailable = root / "unavailable-peers"
+    unavailable.touch()
+    result = request(search, 200, admin)
+    delayed = {**selection, "sourceId": result["sources"][0]["id"]}
+    lease = request(start, 200, admin, delayed)
+    playback = f"/api/v1/torrent-playback/{lease['id']}"
+    request(playback, 204, admin, method="DELETE")
+    request(playback, 404, admin)
+    lease = request(start, 200, admin, delayed)
+    playback = f"/api/v1/torrent-playback/{lease['id']}"
+    for _ in range(58):
+        state = request(playback, 200, admin)
+        if state["stage"] != "preparing":
+            break
+        time.sleep(0.5)
+    assert state["stage"] == "failed" and state["error"] == "peers_unavailable", state
+    request(playback, 204, admin, method="DELETE")
+    unavailable.unlink()
+    result = request(search, 200, admin)
+    current["sourceId"] = result["sources"][0]["id"]
     request("/api/v1/auth/logout", 204, admin, {})
-    request(endpoint, 401, admin, {**selection, "sourceId": result["sources"][0]["id"]})
+    request(endpoint, 401, admin, current)
     sql(f"UPDATE episodes SET number = 1 WHERE id = '{episode}'")
     for secret in (info_hash, SECRET, TRACKER):
         assert secret not in (root / "server.log").read_text()
-    print("Torrent API: authorization, stale mapping, outage/retry, verified seek ranges, renewal and revocation cleanup passed")
+    print("Torrent API: authorization, stale mapping, outage/retry, verified seek ranges, renewal, cancellation, no-peer timeout and revocation cleanup passed")
 
 
 if __name__ == "__main__":

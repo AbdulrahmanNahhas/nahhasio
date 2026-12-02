@@ -31,6 +31,7 @@ openApiGenerate {
             "Classification", "ClassificationOverrides", "Contribution", "EntityAlias", "EntityContributionRole",
             "ExternalIds", "ExternalReference", "MediaFile", "MediaTrack", "Planet", "Relation", "ScoreSummary",
             "Scores", "Trailer", "Vocabulary",
+            "TorrentSourceChoice", "TorrentSources", "TorrentSourceSelection", "TorrentPlaybackLease",
         ).joinToString(","),
         "modelDocs" to "false",
         "modelTests" to "false",

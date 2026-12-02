@@ -50,6 +50,8 @@ internal object NativeProof {
     external fun status(handle: Long): DoubleArray
     external fun control(handle: Long, action: Int)
     external fun seek(handle: Long, seconds: Double)
+    external fun tracks(handle: Long): Array<String?>?
+    external fun selectTrack(handle: Long, subtitle: Boolean, id: Int)
     external fun close(handle: Long)
 }
 
@@ -74,11 +76,11 @@ private class DrawnFrames {
     }
 }
 
-internal fun runPlaybackProof(torrent: Boolean = false) {
+internal fun runPlaybackProof() {
     val fixture = Path.of(checkNotNull(System.getenv("NAHHASIO_COMPOSE_PROOF_VIDEO"))).toRealPath()
     require(Files.isRegularFile(fixture)) { "Playback proof requires a generated regular file" }
     check(desktopPlayerAvailable) { "Playback proof requires the libmpv adapter" }
-    val playback = if (torrent) DesktopPlayback.TorrentFixture(fixture) else DesktopPlayback.Local(fixture)
+    val playback = DesktopPlayback.Local(fixture)
     var passed = false
     var failure: String? = null
     application(exitProcessOnExit = false) {
@@ -87,35 +89,26 @@ internal fun runPlaybackProof(torrent: Boolean = false) {
         var frame by remember { mutableStateOf<ProofFrame?>(null) }
         var failed by remember { mutableStateOf(false) }
         var playbackJob by remember { mutableStateOf<Job?>(null) }
-        var handle by remember { mutableStateOf(0L) }
-        var position by remember { mutableStateOf(0.0) }
         val drawn = remember { DrawnFrames() }
         LaunchedEffect(playback) {
             playbackJob = currentCoroutineContext()[Job]
             try {
                 withDesktopPlayer(playback) { native, source ->
-                    handle = native
-                    try {
-                        while (isActive) {
-                            val (next, seconds) = withContext(Dispatchers.IO) {
-                                val next = pollFrame(native, source)?.let { pixels ->
-                                    // mpv's fourth RGB0 byte is padding, not image information.
-                                    var signature = 0
-                                    for (offset in pixels.indices step 68) {
-                                        for (channel in 0..2) {
-                                            signature = 31 * signature + pixels[offset + channel]
-                                        }
+                    while (isActive) {
+                        val next = withContext(Dispatchers.IO) {
+                            pollFrame(native, source)?.let { pixels ->
+                                // mpv's fourth RGB0 byte is padding, not image information.
+                                var signature = 0
+                                for (offset in pixels.indices step 68) {
+                                    for (channel in 0..2) {
+                                        signature = 31 * signature + pixels[offset + channel]
                                     }
-                                    ProofFrame(frameImage(pixels), signature)
                                 }
-                                next to playerStatus(native).position
+                                ProofFrame(frameImage(pixels), signature)
                             }
-                            if (next != null) frame = next
-                            position = seconds
-                            delay(8)
                         }
-                    } finally {
-                        handle = 0L
+                        if (next != null) frame = next
+                        delay(8)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -155,25 +148,13 @@ internal fun runPlaybackProof(torrent: Boolean = false) {
             LaunchedEffect(Unit) {
                 println("compose-playback-proof: toolkit=" + java.awt.Toolkit.getDefaultToolkit().javaClass.name)
                 try {
-                    withTimeout(if (torrent) 50_000 else 15_000) {
+                    withTimeout(15_000) {
                         for (fullscreen in listOf(false, true, false)) {
                             window.placement = if (fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating
                             while ((window.placement == WindowPlacement.Fullscreen) != fullscreen) delay(25)
                             val before = drawn.changed
                             while (drawn.changed < before + 3) delay(25)
                             println("compose-playback-proof: ${window.placement} drew at least 3 distinct frames")
-                        }
-                        if (torrent) {
-                            check(handle != 0L)
-                            val start = position
-                            println("compose-playback-proof: requesting torrent seek from ${"%.2f".format(start)} s")
-                            NativeProof.seek(handle, start + 10)
-                            withTimeout(6_000) {
-                                while (position < start + 8.0) delay(25)
-                            }
-                            val before = drawn.changed
-                            while (drawn.changed < before + 3) delay(25)
-                            println("compose-playback-proof: torrent seek advanced position and drew new frames")
                         }
                         checkNotNull(playbackJob).cancelAndJoin()
                         check(failure == null) { failure ?: "Playback cleanup failed" }

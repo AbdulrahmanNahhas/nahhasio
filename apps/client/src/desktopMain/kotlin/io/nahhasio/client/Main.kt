@@ -49,7 +49,6 @@ import java.util.Locale
 fun main(args: Array<String>) {
     when (args.singleOrNull()) {
         "--playback-proof-smoke" -> runPlaybackProof()
-        "--torrent-playback-smoke" -> runPlaybackProof(torrent = true)
         else -> runClient()
     }
 }
@@ -114,9 +113,12 @@ private fun runClient() = application {
                             ViewerScreen(
                                 state, viewer, brand, ::decodeDesktopImage,
                                 player = if (desktopPlayerAvailable) {
-                                    { linked, close ->
-                                        val playback = remember(linked) { DesktopPlayback.Linked(linked) }
-                                        PlayerWithFullscreen(playback, close, placement)
+                                    { remote, initialPosition, reportPosition, close ->
+                                        val playback = remember(remote) { DesktopPlayback.Remote(remote) }
+                                        PlayerWithFullscreen(
+                                            playback, close, placement, initialPosition, reportPosition,
+                                            retry = if (remote.isTorrent) viewer::reopenTorrentPicker else null,
+                                        )
                                     }
                                 } else null,
                             )
@@ -129,10 +131,17 @@ private fun runClient() = application {
 }
 
 @Composable
-private fun PlayerWithFullscreen(playback: DesktopPlayback, close: () -> Unit, window: WindowState) {
+private fun PlayerWithFullscreen(
+    playback: DesktopPlayback,
+    close: () -> Unit,
+    window: WindowState,
+    initialPosition: Double = 0.0,
+    reportPosition: (Double) -> Unit = {},
+    retry: (() -> Unit)? = null,
+) {
     val original = remember { window.placement }
     DisposableEffect(window) { onDispose { window.placement = original } }
-    DesktopPlayer(playback, close) {
+    DesktopPlayer(playback, close, initialPosition, reportPosition, retry) {
         window.placement = when {
             window.placement != WindowPlacement.Fullscreen -> WindowPlacement.Fullscreen
             original != WindowPlacement.Fullscreen -> original

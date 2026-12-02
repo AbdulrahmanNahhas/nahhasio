@@ -75,7 +75,7 @@ internal fun ViewerScreen(
     model: ViewerViewModel,
     brand: ImageBitmap?,
     decodeImage: (ByteArray) -> ImageBitmap?,
-    player: (@Composable (LinkedPlayback, () -> Unit) -> Unit)?,
+    player: (@Composable (ServerPlayback, Double, (Double) -> Unit, () -> Unit) -> Unit)?,
 ) {
     val library = state.library ?: return
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -91,7 +91,7 @@ private fun Catalog(
     model: ViewerViewModel,
     decodeImage: (ByteArray) -> ImageBitmap?,
     layout: ViewerLayout,
-    player: (@Composable (LinkedPlayback, () -> Unit) -> Unit)?,
+    player: (@Composable (ServerPlayback, Double, (Double) -> Unit, () -> Unit) -> Unit)?,
 ) {
     val grid = rememberLazyGridState()
     var query by remember { mutableStateOf(state.browse.query) }
@@ -118,7 +118,11 @@ private fun Catalog(
             val workList = rememberLazyListState()
             val episodeList = rememberLazyListState()
             if (state.playback != null && player != null) {
-                player(state.playback, model::back)
+                player(state.playback, state.playbackStart, model::reportPosition, model::back)
+                return@Column
+            }
+            if (state.torrent?.visible == true) {
+                TorrentSourcePanel(state, model, layout)
                 return@Column
             }
             Row(
@@ -136,6 +140,54 @@ private fun Catalog(
             }
             route.detail?.let { detail ->
                 Work(detail, route, model, decodeImage, layout, workList, episodeList, player != null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TorrentSourcePanel(state: ViewerState, model: ViewerViewModel, layout: ViewerLayout) {
+    val picker = state.torrent ?: return
+    val choices = picker.choices
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = layout.gutter, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text("مصادر التورنت", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            if (state.busy) Status(if (state.preparingTorrent) "جارٍ الاتصال بالأقران وتجهيز الفيديو…" else "جارٍ البحث عن المصادر…")
+            state.error?.let { Status(it.message, error = true) }
+            if (choices?.partial == true) Status("بعض المزوّدين غير متاحين. يمكنك استخدام المصادر المتوفرة.")
+            if (choices?.sources?.isEmpty() == true) Status(ViewerError.NoTorrentSource.message)
+            if (!state.busy) {
+                TextButton(onClick = { model.openTorrentSources(picker.target.installmentId, refresh = true) }) {
+                    Text("تحديث المصادر")
+                }
+            }
+        }
+        if (choices != null) {
+            items(choices.sources.size, key = { choices.sources[it].id }) { index ->
+                val source = choices.sources[index]
+                val selected = source.id == picker.selectedId
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(source.provider, style = MaterialTheme.typography.titleMedium)
+                        val details = listOfNotNull(
+                            source.resolution?.let { "⁦${it}p⁩" },
+                            source.codec?.let { "⁦$it⁩" },
+                            "HDR".takeIf { source.hdr },
+                            source.seeders?.let { "الأقران: $it" },
+                        ).joinToString(" · ")
+                        if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { model.playTorrent(source.id) }, enabled = !state.busy) {
+                            Text(if (selected && state.error != null) "إعادة المحاولة" else "تشغيل المصدر")
+                        }
+                    }
+                }
             }
         }
     }
@@ -426,6 +478,9 @@ private fun Work(
         canPlay && (episode?.hasMediaFile ?: it.hasMediaFile) &&
             LinkedTarget.from(detail, it.id, episode?.id) != null
     }
+    val torrentTarget = selectedPart?.takeIf {
+        canPlay && detail.playbackPolicy?.value != "files-only" && LinkedTarget.from(detail, it.id, episode?.id) != null
+    }
     LazyColumn(
         state = if (episode == null) workList else episodeList,
         contentPadding = PaddingValues(horizontal = layout.gutter, vertical = if (layout.short) 4.dp else 12.dp),
@@ -483,6 +538,11 @@ private fun Work(
                 Button(onClick = { model.playLinked(playTarget.id) }) { Text("تشغيل من المنزل") }
             }
         }
+        if (torrentTarget != null) {
+            item(key = "torrent-sources") {
+                OutlinedButton(onClick = { model.openTorrentSources(torrentTarget.id) }) { Text("مصادر التورنت") }
+            }
+        }
         val summary = (episode?.summary ?: detail.summary).ifBlank { "لا يوجد ملخص." }
         item(key = "work-summary") {
             Text(summary, Modifier.widthIn(max = 720.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -500,6 +560,11 @@ private fun Work(
                     }
                     if (playTarget == null && canPlay && part.hasMediaFile && LinkedTarget.from(detail, part.id, null) != null) {
                         TextButton(onClick = { model.playLinked(part.id) }) { Text("تشغيل من المنزل") }
+                    }
+                    if (torrentTarget == null && canPlay && detail.playbackPolicy?.value != "files-only" &&
+                        LinkedTarget.from(detail, part.id, null) != null
+                    ) {
+                        TextButton(onClick = { model.openTorrentSources(part.id) }) { Text("مصادر التورنت") }
                     }
                 }
                 items(part.episodes.size, key = { "episode-${part.episodes[it].id}" }) { index ->

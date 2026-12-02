@@ -58,8 +58,16 @@ player a read-only file source; it does not send the file to the server.
 The player consumes authenticated ranges through a private byte callback and offers pause/resume,
 a scrubbable timeline with elapsed and total time, 10-second skips, fullscreen and Back.
 The Compose preview does not install a native player when
-started with plain Gradle `run`. Hardware decoding, track controls, resume, catalog torrent and
-provider sources, and release packaging are separate work.
+started with plain Gradle `run`. Hardware decoding, provider embeds and release packaging remain
+separate work.
+
+On an eligible film or episode, choose **مصادر التورنت** and then **تشغيل المصدر** to
+play through a server built with `--features torrent-playback` and configured with
+`NAHHASIO_SERVER_TORRENT_ADDONS` plus a private `NAHHASIO_TORRENT_CACHE_ROOT`.
+The server must remain available. The player decodes verified bytes without saving a managed
+download. Choose audio or subtitles from the player's track menus; Back returns to the episode.
+The preview remembers the last position and selected source within the open Work, not across
+client restarts or devices.
 
 Run the read-only journey and restricted-account check against a fresh synthetic catalog:
 
@@ -72,9 +80,10 @@ sign-in, Browse and search, authorized artwork, Work → episode → Back, sign-
 restricted account. It does not use a configured family server.
 The same runner verifies the linked-media transport: exact episode matching, bounded authenticated
 byte ranges, response size checks, and denial after sign-out or under a restricted account.
-It also runs the Rust server's torrent discovery and selection contract against a private
-loopback add-on: authentication, stale selections, files-only policy, outages and retries.
-Those endpoints do not yet start catalog torrent playback in Compose.
+The same runner starts the Rust server's torrent route against a private loopback add-on and seeder.
+It checks access, stale choices, files-only policy, outages, no-peer timeouts and cleanup. The
+Compose integration selects a catalog source, reads verified ranges through libmpv, selects
+Arabic tracks, seeks, returns to the same episode and checks the retained position on reopening.
 It also passes moving fixture bytes through libmpv, checks duration, pause, absolute seek and
 resume, and verifies return to the selected episode in the viewer state.
 The desktop window showed moving video for the same linked episode at 360×680 on an isolated
@@ -112,19 +121,7 @@ packaging separately before choosing the production adapter.
 
 ### Loopback torrent playback
 
-```sh
-devenv shell -- ffmpeg -f lavfi -i testsrc2=size=480x270:rate=30 -t 25 -pix_fmt yuv420p -movflags +faststart /tmp/torrent-fixture.mp4
-devenv --profile compose shell -- bash bin/nahhasio-compose-playback-proof --torrent-playback-smoke /tmp/torrent-fixture.mp4
-devenv shell -- cargo test --locked -p nahhasio-desktop-transfer --features playback-fixture
-```
-
-The explicit smoke mode uses temporary loopback-only peers and the existing Rust transfer engine.
-The Rust helper stays outside the JVM because libtorrent installs process-wide signal handlers.
-It holds a lease for the selected video and returns only verified ranges over private pipes to
-the same libmpv adapter as local and linked playback. Closing the request pipe cancels a pending
-range before libmpv is destroyed. The window checks changing frames through the
-fullscreen round trip, then seeks forward and waits for more frames before closing the input.
-The Rust tests check exact selected bytes, cancellation without peers, sidecar rejection, and
-release of playback interest without dropping a separate durable selection.
-This mode does not contact public peers, open a real catalog, or enable torrent discovery in the
-regular preview.
+Use `bin/test-compose-viewer` above. It replaces the standalone desktop torrent proof with
+the catalog, authenticated playback lease, server range gateway and shared libmpv path.
+The fixture build uses temporary loopback-only peers and never contacts the family server
+or public peers. The local-file fullscreen regression remains a separate smoke check.

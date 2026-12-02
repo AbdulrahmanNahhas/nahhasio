@@ -282,12 +282,39 @@ async fn start(
         )
     };
     let cache = service.playback.cache.clone().ok_or(UNAVAILABLE)?;
-    let permit = service
-        .playback
-        .transfers
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| BUSY)?;
+    let transfers = &service.playback.transfers;
+    let permit = match transfers.clone().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => {
+            if service
+                .playback
+                .slot
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|previous| previous.alive())
+            {
+                return Err(BUSY);
+            }
+            // A close acknowledgement revokes the old lease before native teardown finishes.
+            // Wait briefly for that teardown, but never queue behind another live viewer.
+            let _waiting = service.requests.try_acquire().map_err(|_| BUSY)?;
+            let permit =
+                tokio::time::timeout(Duration::from_secs(3), transfers.clone().acquire_owned())
+                    .await
+                    .map_err(|_| BUSY)?
+                    .map_err(|_| BUSY)?;
+            let viewer = auth::playback_viewer(&service.pool, &key)
+                .await
+                .map_err(|_| GONE)?;
+            if viewer.account_id != scope.account
+                || mapping(&service.pool, &scope, &viewer).await? != current
+            {
+                return Err(STALE);
+            }
+            permit
+        }
+    };
     let mut random = [0; 24];
     getrandom::fill(&mut random).map_err(|_| UNAVAILABLE)?;
     let lease = Arc::new(Lease {
@@ -382,13 +409,10 @@ fn prepare(
         .rand_bytes(16)
         .tempdir_in(&cache.root)
         .map_err(|_| "temporary_storage_unavailable")?;
+    #[cfg(not(feature = "torrent-playback-fixtures"))]
     let policy = NetworkPolicy::PublicPeers;
     #[cfg(feature = "torrent-playback-fixtures")]
-    let policy = if cache.fixture_peer.is_some() {
-        NetworkPolicy::LoopbackOnly
-    } else {
-        policy
-    };
+    let policy = NetworkPolicy::LoopbackOnly;
     let engine = Engine::open_with_network(
         directory.path().join("state"),
         directory.path().join("data"),

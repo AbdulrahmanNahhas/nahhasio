@@ -5,24 +5,40 @@ import androidx.lifecycle.viewModelScope
 import io.ktor.client.HttpClient
 import io.nahhasio.client.api.model.CatalogPage
 import io.nahhasio.client.api.model.Episode
+import io.nahhasio.client.api.model.TorrentPlaybackLease
+import io.nahhasio.client.api.model.TorrentSources
 import io.nahhasio.client.api.model.WorkDetail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class BrowseState(val query: String = "", val page: CatalogPage? = null)
 
 internal data class WorkRoute(val id: String, val detail: WorkDetail? = null, val episode: Episode? = null)
+
+internal data class TorrentPicker(
+    val target: LinkedTarget,
+    val choices: TorrentSources? = null,
+    val selectedId: String? = null,
+    val visible: Boolean = true,
+)
 
 internal data class ViewerState(
     val library: SavedLibrary? = null,
     val viewerName: String? = null,
     val browse: BrowseState = BrowseState(),
     val work: WorkRoute? = null,
-    val playback: LinkedPlayback? = null,
+    val playback: ServerPlayback? = null,
+    val playbackStart: Double = 0.0,
+    val torrent: TorrentPicker? = null,
+    val preparingTorrent: Boolean = false,
     val busy: Boolean = false,
     val error: ViewerError? = null,
 )
@@ -34,6 +50,9 @@ internal class ViewerViewModel(
     val state = mutableState.asStateFlow()
     private var api: ViewerApi? = null
     private var request: Job? = null
+    private var playbackLifetime: Job? = null
+    private var playbackUnit: String? = null
+    private val positions = mutableMapOf<String, Double>()
 
     fun openLibrary(library: SavedLibrary) {
         cancelRequest()
@@ -86,7 +105,8 @@ internal class ViewerViewModel(
     fun openWork(id: String) {
         val transport = api ?: return
         if (!isServerId(id) || state.value.busy) return
-        mutableState.update { it.copy(work = WorkRoute(id)) }
+        positions.clear()
+        mutableState.update { it.copy(work = WorkRoute(id), torrent = null) }
         runRequest {
             val detail = transport.work(id)
             mutableState.update { it.copy(work = WorkRoute(id, detail)) }
@@ -98,17 +118,24 @@ internal class ViewerViewModel(
         val episode = current.detail?.installments?.firstNotNullOfOrNull { part ->
             part.episodes.find { it.id == id }
         } ?: return
-        mutableState.update { it.copy(work = current.copy(episode = episode)) }
+        mutableState.update { it.copy(work = current.copy(episode = episode), torrent = null) }
     }
 
     fun back() {
         val work = state.value.work ?: return
         cancelRequest()
         if (state.value.playback != null) {
+            endPlayback()
             mutableState.update { it.copy(playback = null, error = null) }
             return
         }
-        mutableState.update { it.copy(work = if (work.episode == null) null else work.copy(episode = null), error = null) }
+        if (state.value.torrent?.visible == true) {
+            mutableState.update { it.copy(torrent = it.torrent?.copy(visible = false), preparingTorrent = false, error = null) }
+            return
+        }
+        mutableState.update {
+            it.copy(work = if (work.episode == null) null else work.copy(episode = null), torrent = null, error = null)
+        }
     }
 
     fun playLinked(installmentId: String) {
@@ -118,12 +145,108 @@ internal class ViewerViewModel(
         val target = LinkedTarget.from(detail, installmentId, route.episode?.id) ?: return
         runRequest {
             val file = transport.linkedFiles(target).firstOrNull() ?: throw ViewerException(ViewerError.NoLinkedFile)
-            mutableState.update {
-                it.copy(playback = LinkedPlayback(file) { offset, length ->
-                    transport.readLinkedRange(file, offset, length)
-                })
+            showPlayback(target, LinkedPlayback(file) { offset, length -> transport.readLinkedRange(file, offset, length) })
+        }
+    }
+
+    fun openTorrentSources(installmentId: String, refresh: Boolean = false) {
+        val transport = api ?: return
+        val route = state.value.work ?: return
+        val detail = route.detail ?: return
+        if (state.value.busy || detail.playbackPolicy?.value == "files-only") return
+        val target = LinkedTarget.from(detail, installmentId, route.episode?.id) ?: return
+        val previous = state.value.torrent?.takeIf {
+            it.target.installmentId == target.installmentId && it.target.episodeId == target.episodeId
+        }
+        if (previous?.choices != null && !refresh) {
+            mutableState.update { it.copy(torrent = previous.copy(visible = true), error = null) }
+            return
+        }
+        mutableState.update { it.copy(torrent = TorrentPicker(target)) }
+        runRequest {
+            val choices = transport.torrentSources(target)
+            mutableState.update { it.copy(torrent = TorrentPicker(target, choices = choices)) }
+        }
+    }
+
+    fun playTorrent(sourceId: String) {
+        val transport = api ?: return
+        val picker = state.value.torrent?.takeIf { it.visible } ?: return
+        if (state.value.busy || picker.choices?.sources?.none { it.id == sourceId } != false) return
+        mutableState.update { it.copy(torrent = picker.copy(selectedId = sourceId), preparingTorrent = true) }
+        runRequest {
+            var id: String? = null
+            try {
+                var lease = transport.startTorrent(picker.target, sourceId)
+                id = lease.id
+                withTimeoutOrNull(30_000) {
+                    while (lease.stage == TorrentPlaybackLease.Stage.preparing) {
+                        delay(400)
+                        lease = transport.torrentStatus(lease.id)
+                    }
+                    true
+                } ?: throw ViewerException(ViewerError.PeersUnavailable)
+                if (lease.stage != TorrentPlaybackLease.Stage.ready) {
+                    throw ViewerException(if (lease.error == "peers_unavailable") ViewerError.PeersUnavailable else ViewerError.TransferUnavailable)
+                }
+                val playback = transport.torrentPlayback(lease)
+                showPlayback(picker.target, playback)
+                playbackLifetime = viewModelScope.launch {
+                    try {
+                        while (true) {
+                            delay(10_000)
+                            playback.keepAlive()
+                        }
+                    } catch (failure: ViewerException) {
+                        playbackUnit = null
+                        mutableState.update { it.copy(playback = null, error = failure.reason) }
+                    } finally {
+                        closeTorrent { playback.close() }
+                    }
+                }
+                id = null // The playback lifetime now owns release.
+            } finally {
+                id?.let { active -> closeTorrent { transport.closeTorrent(active) } }
+                mutableState.update { it.copy(preparingTorrent = false) }
             }
         }
+    }
+
+    private suspend fun closeTorrent(close: suspend () -> Unit) = withContext(NonCancellable) {
+        withTimeoutOrNull(3_000) {
+            try {
+                close()
+            } catch (_: ViewerException) {
+                // The server expires abandoned leases if the network is unavailable.
+            }
+        }
+    }
+
+    private fun showPlayback(target: LinkedTarget, playback: ServerPlayback) {
+        val unit = target.episodeId ?: target.installmentId
+        playbackUnit = unit
+        mutableState.update {
+            it.copy(playback = playback, playbackStart = positions[unit] ?: 0.0,
+                torrent = it.torrent?.copy(visible = false))
+        }
+    }
+
+    fun reportPosition(position: Double) {
+        playbackUnit?.let {
+            if (position.isFinite() && position >= 0) positions[it] = position
+        }
+    }
+
+    fun reopenTorrentPicker() {
+        if (state.value.playback?.isTorrent != true) return
+        endPlayback()
+        mutableState.update { it.copy(playback = null, torrent = it.torrent?.copy(visible = true), error = null) }
+    }
+
+    private fun endPlayback() {
+        playbackUnit = null
+        playbackLifetime?.cancel()
+        playbackLifetime = null
     }
 
     suspend fun artwork(id: String, width: Int): ByteArray? = api?.artwork(id, width)
@@ -131,6 +254,7 @@ internal class ViewerViewModel(
     fun logout() {
         val transport = api ?: return
         cancelRequest()
+        endPlayback()
         api = null
         val library = state.value.library
         mutableState.value = ViewerState(library = library)
@@ -178,6 +302,8 @@ internal class ViewerViewModel(
     }
 
     private fun clearSession() {
+        endPlayback()
+        positions.clear()
         api?.close()
         api = null
     }

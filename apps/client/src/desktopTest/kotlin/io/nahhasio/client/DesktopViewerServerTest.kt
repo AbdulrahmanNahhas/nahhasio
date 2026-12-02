@@ -16,6 +16,106 @@ import kotlin.test.assertTrue
 
 class DesktopViewerServerTest {
     @Test
+    fun playsCatalogTorrentAndPreservesEpisodeChoiceAndPosition() = runBlocking {
+        val library = fixtureLibrary()
+        assertTrue(desktopPlayerAvailable)
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(library)
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            withContext(Dispatchers.Main) { viewer.openWork("97100000-0000-4000-8000-000000000001") }
+            val part = assertNotNull(viewer.idle().work?.detail).installments.single()
+            val episode = part.episodes[1]
+            withContext(Dispatchers.Main) {
+                viewer.openEpisode(episode.id)
+                viewer.openTorrentSources(part.id)
+            }
+            val (choice, alternate) = assertNotNull(viewer.idle().torrent?.choices).sources
+            withContext(Dispatchers.Main) { viewer.playTorrent(choice.id) }
+            val started = withTimeout(24_000) { viewer.state.first { !it.busy } }
+            assertNull(started.error)
+            val playback = assertNotNull(started.playback)
+            withDesktopPlayer(DesktopPlayback.Remote(playback)) { native, source ->
+                withTimeout(18_000) {
+                    val samples = mutableSetOf<Int>()
+                    while (samples.size < 3) {
+                        pollFrame(native, source)?.let { frame ->
+                            var rgb = 0
+                            for (i in frame.indices step 68) {
+                                for (channel in 0..2) rgb = 31 * rgb + frame[i + channel]
+                            }
+                            samples += rgb
+                        }
+                        delay(16)
+                    }
+                }
+                val tracks = playerTracks(native)
+                val audio = tracks.single { !it.subtitle && it.language == "ara" }
+                val subtitle = tracks.single { it.subtitle && it.language == "ara" }
+                NativeProof.selectTrack(native, false, audio.id)
+                NativeProof.selectTrack(native, true, subtitle.id)
+                withTimeout(6_000) {
+                    while (playerTracks(native).count { it.language == "ara" && it.active } != 2) {
+                        pollFrame(native, source)
+                        delay(45)
+                    }
+                }
+                NativeProof.seek(native, 11.0)
+                withTimeout(10_000) {
+                    while (playerStatus(native).position < 11.0) {
+                        pollFrame(native, source)
+                        delay(16)
+                    }
+                }
+                assertNotNull(withTimeout(4_000) {
+                    var frame = pollFrame(native, source)
+                    while (frame == null) {
+                        delay(16)
+                        frame = pollFrame(native, source)
+                    }
+                    frame
+                })
+                withContext(Dispatchers.Main) { viewer.reportPosition(playerStatus(native).position) }
+            }
+            withContext(Dispatchers.Main) { viewer.back() }
+            assertEquals(episode.id, viewer.state.value.work?.episode?.id)
+            assertNull(viewer.state.value.playback)
+            assertEquals(choice.id, viewer.state.value.torrent?.selectedId)
+            // Wait for explicit release, then switch to the other fixture provider.
+            withTimeout(8_000) {
+                while (true) {
+                    val released = try {
+                        playback.keepAlive()
+                        false
+                    } catch (failure: ViewerException) {
+                        failure.reason == ViewerError.NotFound || failure.reason == ViewerError.PlaybackExpired
+                    }
+                    if (released) break
+                    delay(100)
+                }
+            }
+            withContext(Dispatchers.Main) {
+                viewer.openTorrentSources(part.id)
+                viewer.playTorrent(alternate.id)
+            }
+            val reopened = withTimeout(24_000) { viewer.state.first { !it.busy } }
+            assertNull(reopened.error)
+            assertNotNull(reopened.playback)
+            assertTrue(reopened.playbackStart >= 11.0)
+            assertEquals(alternate.id, reopened.torrent?.selectedId)
+            withContext(Dispatchers.Main) { viewer.back() }
+            assertEquals(episode.id, viewer.state.value.work?.episode?.id)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+        }
+    }
+
+    @Test
     fun rendersMovingFramesFromAnAuthenticatedEpisodeAndReturnsToIt() = runBlocking {
         val library = fixtureLibrary()
         assertTrue(desktopPlayerAvailable)
@@ -33,9 +133,9 @@ class DesktopViewerServerTest {
             viewer.openEpisode(episode.id)
             viewer.playLinked(part.id)
         }
-        val playback = assertNotNull(viewer.idle().playback)
+        val playback = kotlin.test.assertIs<LinkedPlayback>(viewer.idle().playback)
         assertEquals("97500000-0000-4000-8000-000000000002", playback.file.id)
-        withDesktopPlayer(DesktopPlayback.Linked(playback)) { native, source ->
+        withDesktopPlayer(DesktopPlayback.Remote(playback)) { native, source ->
             withTimeout(12_000) {
                 val samples = mutableSetOf<Int>()
                 while (samples.size < 3) {

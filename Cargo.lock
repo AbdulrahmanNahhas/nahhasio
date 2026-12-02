@@ -2197,14 +2197,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nahhasio-desktop-transfer"
-version = "0.2.0"
-dependencies = [
- "media-transfer",
- "tempfile",
-]
-
-[[package]]
 name = "nahhasio-linux"
 version = "0.2.0"
 dependencies = [
