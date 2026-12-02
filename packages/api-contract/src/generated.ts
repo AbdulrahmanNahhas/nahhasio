@@ -3644,6 +3644,36 @@ export type MediaUnitStatus = z.infer<typeof MediaUnitStatusSchema>;
 export const MediaUnitStatusesSchema = z.array(MediaUnitStatusSchema);
 export type MediaUnitStatuses = z.infer<typeof MediaUnitStatusesSchema>;
 
+export const TorrentSourceErrorSchema = z.strictObject({
+  message: z.string(),
+  code: z.string().optional(),
+});
+export type TorrentSourceError = z.infer<typeof TorrentSourceErrorSchema>;
+
+export const TorrentSourceChoiceSchema = z.strictObject({
+  id: z.string().min(48).max(48),
+  provider: z.string(),
+  resolution: z.number().int().min(0).nullable(),
+  codec: z.string().nullable(),
+  hdr: z.boolean(),
+  sizeBytes: z.number().int().min(0).nullable(),
+  seeders: z.number().int().min(0).max(4294967295).nullable(),
+});
+export type TorrentSourceChoice = z.infer<typeof TorrentSourceChoiceSchema>;
+
+export const TorrentSourcesSchema = z.strictObject({
+  sources: z.array(TorrentSourceChoiceSchema),
+  partial: z.boolean(),
+});
+export type TorrentSources = z.infer<typeof TorrentSourcesSchema>;
+
+export const TorrentSourceSelectionSchema = z.strictObject({
+  installmentId: z.string().uuid(),
+  episodeId: z.string().uuid().nullable().optional(),
+  sourceId: z.string().min(48).max(48),
+});
+export type TorrentSourceSelection = z.infer<typeof TorrentSourceSelectionSchema>;
+
 export class ApiClient {
   private readonly baseUrl: string;
   private readonly token: () => string | null;
@@ -3669,6 +3699,7 @@ export class ApiClient {
       | ServerOperationRequest
       | ServerRename
       | SubtitleSearch
+      | TorrentSourceSelection
       | TrackingChange
       | UploadStart
       | WatchedRequest
@@ -3776,7 +3807,7 @@ export class ApiClient {
   }
   async logout(signal?: AbortSignal): Promise<void> {
     const response = await this.request("/api/v1/auth/logout", "POST", undefined, signal);
-    if (response.status !== 204) throw new globalThis.Error("Invalid logout response");
+    if (response.status !== 204) throw new globalThis.Error("Expected an empty response");
   }
   async listWorks(
     query: {
@@ -4148,7 +4179,7 @@ export class ApiClient {
   }
   async getProfileEntries(
     id: string,
-    query: { section?: ProfileSection; page?: number } = {},
+    query: { section: ProfileSection; page?: number },
     signal?: AbortSignal,
   ): Promise<ProfileEntries> {
     const params = new URLSearchParams();
@@ -4386,7 +4417,7 @@ export class ApiClient {
     return response;
   }
   async getMediaUnits(
-    query: { workId?: string; installmentId?: string; episodeIds?: string } = {},
+    query: { workId: string; installmentId: string; episodeIds: string },
     signal?: AbortSignal,
   ): Promise<MediaUnitStatuses> {
     const params = new URLSearchParams();
@@ -4399,5 +4430,34 @@ export class ApiClient {
       signal,
     );
     return MediaUnitStatusesSchema.parse(await response.json());
+  }
+  async listTorrentSources(
+    id: string,
+    query: { installmentId: string; episodeId?: string },
+    signal?: AbortSignal,
+  ): Promise<TorrentSources> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query))
+      if (value !== undefined) params.set(key, String(value));
+    const response = await this.request(
+      `/api/v1/works/${encodeURIComponent(id)}/torrent-sources` + (params.size ? `?${params}` : ""),
+      "GET",
+      undefined,
+      signal,
+    );
+    return TorrentSourcesSchema.parse(await response.json());
+  }
+  async selectTorrentSource(
+    id: string,
+    body: TorrentSourceSelection,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const response = await this.request(
+      `/api/v1/works/${encodeURIComponent(id)}/torrent-sources`,
+      "POST",
+      body,
+      signal,
+    );
+    if (response.status !== 204) throw new globalThis.Error("Expected an empty response");
   }
 }

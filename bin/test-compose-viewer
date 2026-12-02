@@ -4,7 +4,12 @@ set -euo pipefail
 
 root="$(mktemp -d "${TMPDIR:-/tmp}/nahhasio-compose-viewer.XXXXXXXX")"
 server_pid=""
+addon_pid=""
 cleanup() {
+  if [[ -n "$addon_pid" ]]; then
+    kill "$addon_pid" 2>/dev/null || true
+    wait "$addon_pid" 2>/dev/null || true
+  fi
   if [[ -n "$server_pid" ]]; then
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
@@ -34,6 +39,7 @@ bash bin/build-compose-player "$root/libnahhasio-compose-player.so"
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v library="$root/library" -v file_size="$file_size" <<'SQL'
 SET default_transaction_read_only = off;
 UPDATE account_content_policies SET audience = 'general' WHERE account_id = '97000000-0000-4000-8000-000000000002';
+UPDATE titles SET imdb_id = 'tt1234567' WHERE id = '97100000-0000-4000-8000-000000000001';
 INSERT INTO library_roots(id, name, path)
 VALUES ('97400000-0000-4000-8000-000000000001', 'Compose range fixture', :'library');
 INSERT INTO media_files(id, episode_id, path, library_root_id, relative_path, byte_size, availability)
@@ -53,7 +59,15 @@ with socket.socket() as sock:
     print(sock.getsockname()[1])
 PY
 )"
+python3 bin/test-torrent-sources.py addon "$root" &
+addon_pid=$!
+for _ in {1..50}; do
+  [[ -s "$root/addons.json" ]] && break
+  kill -0 "$addon_pid"
+  sleep 0.1
+done
 env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" NAHHASIO_BIND="127.0.0.1:$port" \
+  NAHHASIO_SERVER_TORRENT_ADDONS="$(cat "$root/addons.json")" \
   NAHHASIO_CONFIG_ROOT="$root/config" NAHHASIO_MEDIA_ROOT="$root/artwork" \
   NAHHASIO_LIBRARY_ROOT="$root/library" \
   NAHHASIO_ARTWORK_CACHE_ROOT="$root/artwork-cache" \
@@ -62,6 +76,7 @@ server_pid=$!
 origin="http://127.0.0.1:$port"
 for _ in {1..50}; do
   if curl --silent --fail "$origin/api/v1/server/info" >/dev/null; then
+    python3 bin/test-torrent-sources.py check "$root" "$origin"
     env -u LC_ALL LC_NUMERIC=C NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
       NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
       gradle -p apps/client desktopTest --rerun --tests io.nahhasio.client.DesktopViewerServerTest

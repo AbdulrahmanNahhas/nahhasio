@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 nahhasio-catalog = { path = "../../crates/catalog-core" }
+nahhasio-torrent-sources = { path = "../../crates/torrent-sources" }
 axum.workspace = true
 axum-server = { version = "0.8", features = ["tls-rustls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

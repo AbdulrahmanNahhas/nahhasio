@@ -200,8 +200,11 @@ for path, operations in document["paths"].items():
         if query:
             args.append(
                 "query: { "
-                + "; ".join(f"{p['name']}?: {ts_type(p['schema'])}" for p in query)
-                + " } = {}"
+                + "; ".join(
+                    f"{p['name']}{'' if p.get('required') else '?'}: {ts_type(p['schema'])}"
+                    for p in query
+                )
+                + (" }" if any(p.get("required") for p in query) else " } = {}")
             )
         if "requestBody" in op:
             args.append(
@@ -232,7 +235,7 @@ for path, operations in document["paths"].items():
             typescript.append("    return response;")
         elif result == "void":
             typescript.append(
-                '    if (response.status !== 204) throw new globalThis.Error("Invalid logout response");'
+                '    if (response.status !== 204) throw new globalThis.Error("Expected an empty response");'
             )
         else:
             typescript.append(

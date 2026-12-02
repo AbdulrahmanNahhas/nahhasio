@@ -27,10 +27,16 @@ installed or published artifact.
 | API, access and admin       | Canonical OpenAPI generation and a 0.2.0 candidate compatibility check for nine preview endpoints. Restricted-account denials verified on the preview path.                                                                                                                                                           | Port admin workflows; verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not a full family-policy implementation.                                                 |
 | Cutover and other platforms | Linux is the only Compose target in the build.                                                                                                                                                                                                                                                                        | Verify native Wayland, GPU playback, performance, Fedora Atomic/Flatpak, signed upgrade and rollback, and device-state migration before retiring GTK. Android phone and TV have independent acceptance and do not block Linux. |
 
-**Next implementation:** the [shared Rust add-on adapter](../../crates/torrent-sources) is now
-used by GTK without moving its existing configuration. Put discovery behind an authenticated
-server contract for the exact catalog target, then connect source selection to the verified
-torrent player. Port track controls and progress/resume and keep provider embeds separate.
+**2026-12-03 — torrent source contract.** The authenticated Rust server discovers and validates
+opaque torrent choices for an exact catalog target using the [shared Rust add-on adapter](../../crates/torrent-sources).
+The disposable [viewer runner](../../apps/client/README.md) verified denied access before provider
+lookup, session binding, stale mapping rejection, files-only policy, response redaction and
+provider outage/retry. GTK retains its existing configuration. Selection does not open a transfer;
+the Compose preview still plays torrents only through the loopback fixture.
+
+**Next implementation:** settle torrent playback ownership without exposing private transfer
+data, then wire source selection to the shared player and verify the full episode workflow.
+Port track controls and progress/resume separately, and keep provider embeds separate.
 See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.
 New features remain separate from migration parity.
 

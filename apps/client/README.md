@@ -72,6 +72,9 @@ sign-in, Browse and search, authorized artwork, Work → episode → Back, sign-
 restricted account. It does not use a configured family server.
 The same runner verifies the linked-media transport: exact episode matching, bounded authenticated
 byte ranges, response size checks, and denial after sign-out or under a restricted account.
+It also runs the Rust server's torrent discovery and selection contract against a private
+loopback add-on: authentication, stale selections, files-only policy, outages and retries.
+Those endpoints do not yet start catalog torrent playback in Compose.
 It also passes moving fixture bytes through libmpv, checks duration, pause, absolute seek and
 resume, and verifies return to the selected episode in the viewer state.
 The desktop window showed moving video for the same linked episode at 360×680 on an isolated

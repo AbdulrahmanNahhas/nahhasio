@@ -3588,6 +3588,212 @@
           }
         }
       }
+    },
+    "/api/v1/works/{id}/torrent-sources": {
+      "get": {
+        "operationId": "listTorrentSources",
+        "description": "Discover sources for the exact authorized installment and episode. IDs are opaque and scoped to this session and target.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "installmentId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "episodeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Available source summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSources"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid target or selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account or work policy forbids torrent sources",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target not found or ineligible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No supported provider mapping for this target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Source service or provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "selectTorrentSource",
+        "description": "Validate a discovered choice against current access, playback policy, and provider mapping. A valid selection does not start a transfer.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TorrentSourceSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Source selection validated"
+          },
+          "409": {
+            "description": "Stale source; refresh discovery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid target or selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account or work policy forbids torrent sources",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target not found or ineligible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No supported provider mapping for this target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Source service or provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15954,6 +16160,92 @@
           },
           "retainCheckpoints": {
             "type": "integer"
+          }
+        }
+      },
+      "TorrentSourceError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["message"],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        }
+      },
+      "TorrentSourceChoice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "provider", "resolution", "codec", "hdr", "sizeBytes", "seeders"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 48,
+            "maxLength": 48
+          },
+          "provider": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": ["integer", "null"],
+            "minimum": 0
+          },
+          "codec": {
+            "type": ["string", "null"]
+          },
+          "hdr": {
+            "type": "boolean"
+          },
+          "sizeBytes": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "format": "int64"
+          },
+          "seeders": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "maximum": 4294967295,
+            "format": "int64"
+          }
+        }
+      },
+      "TorrentSources": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sources", "partial"],
+        "properties": {
+          "sources": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "$ref": "#/components/schemas/TorrentSourceChoice"
+            }
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TorrentSourceSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["installmentId", "sourceId"],
+        "properties": {
+          "installmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "episodeId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "sourceId": {
+            "type": "string",
+            "minLength": 48,
+            "maxLength": 48
           }
         }
       }

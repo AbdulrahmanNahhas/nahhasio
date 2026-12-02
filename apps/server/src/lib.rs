@@ -4,6 +4,7 @@ mod catalog;
 mod database;
 mod media;
 mod subtitles;
+mod torrent;
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 pub use media::run_worker as run_media_worker;
 use serde::Serialize;
@@ -21,10 +22,12 @@ pub fn router(pool: PgPool) -> Router {
 
 pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
     let catalog = database::routes(pool.clone(), token);
-    let client = catalog::routes(pool.clone()).route_layer(axum::middleware::from_fn_with_state(
-        pool.clone(),
-        auth::require_viewer,
-    ));
+    let client = catalog::routes(pool.clone())
+        .merge(torrent::routes(pool.clone()))
+        .route_layer(axum::middleware::from_fn_with_state(
+            pool.clone(),
+            auth::require_viewer,
+        ));
     let admin = admin::routes(pool.clone());
     let auth = auth::routes(pool.clone());
     Router::new()

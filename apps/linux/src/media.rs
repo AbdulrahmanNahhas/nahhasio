@@ -1104,7 +1104,7 @@ fn resolve_target_for(work: &Value, target: &Target, local: bool) -> Result<Reso
         }
         let number = episode["number"]
             .as_str()
-            .and_then(standard_episode_number)
+            .and_then(torrent_addon::standard_episode_number)
             .or_else(|| local.then_some(0))
             .ok_or_else(|| {
                 Error::new("source_mapping", "رقم الحلقة لا يدعم معرّف التورنت القياسي.")
@@ -1188,20 +1188,6 @@ fn resolve_target_for(work: &Value, target: &Target, local: bool) -> Result<Reso
         search,
     })
 }
-// PostgreSQL numeric episode numbers arrive as decimal strings (for example "3.00").
-// Accept only exact positive integers, never round fractional specials to another episode.
-fn standard_episode_number(number: &str) -> Option<u32> {
-    let (whole, fraction) = number.split_once('.').unwrap_or((number, "0"));
-    if whole.is_empty()
-        || !whole.bytes().all(|byte| byte.is_ascii_digit())
-        || fraction.is_empty()
-        || !fraction.bytes().all(|byte| byte == b'0')
-    {
-        return None;
-    }
-    whole.parse::<u32>().ok().filter(|number| *number > 0)
-}
-
 fn imdb(item: &Value) -> Result<&str, Error> {
     item["externalIds"]["imdbId"]
         .as_str()
@@ -1307,9 +1293,16 @@ mod tests {
     #[test]
     fn standard_episode_numbers_preserve_exact_decimal_identity() {
         for number in ["3", "3.0", "3.00", "003.000"] {
-            assert_eq!(standard_episode_number(number), Some(3), "{number}");
+            assert_eq!(
+                torrent_addon::standard_episode_number(number),
+                Some(3),
+                "{number}"
+            );
         }
-        assert_eq!(standard_episode_number("4294967295.00"), Some(u32::MAX));
+        assert_eq!(
+            torrent_addon::standard_episode_number("4294967295.00"),
+            Some(u32::MAX)
+        );
         for number in [
             "",
             "0",
@@ -1326,7 +1319,11 @@ mod tests {
             "4294967296.00",
             "NaN",
         ] {
-            assert_eq!(standard_episode_number(number), None, "{number}");
+            assert_eq!(
+                torrent_addon::standard_episode_number(number),
+                None,
+                "{number}"
+            );
         }
     }
     #[test]

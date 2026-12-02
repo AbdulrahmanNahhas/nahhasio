@@ -25,6 +25,29 @@ pub enum Kind {
 }
 
 impl Search {
+    pub fn movie(imdb_id: String) -> Result<Self, Error> {
+        let value = Self {
+            imdb_id,
+            kind: Kind::Movie,
+            season: None,
+            episode: None,
+        };
+        value.identifier()?;
+        Ok(value)
+    }
+
+    pub fn episode(imdb_id: String, season: u32, episode: &str) -> Result<Self, Error> {
+        let episode = standard_episode_number(episode).ok_or_else(mapping_error)?;
+        let value = Self {
+            imdb_id,
+            kind: Kind::Series,
+            season: Some(season),
+            episode: Some(episode),
+        };
+        value.identifier()?;
+        Ok(value)
+    }
+
     fn identifier(&self) -> Result<String, Error> {
         let digits = self.imdb_id.strip_prefix("tt").ok_or_else(mapping_error)?;
         if !(7..=12).contains(&digits.len()) || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -48,6 +71,19 @@ impl Search {
     }
 }
 
+/// Catalog episode numbers are decimal strings; fractional specials are never rounded.
+pub fn standard_episode_number(number: &str) -> Option<u32> {
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, "0"));
+    if whole.is_empty()
+        || !whole.bytes().all(|byte| byte.is_ascii_digit())
+        || fraction.is_empty()
+        || !fraction.bytes().all(|byte| byte == b'0')
+    {
+        return None;
+    }
+    whole.parse::<u32>().ok().filter(|number| *number > 0)
+}
+
 // Deliberately not serializable: clients send the summary, not the engine input.
 #[derive(Clone)]
 pub struct Candidate {
@@ -67,6 +103,10 @@ pub struct Candidate {
 }
 
 impl Candidate {
+    pub fn playable(&self) -> bool {
+        self.info_hash.is_some()
+    }
+
     /// The transfer engine receives only a validated torrent identity and bounded trackers.
     pub fn magnet(&self) -> Option<String> {
         let hash = self.info_hash.as_deref()?;

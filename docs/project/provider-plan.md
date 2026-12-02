@@ -168,6 +168,15 @@ uploaded/linked and embedded-track paths. Evaluate catalog and metadata resource
 needs them. Share the approved configuration through the family server across all clients.
 [Stremio protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md)
 
+The server's torrent-source API uses the shared Rust adapter. Its opt-in
+`NAHHASIO_SERVER_TORRENT_ADDONS` setting uses the existing add-on JSON shape; it is a
+private server setting, not a Compose profile or a replacement for GTK's existing
+configuration. With no configured provider, discovery is unavailable. The API returns
+only bounded source summaries and opaque, short-lived IDs. It does not expose provider
+URLs, credentials, raw provider labels, torrent identities, file indexes or trackers.
+Selection rechecks access, the exact catalog mapping and whole-work playback policy.
+A validated selection does not start a transfer.
+
 Use Nuvio's documented protocol integration as a reference. Consider code or an engine
 dependency only after checking its license, native packaging, supported formats and measured
 benefit on the same fixtures. Nuvio Engine uses C++20 and libtorrent and is marked as under

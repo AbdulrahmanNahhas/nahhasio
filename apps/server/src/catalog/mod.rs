@@ -149,7 +149,7 @@ async fn works(
     Ok(Json(value.0))
 }
 
-pub(super) fn validate_id(id: &str) -> ApiResult<()> {
+pub(crate) fn validate_id(id: &str) -> ApiResult<()> {
     if id.len() != 36
         || !id.bytes().enumerate().all(|(i, c)| {
             if [8, 13, 18, 23].contains(&i) {
