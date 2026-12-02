@@ -7,6 +7,9 @@ Arabic RTL Compose screen backed by ViewModel and StateFlow.
 The screen follows the React Add Library dialog's panel and connection-test controls. Continue
 from a verified library to sign in by email, then search Browse, open a work and inspect an episode.
 The preview uses the existing Nahhasio logo, Arabic typography, poster imagery and RTL reading order.
+The signed-in view adapts to the available window: narrow Browse stacks search below the heading,
+wide Browse keeps them on one row, and short Work windows reduce the hero height. Browse controls
+and results share one scroll region so the toolbar cannot crowd out posters in a short window.
 
 From the repository root, use the declared Compose development profile:
 
@@ -53,6 +56,9 @@ sign-in, Browse and search, authorized artwork, Work → episode → Back, sign-
 restricted account. It does not use a configured family server.
 The normal Compose application also passed sign-in, Browse → Work → episode, Escape back to
 Browse, and sign-out at 820×560 and 520×440 on a disposable X11 display with the same catalog fixtures.
+The adaptive layout was checked on the same fixtures while resizing between 360×680, 900×440,
+and 1366×800. The sign-in draft and navigation continued to work across those changes. That
+check does not establish installed Flatpak behavior or full visual parity with GTK.
 
 Gradle validates the canonical OpenAPI 3.1 document and generates the server-info models used
 by the current slice. Add models to the generator selection as the next shared API flows land.

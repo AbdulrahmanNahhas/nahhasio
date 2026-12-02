@@ -26,6 +26,11 @@ feedback image shows the latter two together. Preserve
 [local account and device-library behavior](behavior.md#linux-settings-sign-in-and-artwork) in
 the Compose port.
 
+The Compose email-only preview uses the same visual order: wordmark, account action, then the
+selected library. Open the credential form on demand rather than making it the first screen.
+When remembered accounts are ported, place those profiles alongside the email action; do not
+add a second profile system.
+
 ## Other resources
 
 Collect supporting links for accessibility, Arabic typography, interaction patterns, and implementation.
