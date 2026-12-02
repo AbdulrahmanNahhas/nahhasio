@@ -8,17 +8,56 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopViewerServerTest {
     @Test
+    fun readsOnlyVerifiedRangesForTheSelectedEpisode() = runBlocking {
+        val library = fixtureLibrary()
+        val api = ViewerApi(library, desktopHttpClient())
+        val file = try {
+            api.login("admin@demo.local", "demo12345")
+            val work = api.work("97100000-0000-4000-8000-000000000001")
+            val part = work.installments.single()
+            val episode = part.episodes.first()
+            val target = assertNotNull(LinkedTarget.from(work, part.id, episode.id))
+            val another = assertNotNull(LinkedTarget.from(work, part.id, part.episodes[1].id))
+            assertNull(LinkedTarget.from(work, part.id, null))
+            assertTrue(api.linkedFiles(another).isEmpty())
+            val found = api.linkedFiles(target).single()
+            assertEquals(LinkedFile("97500000-0000-4000-8000-000000000001", 10), found)
+            assertEquals("0123", api.readLinkedRange(found, 0, 4).decodeToString())
+            assertEquals("789", api.readLinkedRange(found, 7, 3).decodeToString())
+            assertFailsWith<IllegalArgumentException> { api.readLinkedRange(found, Long.MAX_VALUE, 1) }
+            assertEquals(ViewerError.InvalidResponse, assertFailsWith<ViewerException> {
+                api.readLinkedRange(found.copy(size = 11), 0, 1)
+            }.reason)
+            api.logout()
+            assertEquals(ViewerError.Expired, assertFailsWith<ViewerException> {
+                api.readLinkedRange(found, 0, 1)
+            }.reason)
+            found
+        } finally {
+            api.close()
+        }
+        val restricted = ViewerApi(library, desktopHttpClient())
+        try {
+            restricted.login("friend@demo.local", "demo12345")
+            assertEquals(ViewerError.Forbidden, assertFailsWith<ViewerException> {
+                restricted.readLinkedRange(file, 0, 1)
+            }.reason)
+            restricted.logout()
+        } finally {
+            restricted.close()
+        }
+    }
+
+    @Test
     fun opensTheCatalogAndAnEpisodeThenSignsOut() = runBlocking {
-        val origin = System.getenv("NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN")
-        assumeTrue(origin != null)
-        require(origin != null && origin.startsWith("http://127.0.0.1:") && serverOrigin(origin) == origin)
-        val library = SavedLibrary(origin, "مكتبة الاختبار", "97900000-0000-4000-8000-000000000001")
+        val library = fixtureLibrary()
         val viewer = withContext(Dispatchers.Main) {
             ViewerViewModel(::openDesktopHttpClient).apply {
                 openLibrary(library)
@@ -66,5 +105,12 @@ class DesktopViewerServerTest {
 
     private suspend fun ViewerViewModel.idle(): ViewerState = withTimeout(20_000) {
         state.first { !it.busy }
+    }
+
+    private fun fixtureLibrary(): SavedLibrary {
+        val origin = System.getenv("NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN")
+        assumeTrue(origin != null)
+        require(origin != null && origin.startsWith("http://127.0.0.1:") && serverOrigin(origin) == origin)
+        return SavedLibrary(origin, "مكتبة الاختبار", "97900000-0000-4000-8000-000000000001")
     }
 }

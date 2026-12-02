@@ -71,8 +71,8 @@ after the affected source screen is matched.
    previous supported contract before expanding authenticated routes. Review removed fields,
    narrowed values, new required inputs and changed success or error responses. Rehearse a
    rolling upgrade with both clients against the supported server versions.
-   The [viewer contract check](../../packages/api-contract/README.md) now compares the seven
-   connection, session, catalog and artwork endpoints in use against the 0.2.0 candidate baseline.
+   The [viewer contract check](../../packages/api-contract/README.md) compares connection,
+   session, catalog, artwork and linked-media endpoints against the 0.2.0 candidate baseline.
 2. **Desktop playback before broad UI work.** Prove local libmpv frames from Compose first and
    reuse the Rust media engine through a small native adapter. Use a moving, generated fixture
    with known audio and subtitle tracks. Compare native Wayland and XWayland as distinct
@@ -114,6 +114,9 @@ after the affected source screen is matched.
    [Compose Hot Reload MCP](https://kotlinlang.org/docs/multiplatform/compose-hot-reload.html#mcp-server-for-ai-agents)
 
 ## Delivery order
+
+The next public Linux release target is [0.5.0](0.2x-plan.md#phases). The original 0.2.x labels
+below identify internal checkpoints. They are not intervening public releases.
 
 | Target    | Client work and acceptance                                                                                                                                                                                                         |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

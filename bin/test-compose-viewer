@@ -25,9 +25,17 @@ bin_dir="${CARGO_TARGET_DIR:-target}/debug"
 "$bin_dir/nahhasio" migrate apply --write >/dev/null
 python3 bin/development-fixtures.py "$root"
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f "$root/seed.sql"
-psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 <<'SQL'
+mkdir "$root/library"
+printf '0123456789' > "$root/library/range.mp4"
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v library="$root/library" <<'SQL'
 SET default_transaction_read_only = off;
 UPDATE account_content_policies SET audience = 'general' WHERE account_id = '97000000-0000-4000-8000-000000000002';
+INSERT INTO library_roots(id, name, path)
+VALUES ('97400000-0000-4000-8000-000000000001', 'Compose range fixture', :'library');
+INSERT INTO media_files(id, episode_id, path, library_root_id, relative_path, byte_size, availability)
+SELECT '97500000-0000-4000-8000-000000000001', id, :'library' || '/range.mp4',
+       '97400000-0000-4000-8000-000000000001', 'range.mp4', 10, 'present'
+FROM episodes WHERE installment_id = '97200000-0000-4000-8000-000000000001' AND position = 1;
 SQL
 
 port="$(python3 - <<'PY'
@@ -39,6 +47,7 @@ PY
 )"
 env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" NAHHASIO_BIND="127.0.0.1:$port" \
   NAHHASIO_CONFIG_ROOT="$root/config" NAHHASIO_MEDIA_ROOT="$root/artwork" \
+  NAHHASIO_LIBRARY_ROOT="$root/library" \
   NAHHASIO_ARTWORK_CACHE_ROOT="$root/artwork-cache" \
   "$bin_dir/nahhasio-server" >"$root/server.log" 2>&1 &
 server_pid=$!

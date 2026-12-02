@@ -18,6 +18,8 @@ VIEWER_PATHS = (
     "/api/v1/catalog/browse",
     "/api/v1/works/{id}",
     "/api/v1/artwork/{id}",
+    "/api/v1/works/{id}/media",
+    "/api/v1/media/{id}/content",
 )
 SCHEMA_PREFIX = "#/components/schemas/"
 

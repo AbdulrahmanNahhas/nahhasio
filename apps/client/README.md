@@ -54,6 +54,9 @@ devenv --profile compose shell -- bash bin/test-compose-viewer
 The test uses the real Rust server and a disposable socket-only PostgreSQL database. It covers
 sign-in, Browse and search, authorized artwork, Work → episode → Back, sign-out, and denial for a
 restricted account. It does not use a configured family server.
+The same runner verifies the linked-media transport: exact episode matching, bounded authenticated
+byte ranges, response size checks, and denial after sign-out or under a restricted account.
+The Compose player does not consume those ranges yet.
 The normal Compose application also passed sign-in, Browse → Work → episode, Escape back to
 Browse, and sign-out at 820×560 and 520×440 on a disposable X11 display with the same catalog fixtures.
 The adaptive layout was checked on the same fixtures while resizing between 360×680, 900×440,

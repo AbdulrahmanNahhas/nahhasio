@@ -3,12 +3,14 @@ package io.nahhasio.client
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.utils.io.readBuffer
@@ -87,6 +89,28 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
     }
 
+    suspend fun linkedFiles(target: LinkedTarget): List<LinkedFile> =
+        request(HttpMethod.Get, "/api/v1/works/${target.workId}/media") {
+            decode<List<LinkedFileEntry>>(2 * 1024 * 1024).forTarget(target)
+        }
+
+    suspend fun readLinkedRange(file: LinkedFile, offset: Long, length: Int): ByteArray {
+        require(isServerId(file.id) && length in 1..256 * 1024 &&
+            offset >= 0 && file.size >= length && offset <= file.size - length)
+        val end = offset + length - 1
+        return request(HttpMethod.Get, "/api/v1/media/${file.id}/content", expectedStatus = 206, configure = {
+            header(HttpHeaders.Range, "bytes=$offset-$end")
+            header(HttpHeaders.AcceptEncoding, "identity")
+        }) {
+            if (headers[HttpHeaders.ContentRange] != "bytes $offset-$end/${file.size}" ||
+                headers[HttpHeaders.ContentEncoding]?.equals("identity", ignoreCase = true) == false
+            ) throw ViewerException(ViewerError.InvalidResponse)
+            boundedBytes(length).also {
+                if (it.size != length) throw ViewerException(ViewerError.InvalidResponse)
+            }
+        }
+    }
+
     suspend fun artwork(id: String, width: Int): ByteArray? {
         if (!isServerId(id)) return null
         return try {
@@ -137,6 +161,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     403 -> ViewerError.Forbidden
                     404 -> if (authenticated) ViewerError.NotFound else ViewerError.InvalidResponse
                     429 -> ViewerError.RateLimited
+                    200, 409, 416 -> if (expectedStatus == 206) ViewerError.InvalidResponse else ViewerError.Connection
                     in 300..399 -> ViewerError.Identity
                     else -> ViewerError.Connection
                 })
