@@ -34,11 +34,48 @@ lookup, session binding, stale mapping rejection, files-only policy, response re
 provider outage/retry. GTK retains its existing configuration. Selection does not open a transfer;
 the Compose preview still plays torrents only through the loopback fixture.
 
-**Next implementation:** settle torrent playback ownership without exposing private transfer
-data, then wire source selection to the shared player and verify the full episode workflow.
-Port track controls and progress/resume separately, and keep provider embeds separate.
+**Server playback lease checkpoint.** The disposable viewer runner started a catalog-selected
+torrent against a loopback seeder, fetched exact verified bytes at three offsets, renewed the
+lease, and verified files-only revocation and payload cleanup. The local Rust build uses
+`--features torrent-playback` and an opt-in private `NAHHASIO_TORRENT_CACHE_ROOT`. The current
+profile permits one transfer, two range readers and an 8 GiB selected file, uses a 40-second
+renewable lease, and does not send the server to upstream add-on tracker URLs. Public discovery
+and peers, the production server image, and actual household performance are not verified.
+
+**Next implementation:** issue bounded server-owned playback leases, wire source selection to the
+shared player, and verify the full episode workflow. Include track controls, progress preservation
+and recovery; keep provider embeds separate.
 See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.
 New features remain separate from migration parity.
+
+## Playback ownership
+
+Linux is the primary target; Android phone and Android TV are the other current targets.
+The shared playback flow owns source selection, navigation, presentation and recovery. Each
+source keeps its appropriate transport and player: authenticated server media, server-owned native
+torrent, a platform embed surface, permitted direct HTTPS, or local/device video. Do not route
+embeds through a native decoder, or local and authorized downloaded files through a server.
+
+Native torrent playback requires an available home server. The existing Rust engine downloads
+verified pieces for a short-lived, authenticated, renewable and revocable lease. Clients decode
+the original bytes in libmpv or Media3; no transcoding. Provider credentials, torrent identities,
+trackers and cache paths stay server-side. Recheck account/session, catalog mapping and source
+policy on playback and renewal. Keep private temporary storage, connection counts, buffers and
+background work bounded; clean up on close, cancellation and lease expiry. Play does not create
+a managed download or save a work. Device playback remains independent when authorized for offline
+use. Keep the transfer boundary replaceable, but do not maintain a second Compose torrent engine.
+
+Separate discovery, authorization, resolution, transfer ownership and playback at those actual
+boundaries. A future resolver may produce a sensitive, expiring direct HTTPS URL and allow the
+client to play it without the torrent engine or a server relay where account rules, security and
+provider terms permit. Debrid preparation may be asynchronous and support cached and uncached
+sources. Do not add a Debrid integration or assume a shared household credential is permitted.
+
+Benchmark on the actual 16 GB / 1 TB Dell OptiPlex Micro with one concurrent viewer, not just
+against development fixtures. Record cold and warm latency, first visible frame, sustained
+buffering, seek recovery, both ends' CPU/RAM, disk and temporary payload usage, throughput and
+cleanup after close, cancellation and unexpected disconnection. Development measurements do not
+establish installed Linux or Android TV acceptance.
 
 ## Monorepo layout
 

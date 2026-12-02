@@ -3,6 +3,8 @@
 #[allow(unsafe_code)]
 mod bridge;
 mod exports;
+#[cfg(feature = "http")]
+pub mod http;
 use bridge::ffi;
 pub use exports::{SavedFile, work_directory};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -35,6 +37,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum NetworkPolicy {
     Public,
     LoopbackOnly,
+    /// Dedicated server streaming session. DHT/public peers only; no add-on trackers.
+    PublicPeers,
 }
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -692,7 +696,10 @@ impl Owner {
         create_private_root(&payload_root)?;
         let payload_root = payload_root.canonicalize()?;
         let mut owner = Self {
-            native: ffi::session(policy == NetworkPolicy::Public)?,
+            native: ffi::session(
+                policy == NetworkPolicy::Public,
+                policy == NetworkPolicy::PublicPeers,
+            )?,
             db,
             root,
             payload_root,

@@ -2062,15 +2062,19 @@ dependencies = [
 name = "media-transfer"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "cc",
  "cxx",
  "cxx-build",
+ "nahhasio-client-core",
  "pkg-config",
  "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
+ "tokio",
+ "tokio-stream",
 ]
 
 [[package]]
@@ -2253,6 +2257,7 @@ dependencies = [
  "hex",
  "hmac 0.13.0",
  "image",
+ "media-transfer",
  "nahhasio-catalog",
  "nahhasio-torrent-sources",
  "rustix",
@@ -2263,6 +2268,7 @@ dependencies = [
  "sha2 0.11.2",
  "sqlx",
  "subtle",
+ "tempfile",
  "tokio",
  "tower",
  "tower-http",

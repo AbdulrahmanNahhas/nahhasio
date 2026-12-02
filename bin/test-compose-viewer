@@ -21,7 +21,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cargo build --locked -p nahhasio-cli -p nahhasio-server
+cargo build --locked -p nahhasio-cli -p nahhasio-server -p nahhasio-desktop-transfer \
+  --features nahhasio-server/torrent-playback-fixtures,nahhasio-desktop-transfer/playback-fixture
 initdb -D "$root/db" -U nahhasio_fixture --auth=trust --no-instructions >"$root/init.log"
 pg_ctl -D "$root/db" -l "$root/postgres.log" -o "-k $root -h '' -p 25487" -w start >/dev/null
 createdb -h "$root" -p 25487 -U nahhasio_fixture nahhasio_compose_fixture
@@ -59,7 +60,7 @@ with socket.socket() as sock:
     print(sock.getsockname()[1])
 PY
 )"
-python3 bin/test-torrent-sources.py addon "$root" &
+TMPDIR="$root" python3 bin/test-torrent-sources.py addon "$root" "$bin_dir/nahhasio-torrent-fixture" &
 addon_pid=$!
 for _ in {1..50}; do
   [[ -s "$root/addons.json" ]] && break
@@ -68,6 +69,8 @@ for _ in {1..50}; do
 done
 env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" NAHHASIO_BIND="127.0.0.1:$port" \
   NAHHASIO_SERVER_TORRENT_ADDONS="$(cat "$root/addons.json")" \
+  NAHHASIO_TORRENT_CACHE_ROOT="$root/torrent-cache" \
+  NAHHASIO_TORRENT_FIXTURE_PEER="$(cat "$root/addon-peer")" \
   NAHHASIO_CONFIG_ROOT="$root/config" NAHHASIO_MEDIA_ROOT="$root/artwork" \
   NAHHASIO_LIBRARY_ROOT="$root/library" \
   NAHHASIO_ARTWORK_CACHE_ROOT="$root/artwork-cache" \

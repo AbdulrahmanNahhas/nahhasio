@@ -50,6 +50,7 @@ mod uploads;
 use adw::prelude::*;
 use bridge::{Error, Request, reply};
 use gtk::{gio, glib};
+#[cfg(feature = "native-diagnostics")]
 use nahhasio_client_core::media_range;
 use services::Services;
 use std::{path::PathBuf, sync::Arc};

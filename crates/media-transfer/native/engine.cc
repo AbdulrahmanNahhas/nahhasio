@@ -98,7 +98,7 @@ Identity inspect(rust::Slice<const uint8_t> data, rust::Str magnet) {
     if (!h.has_v1() && !h.has_v2()) throw std::runtime_error("missing torrent identity");
     return result;
 }
-static lt::settings_pack settings() {
+static lt::settings_pack settings(bool public_peers_only) {
     lt::settings_pack p;
     p.set_bool(lt::settings_pack::enable_dht, false);
     p.set_bool(lt::settings_pack::enable_lsd, false);
@@ -107,7 +107,12 @@ static lt::settings_pack settings() {
     p.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:0");
     p.set_int(lt::settings_pack::alert_mask, lt::alert_category::storage | lt::alert_category::status | lt::alert_category::error);
     p.set_int(lt::settings_pack::max_metadata_size, 8*1024*1024);
-    p.set_int(lt::settings_pack::connections_limit, 128);
+    p.set_int(lt::settings_pack::connections_limit, public_peers_only ? 32 : 128);
+    if (public_peers_only) {
+        p.set_int(lt::settings_pack::max_peerlist_size, 256);
+        p.set_bool(lt::settings_pack::enable_incoming_tcp, false);
+        p.set_bool(lt::settings_pack::enable_incoming_utp, false);
+    }
     return p;
 }
 Identity resume_identity(rust::Slice<const uint8_t> data) {
@@ -126,10 +131,38 @@ static lt::ip_filter loopback_filter() {
     filter.add_rule(lt::make_address("::1"), lt::make_address("::1"), 0);
     return filter;
 }
-Session::Session(bool network): engine(settings()), public_network(network) {
+static lt::ip_filter public_peer_filter() {
+    lt::ip_filter filter;
+    auto block = [&](const char* first, const char* last) {
+        filter.add_rule(lt::make_address(first), lt::make_address(last), lt::ip_filter::blocked);
+    };
+    block("0.0.0.0", "0.255.255.255");
+    block("10.0.0.0", "10.255.255.255");
+    block("100.64.0.0", "100.127.255.255");
+    block("127.0.0.0", "127.255.255.255");
+    block("169.254.0.0", "169.254.255.255");
+    block("172.16.0.0", "172.31.255.255");
+    block("192.0.0.0", "192.0.0.255");
+    block("192.0.2.0", "192.0.2.255");
+    block("192.168.0.0", "192.168.255.255");
+    block("198.18.0.0", "198.19.255.255");
+    block("198.51.100.0", "198.51.100.255");
+    block("203.0.113.0", "203.0.113.255");
+    block("224.0.0.0", "255.255.255.255");
+    block("::", "1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    block("2001::", "2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff");
+    block("2001:db8::", "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff");
+    block("2002::", "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    block("4000::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    return filter;
+}
+Session::Session(bool network, bool peers_only):
+    engine(settings(peers_only)), public_network(network), public_peers_only(peers_only) {
     engine.pause(); engine.set_ip_filter(loopback_filter());
 }
-std::unique_ptr<Session> session(bool network) { return std::make_unique<Session>(network); }
+std::unique_ptr<Session> session(bool network, bool peers_only) {
+    return std::make_unique<Session>(network, peers_only);
+}
 lt::torrent_handle Session::get(rust::Str id) const {
     auto i = handles.find(std::string(id));
     if (i == handles.end()) throw std::runtime_error("unknown transfer");
@@ -226,14 +259,14 @@ void Session::select(rust::Str id, rust::Slice<const uint32_t> indices) {
 }
 void Session::start(rust::Str id) {
     auto h = get(id);
-    if (public_network) {
+    if (public_network || public_peers_only) {
         lt::settings_pack p;
         p.set_str(lt::settings_pack::listen_interfaces, "0.0.0.0:0,[::]:0");
         p.set_bool(lt::settings_pack::enable_dht, true);
         engine.apply_settings(p);
-        engine.set_ip_filter(lt::ip_filter{});
+        engine.set_ip_filter(public_peers_only ? public_peer_filter() : lt::ip_filter{});
         h.unset_flags(lt::torrent_flags::disable_dht | lt::torrent_flags::disable_pex);
-        h.replace_trackers(trackers.at(std::string(id)));
+        if (public_network) h.replace_trackers(trackers.at(std::string(id)));
     }
     engine.resume(); h.resume();
 }

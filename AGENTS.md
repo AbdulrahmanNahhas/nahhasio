@@ -50,6 +50,9 @@ to select the relevant workflow and guides.
 - Keep provider credentials server-owned. Preserve the separate Save work, Play, server download
   and device download workflows. Whole-work files-only policy and offline watched/progress sync
   follow the [project guide](docs/project/overview.md).
+  Use the [playback ownership design](docs/project/compose-migration.md#playback-ownership):
+  native torrent transfers stay server-side, decoding stays client-side, and embeds and offline
+  device media retain their own paths.
 
 ## Catalog and operations
 

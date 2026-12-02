@@ -24,6 +24,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, Semaphore};
+#[cfg(feature = "torrent-playback")]
+mod playback;
 
 const LIFETIME: Duration = Duration::from_secs(300);
 const MAX_BATCHES: usize = 32;
@@ -53,21 +55,26 @@ struct Service {
     configuration: Arc<str>,
     batches: Arc<Mutex<VecDeque<Batch>>>,
     requests: Arc<Semaphore>,
+    #[cfg(feature = "torrent-playback")]
+    playback: playback::Playback,
 }
 
 pub fn routes(pool: PgPool) -> Router {
     let configuration = std::env::var("NAHHASIO_SERVER_TORRENT_ADDONS").unwrap_or_default();
-    Router::new()
-        .route(
-            "/api/v1/works/{work}/torrent-sources",
-            get(discover).post(select),
-        )
-        .with_state(Service {
-            pool,
-            configuration: configuration.into(),
-            batches: Arc::default(),
-            requests: Arc::new(Semaphore::new(4)),
-        })
+    let router = Router::new().route(
+        "/api/v1/works/{work}/torrent-sources",
+        get(discover).post(select),
+    );
+    #[cfg(feature = "torrent-playback")]
+    let router = playback::routes(router);
+    router.with_state(Service {
+        pool,
+        configuration: configuration.into(),
+        batches: Arc::default(),
+        requests: Arc::new(Semaphore::new(4)),
+        #[cfg(feature = "torrent-playback")]
+        playback: playback::Playback::from_environment(),
+    })
 }
 
 #[derive(Deserialize, PartialEq, Eq)]

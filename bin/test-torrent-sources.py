@@ -5,18 +5,26 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 WORK = "97100000-0000-4000-8000-000000000001"
-HASH = "a" * 40
 SECRET = "fixture-addon-credential"
 TRACKER = "https://example.invalid/fixture-tracker"
 
 
-def addon(root):
+def addon(root, helper):
+    seed = subprocess.Popen(
+        [helper, "--seed", root / "library" / "motion.mp4"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )
+    port, info_hash, index = seed.stdout.readline().split()
+    (root / "addon-peer").write_text(port)
+    (root / "addon-hash").write_text(info_hash)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -29,7 +37,7 @@ def addon(root):
                 self.send_error(503)
                 return
             streams = [
-                {"infoHash": HASH, "fileIdx": 3, "name": SECRET, "title": TRACKER, "sources": [f"tracker:{TRACKER}"]},
+                {"infoHash": info_hash, "fileIdx": int(index), "name": SECRET, "title": TRACKER, "sources": [f"tracker:{TRACKER}"]},
                 {"url": "https://example.invalid/private-source"},
             ]
             body = json.dumps({"streams": streams}).encode()
@@ -52,6 +60,7 @@ def check(root, origin):
     assert target.scheme == "http" and target.hostname == "127.0.0.1"
     dsn = f"postgresql://nahhasio_fixture@localhost:25487/nahhasio_compose_fixture?host={root}"
     assert os.environ["DATABASE_URL"] == dsn and (root / "db" / "PG_VERSION").is_file()
+    info_hash = (root / "addon-hash").read_text()
 
     def request(path, status, token=None, body=None):
         headers = {"Authorization": f"Bearer {token}"} if token else {}
@@ -64,7 +73,7 @@ def check(root, origin):
         except HTTPError as error:
             actual, data = error.code, error.read()
         assert actual == status, (path, status, actual, data)
-        for secret in (HASH, SECRET, TRACKER, "private-source", "infoHash", "fileIndex", "magnet"):
+        for secret in (info_hash, SECRET, TRACKER, "private-source", "infoHash", "fileIndex", "magnet"):
             assert secret.encode() not in data
         return json.loads(data) if data else None
 
@@ -107,19 +116,59 @@ def check(root, origin):
     request(search, 503, admin)
     (root / "provider-outage").unlink()
     result = request(search, 200, admin)
-    request(endpoint, 204, admin, {**selection, "sourceId": result["sources"][0]["id"]})
+    current = {**selection, "sourceId": result["sources"][0]["id"]}
+    request(endpoint, 204, admin, current)
     request(endpoint, 409, admin, selection)
+
+    start = endpoint.replace("torrent-sources", "torrent-playback")
+    request(start, 403, restricted, current)
+    lease = request(start, 200, admin, current)
+    assert lease["stage"] == "preparing"
+    playback = f"/api/v1/torrent-playback/{lease['id']}"
+    request(playback, 404, other_session)
+    request(start, 409, admin, current)
+    for _ in range(60):
+        state = request(playback, 200, admin)
+        if state["stage"] != "preparing":
+            break
+        time.sleep(0.25)
+    assert state["stage"] == "ready", state
+    expected = (root / "library" / "motion.mp4").read_bytes()
+    assert state["sizeBytes"] == len(expected)
+    for start_at in (0, len(expected) - 1024, 4096):
+        end_at = start_at + 1023
+        with urlopen(Request(origin + playback + "/content", headers={
+            "Authorization": f"Bearer {admin}", "Range": f"bytes={start_at}-{end_at}",
+        }), timeout=20) as response:
+            assert response.status == 206
+            assert response.headers["Content-Range"] == f"bytes {start_at}-{end_at}/{len(expected)}"
+            assert response.read() == expected[start_at:end_at + 1]
+    with urlopen(Request(origin + playback, headers={"Authorization": f"Bearer {admin}"}, method="PUT")) as response:
+        assert response.status == 200 and json.load(response)["stage"] == "ready"
+    sql(f"UPDATE titles SET playback_policy = 'files-only' WHERE id = '{WORK}'")
+    try:
+        urlopen(Request(origin + playback + "/content", headers={"Authorization": f"Bearer {admin}"}))
+    except HTTPError as error:
+        assert error.code in (403, 404, 410)
+    else:
+        raise AssertionError("Revoked playback still served bytes")
+    for _ in range(50):
+        if not list((root / "torrent-cache").glob("playback-*")):
+            break
+        time.sleep(0.1)
+    assert not list((root / "torrent-cache").glob("playback-*")), "Revoked lease retained payload"
+    sql(f"UPDATE titles SET playback_policy = 'torrents-allowed' WHERE id = '{WORK}'")
     request("/api/v1/auth/logout", 204, admin, {})
     request(endpoint, 401, admin, {**selection, "sourceId": result["sources"][0]["id"]})
     sql(f"UPDATE episodes SET number = 1 WHERE id = '{episode}'")
-    for secret in (HASH, SECRET, TRACKER):
+    for secret in (info_hash, SECRET, TRACKER):
         assert secret not in (root / "server.log").read_text()
-    print("Torrent source API: authorization, scope, remapping, files-only, redaction and retry passed")
+    print("Torrent API: authorization, stale mapping, outage/retry, verified seek ranges, renewal and revocation cleanup passed")
 
 
 if __name__ == "__main__":
     root = Path(sys.argv[2])
     if sys.argv[1] == "addon":
-        addon(root)
+        addon(root, sys.argv[3])
     elif sys.argv[1] == "check":
         check(root, sys.argv[3])

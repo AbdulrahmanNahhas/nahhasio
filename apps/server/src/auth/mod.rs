@@ -319,12 +319,24 @@ async fn login(
 
 async fn lookup(pool: &PgPool, headers: &HeaderMap) -> Result<SessionResponse, AuthError> {
     let key = bearer(headers)?;
+    lookup_key(pool, &key).await
+}
+
+async fn lookup_key(pool: &PgPool, key: &str) -> Result<SessionResponse, AuthError> {
     let row = sqlx::query("SELECT u.id, a.display_name AS name, u.email, u.role, a.id::text AS account_id, a.kind::text AS kind, a.avatar_key, a.bio, (u.role IN ('owner','admin') AND a.kind='admin') AS is_admin, to_char(a.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS updated_at, ((u.role IN ('owner','admin') AND a.kind='admin') OR EXISTS(SELECT 1 FROM account_content_policies p WHERE p.account_id=a.id AND p.audience='adult' AND p.age='18+' AND p.sexuality_risk='high' AND p.behavioral_risk='high' AND p.theology_risk='high' AND p.inclusion_filter IS NULL)) AS unrestricted, to_char(s.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS expires_at FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id JOIN accounts a ON a.auth_user_id=u.id WHERE s.token=$1 AND s.expires_at > now() AND NOT EXISTS(SELECT 1 FROM devices d WHERE d.id=s.device_id AND d.revoked_at IS NOT NULL) AND u.role IN ('owner','admin','member') AND a.status='active' AND (NOT u.banned OR u.ban_expires <= now())")
         .bind(key).fetch_optional(pool).await.map_err(unavailable)?.ok_or_else(unauthorized)?;
     Ok(SessionResponse {
         user: user(&row),
         expires_at: row.get("expires_at"),
     })
+}
+#[cfg(feature = "torrent-playback")]
+pub(crate) async fn playback_viewer(pool: &PgPool, key: &str) -> Result<User, AuthError> {
+    let viewer = lookup_key(pool, key).await?.user;
+    if !viewer.unrestricted {
+        return Err(AuthError(StatusCode::FORBIDDEN, "Playback is not allowed"));
+    }
+    Ok(viewer)
 }
 async fn session(
     State(state): State<AuthState>,

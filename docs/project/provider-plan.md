@@ -153,8 +153,10 @@ specific protocol features and results an add-on uses. See the
   Use a controlled fixture for malformed results, cancellation, provider outage, and an
   unsupported result.
 - Give the operator enabled catalogs and per-source capabilities in one place. Catalog requests and metadata credentials
-  stay server-owned. Native clients keep playback and any existing client-side torrent transfer
-  ownership. Disable a feed without deleting personal entries. A lookup never becomes a server acquisition job by itself.
+  stay server-owned. Compose clients decode media locally; the home server owns native torrent
+  transfers under the [playback lease design](compose-migration.md#playback-ownership).
+  Disable a feed without deleting personal entries. Discovery and playback never create a
+  durable server acquisition job.
 - Surface per-add-on capabilities and enabled state to admins. Maintain a bounded set of reviewed
   endpoints and supported result types. Keep remote executable extensions outside the app, and
   restrict egress and returned URLs to the approved capability. Preserve authorization, whole-work

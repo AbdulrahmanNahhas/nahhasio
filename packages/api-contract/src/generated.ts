@@ -3674,6 +3674,14 @@ export const TorrentSourceSelectionSchema = z.strictObject({
 });
 export type TorrentSourceSelection = z.infer<typeof TorrentSourceSelectionSchema>;
 
+export const TorrentPlaybackLeaseSchema = z.strictObject({
+  id: z.string().min(48).max(48),
+  stage: z.enum(["preparing", "ready", "failed"]),
+  sizeBytes: z.number().int().min(1).nullable(),
+  error: z.string().nullable(),
+});
+export type TorrentPlaybackLease = z.infer<typeof TorrentPlaybackLeaseSchema>;
+
 export class ApiClient {
   private readonly baseUrl: string;
   private readonly token: () => string | null;
@@ -4456,6 +4464,46 @@ export class ApiClient {
       `/api/v1/works/${encodeURIComponent(id)}/torrent-sources`,
       "POST",
       body,
+      signal,
+    );
+    if (response.status !== 204) throw new globalThis.Error("Expected an empty response");
+  }
+  async startTorrentPlayback(
+    work: string,
+    body: TorrentSourceSelection,
+    signal?: AbortSignal,
+  ): Promise<TorrentPlaybackLease> {
+    const response = await this.request(
+      `/api/v1/works/${encodeURIComponent(work)}/torrent-playback`,
+      "POST",
+      body,
+      signal,
+    );
+    return TorrentPlaybackLeaseSchema.parse(await response.json());
+  }
+  async getTorrentPlayback(id: string, signal?: AbortSignal): Promise<TorrentPlaybackLease> {
+    const response = await this.request(
+      `/api/v1/torrent-playback/${encodeURIComponent(id)}`,
+      "GET",
+      undefined,
+      signal,
+    );
+    return TorrentPlaybackLeaseSchema.parse(await response.json());
+  }
+  async renewTorrentPlayback(id: string, signal?: AbortSignal): Promise<TorrentPlaybackLease> {
+    const response = await this.request(
+      `/api/v1/torrent-playback/${encodeURIComponent(id)}`,
+      "PUT",
+      undefined,
+      signal,
+    );
+    return TorrentPlaybackLeaseSchema.parse(await response.json());
+  }
+  async closeTorrentPlayback(id: string, signal?: AbortSignal): Promise<void> {
+    const response = await this.request(
+      `/api/v1/torrent-playback/${encodeURIComponent(id)}`,
+      "DELETE",
+      undefined,
       signal,
     );
     if (response.status !== 204) throw new globalThis.Error("Expected an empty response");

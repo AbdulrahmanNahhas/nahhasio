@@ -11,9 +11,18 @@ use std::{
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let video = args.next().ok_or("generated video path required")?;
+    let mode = args.next().ok_or("generated video path required")?;
+    let seed = mode == "--seed";
+    let video = if seed {
+        args.next().ok_or("generated video path required")?
+    } else {
+        mode
+    };
     if args.next().is_some() {
         return Err("only a generated video path is accepted".into());
+    }
+    if seed {
+        return Ok(fixture::seed_until_stdin_closes(Path::new(&video))?);
     }
     let fixture = fixture::open(Path::new(&video))?;
     serve(&fixture.playback)?;

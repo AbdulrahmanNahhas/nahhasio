@@ -3794,6 +3794,574 @@
           }
         }
       }
+    },
+    "/api/v1/works/{work}/torrent-playback": {
+      "post": {
+        "operationId": "startTorrentPlayback",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Starts one temporary server transfer bound to the exact authorized choice.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TorrentSourceSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Playback lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentPlaybackLease"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid playback request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Playback not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Playback busy, preparing, or stale selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Playback lease expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unsupported catalog mapping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Transfer unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/torrent-playback/{id}": {
+      "get": {
+        "operationId": "getTorrentPlayback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 48,
+              "maxLength": 48
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Playback lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentPlaybackLease"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid playback request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Playback not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Playback busy, preparing, or stale selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Playback lease expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unsupported catalog mapping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Transfer unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "renewTorrentPlayback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 48,
+              "maxLength": 48
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Playback lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentPlaybackLease"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid playback request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Playback not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Playback busy, preparing, or stale selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Playback lease expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unsupported catalog mapping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Transfer unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "closeTorrentPlayback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 48,
+              "maxLength": 48
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Playback closed"
+          },
+          "400": {
+            "description": "Invalid playback request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Playback not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Playback busy, preparing, or stale selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Playback lease expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unsupported catalog mapping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Transfer unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/torrent-playback/{id}/content": {
+      "get": {
+        "operationId": "getTorrentPlaybackContent",
+        "x-native-only": true,
+        "description": "Original verified bytes with standard HTTP single-range seeking and the same authenticated session.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 48,
+              "maxLength": 48
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Full original video",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Verified byte range",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Unsatisfiable range"
+          },
+          "400": {
+            "description": "Invalid playback request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Playback not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Playback busy, preparing, or stale selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Playback lease expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unsupported catalog mapping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Transfer unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -16246,6 +16814,30 @@
             "type": "string",
             "minLength": 48,
             "maxLength": 48
+          }
+        }
+      },
+      "TorrentPlaybackLease": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "stage", "sizeBytes", "error"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 48,
+            "maxLength": 48
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["preparing", "ready", "failed"]
+          },
+          "sizeBytes": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "minimum": 1
+          },
+          "error": {
+            "type": ["string", "null"]
           }
         }
       }

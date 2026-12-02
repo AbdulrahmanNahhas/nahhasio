@@ -26,7 +26,7 @@ pub(crate) mod ffi {
     unsafe extern "C++" {
         include!("native/engine.h");
         type Session;
-        fn session(public_network: bool) -> Result<UniquePtr<Session>>;
+        fn session(public_network: bool, public_peers_only: bool) -> Result<UniquePtr<Session>>;
         fn inspect(data: &[u8], magnet: &str) -> Result<Identity>;
         fn describe(data: &[u8], magnet: &str, resume: &[u8]) -> Result<Vec<File>>;
         fn resume_identity(data: &[u8]) -> Result<Identity>;

@@ -44,7 +44,7 @@ impl Fixture {
         Ok(Self { root, meta, input })
     }
 
-    fn seed(&self) -> Result<Engine> {
+    fn seed(&self) -> Result<(Engine, TorrentId)> {
         let seed = engine(self.root.path(), "seed")?;
         let id = seed.import_torrent(self.meta.clone())?;
         let payload = self
@@ -77,7 +77,7 @@ impl Fixture {
             }
             thread::sleep(Duration::from_millis(25));
         }
-        Ok(seed)
+        Ok((seed, id))
     }
 
     fn leecher(&self) -> Result<(Engine, TorrentId)> {
@@ -89,7 +89,7 @@ impl Fixture {
 
 pub(super) fn open(video: &Path) -> Result<LoopbackPlayback> {
     let fixture = Fixture::new(video)?;
-    let seed = fixture.seed()?;
+    let (seed, _) = fixture.seed()?;
     let (leecher, id) = fixture.leecher()?;
     let index = leecher
         .files(&id)?
@@ -106,6 +106,24 @@ pub(super) fn open(video: &Path) -> Result<LoopbackPlayback> {
     })
 }
 
+pub(super) fn seed_until_stdin_closes(video: &Path) -> Result<()> {
+    let fixture = Fixture::new(video)?;
+    let (seed, id) = fixture.seed()?;
+    let index = seed
+        .files(&id)?
+        .into_iter()
+        .find(|file| file.path == "fixture/movie.mp4")
+        .ok_or_else(|| Error::Invalid("fixture video is missing".into()))?
+        .index;
+    println!(
+        "{} {} {}",
+        seed.listen_port()?,
+        id.0.trim_start_matches("v2-"),
+        index
+    );
+    std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink())?;
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

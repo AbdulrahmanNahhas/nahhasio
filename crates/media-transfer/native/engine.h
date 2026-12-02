@@ -23,9 +23,10 @@ class Session {
     std::map<std::string, std::string> save_errors;
     void capture_resume(libtorrent::alert const*);
     bool public_network;
+    bool public_peers_only;
     libtorrent::torrent_handle get(rust::Str id) const;
 public:
-    explicit Session(bool);
+    Session(bool public_network, bool public_peers_only);
     void add(rust::Str, rust::Slice<const uint8_t>, rust::Str, rust::Str, rust::Slice<const uint8_t>);
     rust::Vec<File> files(rust::Str) const;
     void select(rust::Str, rust::Slice<const uint32_t>);
@@ -42,7 +43,7 @@ public:
     void connect_peer(rust::Str, uint16_t);
     uint16_t listen_port() const;
 };
-std::unique_ptr<Session> session(bool);
+std::unique_ptr<Session> session(bool public_network, bool public_peers_only);
 Identity inspect(rust::Slice<const uint8_t>, rust::Str);
 rust::Vec<File> describe(rust::Slice<const uint8_t>, rust::Str, rust::Slice<const uint8_t>);
 Identity resume_identity(rust::Slice<const uint8_t>);

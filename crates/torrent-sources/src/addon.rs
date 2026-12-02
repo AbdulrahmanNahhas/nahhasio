@@ -109,6 +109,16 @@ impl Candidate {
 
     /// The transfer engine receives only a validated torrent identity and bounded trackers.
     pub fn magnet(&self) -> Option<String> {
+        self.magnet_with_trackers(true)
+    }
+
+    /// Server playback may use the public swarm without sending requests to
+    /// tracker endpoints supplied by an upstream provider.
+    pub fn public_peer_magnet(&self) -> Option<String> {
+        self.magnet_with_trackers(false)
+    }
+
+    fn magnet_with_trackers(&self, include_trackers: bool) -> Option<String> {
         let hash = self.info_hash.as_deref()?;
         if !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return None;
@@ -122,8 +132,10 @@ impl Candidate {
         {
             let mut query = magnet.query_pairs_mut();
             query.append_pair("xt", &identity);
-            for tracker in self.trackers.iter().take(16) {
-                query.append_pair("tr", tracker);
+            if include_trackers {
+                for tracker in self.trackers.iter().take(16) {
+                    query.append_pair("tr", tracker);
+                }
             }
         }
         Some(magnet.into())
