@@ -40,21 +40,35 @@ import java.awt.FileDialog
 fun main(args: Array<String>) {
     when (args.singleOrNull()) {
         "--playback-proof-smoke" -> runPlaybackProof()
+        "--review-catalog" -> {
+            val origin = checkNotNull(System.getenv("NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN"))
+            require(origin.startsWith("http://127.0.0.1:") && serverOrigin(origin) == origin)
+            runClient(SavedLibrary(origin, "مكتبة العرض التجريبي", "97900000-0000-4000-8000-000000000001"))
+        }
         else -> runClient()
     }
 }
 
-private fun runClient() = application {
+private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
     var windowViewer by remember { mutableStateOf<ViewerViewModel?>(null) }
     var local by remember { mutableStateOf<DesktopPlayback.Local?>(null) }
-    val placement = rememberWindowState(width = 820.dp, height = 560.dp)
+    val placement = rememberWindowState(
+        width = if (reviewLibrary == null) 820.dp else 1100.dp,
+        height = if (reviewLibrary == null) 560.dp else 720.dp,
+    )
+    var windowed by remember { mutableStateOf(WindowPlacement.Floating) }
+    val currentPlacement = placement.placement
+    SideEffect { if (currentPlacement != WindowPlacement.Fullscreen) windowed = currentPlacement }
     Window(
         onCloseRequest = ::exitApplication,
         title = "نحاسيو",
         state = placement,
         onPreviewKeyEvent = {
             val viewer = windowViewer
-            if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && local != null) {
+            if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && placement.placement == WindowPlacement.Fullscreen) {
+                placement.placement = windowed
+                true
+            } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && local != null) {
                 local = null
                 true
             } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && viewer?.state?.value?.work != null) {
@@ -65,7 +79,9 @@ private fun runClient() = application {
             }
         },
     ) {
-        val viewer = viewModel { ViewerViewModel(::openDesktopHttpClient) }
+        val viewer = viewModel {
+            ViewerViewModel(::openDesktopHttpClient).apply { reviewLibrary?.let(::openLibrary) }
+        }
         val state by viewer.state.collectAsState()
         SideEffect { windowViewer = viewer }
         val connection = viewModel {
@@ -87,7 +103,7 @@ private fun runClient() = application {
                 Box(Modifier.fillMaxSize()) {
                     val localPlayback = local
                     if (localPlayback != null) {
-                        PlayerWithFullscreen(localPlayback, { local = null }, placement)
+                        PlayerWithFullscreen(localPlayback, { local = null }, placement, title = localPlayback.path.fileName.toString())
                     } else if (state.library == null) {
                         ConnectionScreen(connection) { viewer.openLibrary(it) }
                         if (desktopPlayerAvailable) {
@@ -112,7 +128,14 @@ private fun runClient() = application {
                                     val playback = remember(remote) { DesktopPlayback.Remote(remote) }
                                     PlayerWithFullscreen(
                                         playback, close, placement, initialPosition, reportPosition,
-                                        retry = if (remote.isTorrent) viewer::reopenTorrentPicker else null,
+                                        title = state.work?.detail?.let {
+                                            it.titleAr?.takeIf(String::isNotBlank) ?: it.canonicalTitle
+                                        } ?: "نحاسيو",
+                                        detail = state.work?.episode?.let {
+                                            it.title?.takeIf(String::isNotBlank) ?: "الحلقة ${it.number}"
+                                        },
+                                        sources = if (state.work?.detail?.playbackPolicy?.value != "files-only") viewer::openPlayerSources else null,
+                                        nextEpisode = if (state.work?.nextPlaybackEpisode(remote.isTorrent) != null) viewer::nextEpisode else null,
                                     )
                                 }
                             } else null,
@@ -131,11 +154,18 @@ private fun PlayerWithFullscreen(
     window: WindowState,
     initialPosition: Double = 0.0,
     reportPosition: (Double) -> Unit = {},
-    retry: (() -> Unit)? = null,
+    title: String = "نحاسيو",
+    detail: String? = null,
+    sources: (() -> Unit)? = null,
+    nextEpisode: (() -> Unit)? = null,
 ) {
     val original = remember { window.placement }
     DisposableEffect(window) { onDispose { window.placement = original } }
-    DesktopPlayer(playback, close, initialPosition, reportPosition, retry) {
+    DesktopPlayer(
+        playback, close, initialPosition, reportPosition, title, detail,
+        fullscreen = window.placement == WindowPlacement.Fullscreen,
+        sources = sources, nextEpisode = nextEpisode,
+    ) {
         window.placement = when {
             window.placement != WindowPlacement.Fullscreen -> WindowPlacement.Fullscreen
             original != WindowPlacement.Fullscreen -> original

@@ -17,6 +17,13 @@ behavior was reviewed from documentation and source. No service was configured o
 
 ## Nuvio Desktop and Nahhasio technology
 
+The refreshed player review used
+[Nuvio Desktop `2d7f9d9`](https://github.com/NuvioMedia/NuvioDesktop/tree/2d7f9d981519112e770d02182b1de44d2cb80682)
+and [Nuvio Mobile `228e1fa`](https://github.com/NuvioMedia/NuvioMobile/tree/228e1fab929194ae7f3df5273165d080ca9115ee).
+The useful desktop patterns are gradient-backed overlay controls, distinct buffered and played
+positions, adjacent episode/track actions, and player-specific focus. Adapt those interactions
+without copying the app shell, switching engines, or introducing an overlay toolkit.
+
 The upstream snapshots reviewed for the shared player were
 [Nuvio Desktop `0beb0ed`](https://github.com/NuvioMedia/NuvioDesktop/tree/0beb0eda89de3a5ec1ab00ce0906fc11db3f6c32)
 and [Nuvio Mobile `81e9cc6`](https://github.com/NuvioMedia/NuvioMobile/tree/81e9cc60de41d7b079fb1ce2144205d7ac9c4fc8).

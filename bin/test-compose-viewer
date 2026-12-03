@@ -2,10 +2,20 @@
 # Use the production Kotlin transport against a fresh synthetic Rust catalog.
 set -euo pipefail
 
+mode=${1:-}
+if [[ $# -gt 1 || -n "$mode" && "$mode" != --preview ]]; then
+  echo "Usage: bash bin/test-compose-viewer [--preview]" >&2
+  exit 2
+fi
 root="$(mktemp -d "${TMPDIR:-/tmp}/nahhasio-compose-viewer.XXXXXXXX")"
 server_pid=""
 addon_pid=""
+react_pid=""
 cleanup() {
+  if [[ -n "$react_pid" ]]; then
+    kill "$react_pid" 2>/dev/null || true
+    wait "$react_pid" 2>/dev/null || true
+  fi
   if [[ -n "$addon_pid" ]]; then
     kill "$addon_pid" 2>/dev/null || true
     wait "$addon_pid" 2>/dev/null || true
@@ -59,13 +69,28 @@ SELECT '97500000-0000-4000-8000-000000000002', id, :'library' || '/motion.mp4',
 FROM episodes WHERE installment_id = '97200000-0000-4000-8000-000000000001' AND position = 2;
 SQL
 
-port="$(python3 - <<'PY'
+local_port() {
+    python3 - <<'PY'
 import socket
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     print(sock.getsockname()[1])
 PY
-)"
+}
+port="$(local_port)"
+if [[ "$mode" == --preview ]]; then
+  # Match the React preview's deliberately fixed demo upstream and browser origin.
+  port=23103
+  python3 - <<'PY'
+import socket
+for port in (23103, 23110):
+    with socket.socket() as sock:
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError as error:
+            raise SystemExit(f"Review requires localhost:{port} to be free: {error}")
+PY
+fi
 TMPDIR="$root" python3 bin/test-torrent-sources.py addon "$root" "$bin_dir/nahhasio-torrent-fixture" &
 addon_pid=$!
 for _ in {1..50}; do
@@ -85,6 +110,38 @@ server_pid=$!
 origin="http://127.0.0.1:$port"
 for _ in {1..50}; do
   if curl --silent --fail "$origin/api/v1/server/info" >/dev/null; then
+    if [[ "$mode" == --preview ]]; then
+      react_port=23110
+      VITE="$PWD/apps/linux/ui/node_modules/.bin/vite"
+      (
+        cd apps/linux/ui
+        exec env NAHHASIO_BROWSER_SERVER_URL="$origin" \
+          NAHHASIO_BROWSER_SERVER_ID=97900000-0000-4000-8000-000000000001 \
+          NAHHASIO_BROWSER_CA_FILE= "$VITE" --host 127.0.0.1 --port "$react_port" --strictPort
+      ) >"$root/react.log" 2>&1 &
+      react_pid=$!
+      react_ready=false
+      for _ in {1..50}; do
+        if ! kill -0 "$react_pid" 2>/dev/null; then break; fi
+        if curl --silent --fail "http://127.0.0.1:$react_port/" >/dev/null; then
+          react_ready=true
+          break
+        fi
+        sleep 0.2
+      done
+      if [[ "$react_ready" != true ]]; then
+        echo "React review preview did not start" >&2
+        cat "$root/react.log" >&2
+        exit 1
+      fi
+      echo "React review: http://127.0.0.1:$react_port/#/browse"
+      echo "Disposable demo account: admin@demo.local / demo12345 (both clients)"
+      env -u LC_ALL LC_NUMERIC=C XDG_CONFIG_HOME="$root/preview-config" \
+        NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
+        NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
+        gradle -p apps/client run --args=--review-catalog
+      exit
+    fi
     python3 bin/test-torrent-sources.py check "$root" "$origin"
     env -u LC_ALL LC_NUMERIC=C NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
       NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \

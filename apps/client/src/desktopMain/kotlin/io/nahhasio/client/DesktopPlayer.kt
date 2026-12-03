@@ -1,21 +1,7 @@
 package io.nahhasio.client
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -23,17 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,14 +25,13 @@ import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.READ
-import java.util.Locale
 
 internal sealed interface DesktopPlayback {
     class Remote(val playback: ServerPlayback) : DesktopPlayback
     class Local(val path: Path) : DesktopPlayback
 
     fun open(): DesktopMediaSource = when (this) {
-        is Remote -> DesktopMediaSource(playback.size, playback.read)
+        is Remote -> DesktopMediaSource(playback.size, playback.read, retryConnection = true)
         is Local -> {
             require(Files.isRegularFile(path))
             val channel = FileChannel.open(path, READ)
@@ -80,12 +57,15 @@ internal class DesktopMediaSource(
     private val readRange: suspend (Long, Int) -> ByteArray,
     private val cancelInput: () -> Unit = {},
     private val closeInput: () -> Unit = {},
+    private val retryConnection: Boolean = false,
 ) {
     init { require(size > 0) }
     private val job = Job()
     private var start = -1L
     private var chunk = ByteArray(0)
     @Volatile var error: ViewerError? = null
+        private set
+    @Volatile var reconnecting = false
         private set
 
     @Synchronized
@@ -95,7 +75,19 @@ internal class DesktopMediaSource(
             if (start < 0 || offset < start || offset - start > chunk.size.toLong() - length) {
                 chunk = runBlocking(job + Dispatchers.IO) {
                     val count = minOf(256L * 1024, size - offset).toInt()
-                    readRange(offset, count).also { check(it.size == count) }
+                    val bytes = try {
+                        readRange(offset, count)
+                    } catch (failure: ViewerException) {
+                        if (!retryConnection || failure.reason != ViewerError.Connection) throw failure
+                        reconnecting = true
+                        try {
+                            delay(450)
+                            readRange(offset, count)
+                        } finally {
+                            reconnecting = false
+                        }
+                    }
+                    bytes.also { check(it.size == count) }
                 }
                 start = offset
             }
@@ -161,13 +153,18 @@ internal fun DesktopPlayer(
     close: () -> Unit,
     initialPosition: Double = 0.0,
     reportPosition: (Double) -> Unit = {},
-    retry: (() -> Unit)? = null,
+    title: String = "فيديو محلي",
+    detail: String? = null,
+    fullscreen: Boolean = false,
+    sources: (() -> Unit)? = null,
+    nextEpisode: (() -> Unit)? = null,
     toggleFullscreen: () -> Unit,
 ) {
     var bitmap by remember(playback) { mutableStateOf<ImageBitmap?>(null) }
     var error by remember(playback) { mutableStateOf<String?>(null) }
     var handle by remember(playback) { mutableStateOf(0L) }
     var status by remember(playback) { mutableStateOf(PlayerStatus()) }
+    var reconnecting by remember(playback) { mutableStateOf(false) }
     var tracks by remember(playback) { mutableStateOf(emptyList<PlayerTrack>()) }
     LaunchedEffect(playback) {
         try {
@@ -184,6 +181,7 @@ internal fun DesktopPlayer(
                             image to playerStatus(native)
                         }
                         status = sample
+                        reconnecting = source.reconnecting
                         if (sample.duration > 0 && System.nanoTime() >= trackSampleAt) {
                             tracks = withContext(Dispatchers.IO) { playerTracks(native) }
                             trackSampleAt = System.nanoTime() + 750_000_000L
@@ -213,50 +211,20 @@ internal fun DesktopPlayer(
             error = (failure as? ViewerException)?.reason?.message ?: "تعذّر تشغيل الفيديو."
         }
     }
-    Column(Modifier.fillMaxSize()) {
-        Box(
-            Modifier.weight(1f).fillMaxWidth().background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-            if (error != null || bitmap == null) {
-                Column(
-                    Modifier.background(Color.Black).padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        error ?: "جارٍ فتح الفيديو…",
-                        color = if (error == null) Color.White else MaterialTheme.colorScheme.error,
-                    )
-                    if (error != null && retry != null) {
-                        TextButton(onClick = retry) { Text("العودة إلى المصادر") }
-                    }
-                }
-            }
-        }
-        if (handle != 0L && status.duration > 0) {
-            PlaybackTimeline(status) { seconds -> NativeProof.seek(handle, seconds) }
-        }
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            TextButton(onClick = close) { Text("العودة") }
-            TextButton(onClick = { NativeProof.control(handle, 1) }, enabled = handle != 0L) { Text("−10 ث") }
-            TextButton(onClick = { NativeProof.control(handle, 0) }, enabled = handle != 0L) {
-                Text(if (status.paused) "متابعة" else "إيقاف مؤقت")
-            }
-            TextButton(onClick = { NativeProof.control(handle, 2) }, enabled = handle != 0L) { Text("+10 ث") }
-            if (handle != 0L) {
-                TrackMenu("الصوت", tracks.filterNot { it.subtitle }) { NativeProof.selectTrack(handle, false, it) }
-                TrackMenu("الترجمة", tracks.filter { it.subtitle }, allowOff = true) { NativeProof.selectTrack(handle, true, it) }
-            }
-            TextButton(onClick = toggleFullscreen) { Text("ملء الشاشة") }
-        }
+    PlayerChrome(
+        title, detail, status, tracks, bitmap != null && handle != 0L, reconnecting, fullscreen, error,
+        back = close, fullscreenToggle = toggleFullscreen,
+        pause = { if (handle != 0L) NativeProof.control(handle, 0) },
+        skip = { if (handle != 0L) NativeProof.control(handle, if (it) 2 else 1) },
+        seek = { if (handle != 0L) NativeProof.seek(handle, it) },
+        selectTrack = { subtitle, id -> if (handle != 0L) NativeProof.selectTrack(handle, subtitle, id) },
+        sources = sources,
+        nextEpisode = nextEpisode,
+        controlsVisible = { if (handle != 0L) NativeProof.raiseSubtitles(handle, it) },
+    ) {
+        bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
     }
 }
-
-internal data class PlayerTrack(val subtitle: Boolean, val id: Int, val language: String, val active: Boolean)
 
 internal fun playerTracks(handle: Long): List<PlayerTrack> = NativeProof.tracks(handle).orEmpty().mapNotNull { track ->
     val parts = track?.split(":") ?: return@mapNotNull null
@@ -265,79 +233,11 @@ internal fun playerTracks(handle: Long): List<PlayerTrack> = NativeProof.tracks(
     PlayerTrack(parts[0] == "s", id, parts[2], parts[3] == "1")
 }
 
-@Composable
-private fun TrackMenu(label: String, tracks: List<PlayerTrack>, allowOff: Boolean = false, change: (Int) -> Unit) {
-    if (tracks.isEmpty()) return
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { expanded = true }) { Text(label) }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            if (allowOff) {
-                DropdownMenuItem(
-                    text = { Text("إيقاف الترجمة") },
-                    modifier = Modifier.semantics { selected = tracks.none { it.active } },
-                    onClick = { expanded = false; change(0) },
-                )
-            }
-            for (track in tracks) {
-                val language = when (track.language.lowercase().substringBefore('-')) {
-                    "ar", "ara" -> "العربية"
-                    "en", "eng" -> "الإنجليزية"
-                    "", "und" -> "لغة غير معروفة"
-                    else -> "⁦${track.language}⁩"
-                }
-                DropdownMenuItem(
-                    text = { Text("$language · ${track.id}") },
-                    modifier = Modifier.semantics { selected = track.active },
-                    onClick = { expanded = false; change(track.id) },
-                )
-            }
-        }
-    }
-}
-
-internal data class PlayerStatus(val position: Double = 0.0, val duration: Double = 0.0, val paused: Boolean = false)
-
 internal fun playerStatus(handle: Long): PlayerStatus = NativeProof.status(handle).let {
-    PlayerStatus(it[0].toFiniteTime(), it[1].toFiniteTime(), it[2] != 0.0)
+    PlayerStatus(it[0].toFiniteTime(), it[1].toFiniteTime(), it[2] != 0.0, it[3].toFiniteTime(), it[4] != 0.0)
 }
 
 private fun Double.toFiniteTime(): Double = if (isFinite() && this >= 0) this else 0.0
-
-@Composable
-private fun PlaybackTimeline(status: PlayerStatus, seek: (Double) -> Unit) {
-    var drag by remember { mutableStateOf<Float?>(null) }
-    val elapsed = drag?.toDouble()?.times(status.duration) ?: status.position
-    // Keep media time and the scrub direction chronological in an RTL window.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(playbackTime(elapsed), style = MaterialTheme.typography.labelMedium)
-            Slider(
-                value = drag ?: (status.position / status.duration).toFloat().coerceIn(0f, 1f),
-                onValueChange = { drag = it },
-                onValueChangeFinished = {
-                    drag?.let { seek(it.toDouble() * status.duration) }
-                    drag = null
-                },
-                modifier = Modifier.weight(1f).semantics { contentDescription = "موضع التشغيل" },
-            )
-            Text(playbackTime(status.duration), style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
-
-private fun playbackTime(seconds: Double): String {
-    val total = seconds.toLong()
-    val hours = total / 3600
-    val minutes = total / 60 % 60
-    val remainder = total % 60
-    return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, remainder)
-    else String.format(Locale.ROOT, "%d:%02d", minutes, remainder)
-}
 
 internal fun pollFrame(handle: Long, source: DesktopMediaSource): ByteArray? {
     try {

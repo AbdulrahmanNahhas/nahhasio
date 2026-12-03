@@ -1,6 +1,7 @@
 # Nahhasio Compose client
 
-This Gradle project starts the shared Kotlin Multiplatform client with a Linux desktop target.
+This Gradle project contains the shared Kotlin Multiplatform client, the Linux desktop entry
+point, and an opt-in [Android app host](../../docs/project/android.md#start-in-021).
 The library picker can test, save, reopen, switch and remove connections. It uses the generated
 [OpenAPI](../../packages/api-contract/openapi.json) model, Ktor, kotlinx.serialization, and an
 Arabic RTL Compose screen backed by ViewModel and StateFlow.
@@ -55,8 +56,11 @@ Open a film or episode with a registered server file and choose **تشغيل م�
 To play a local file without signing in, choose **فتح فيديو** on the library picker. Both
 sources use the same libmpv player and Compose controls. The local-file picker hands the
 player a read-only file source; it does not send the file to the server.
-The player consumes authenticated ranges through a private byte callback and offers pause/resume,
-a scrubbable timeline with elapsed and total time, 10-second skips, fullscreen and Back.
+The player consumes authenticated ranges through a private byte callback. Its overlay
+shows elapsed time, verified engine buffering, 10-second skips, source and track selection,
+and the next eligible episode. Controls fade during uninterrupted playback and remain visible
+during focus, scrubbing, pause, or an interruption. Space pauses or resumes, the arrow keys
+seek when the controls aren't focused, F11 toggles fullscreen, and Escape leaves fullscreen first.
 The Compose preview does not install a native player when
 started with plain Gradle `run`. Hardware decoding, provider embeds and release packaging remain
 separate work.
@@ -68,6 +72,18 @@ The server must remain available. The player decodes verified bytes without savi
 download. Choose audio or subtitles from the player's track menus; Back returns to the episode.
 The preview remembers the last position and selected source within the open Work, not across
 client restarts or devices.
+
+### Local visual review
+
+```sh
+devenv --profile compose shell -- bash bin/test-compose-viewer --preview
+```
+
+The runner starts Compose and prints a React preview URL backed by the same disposable catalog.
+Sign in to either window with the displayed fixture account. For the player, open **رحلة القمر**,
+episode 2, then choose **تشغيل من المنزل** or **مصادر التورنت**. This mode binds the React
+development ports 23103 and 23110, which must be free, and never opens a family catalog.
+Closing Compose stops the temporary React, server and fixture processes.
 
 Run the read-only journey and restricted-account check against a fresh synthetic catalog:
 

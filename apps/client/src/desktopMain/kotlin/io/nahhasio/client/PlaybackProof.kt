@@ -52,6 +52,7 @@ internal object NativeProof {
     external fun seek(handle: Long, seconds: Double)
     external fun tracks(handle: Long): Array<String?>?
     external fun selectTrack(handle: Long, subtitle: Boolean, id: Int)
+    external fun raiseSubtitles(handle: Long, raised: Boolean)
     external fun close(handle: Long)
 }
 

@@ -237,10 +237,28 @@ internal class ViewerViewModel(
         }
     }
 
-    fun reopenTorrentPicker() {
-        if (state.value.playback?.isTorrent != true) return
+    fun openPlayerSources() {
+        val state = state.value
+        if (state.playback == null) return
+        val route = state.work ?: return
+        val detail = route.detail ?: return
+        val part = detail.installments.find { part ->
+            if (route.episode == null) part.id == playbackUnit else part.episodes.any { it.id == playbackUnit }
+        } ?: return
+        if (detail.playbackPolicy?.value == "files-only") return
         endPlayback()
-        mutableState.update { it.copy(playback = null, torrent = it.torrent?.copy(visible = true), error = null) }
+        mutableState.update { it.copy(playback = null, error = null) }
+        openTorrentSources(part.id)
+    }
+
+    fun nextEpisode() {
+        val playback = state.value.playback ?: return
+        val route = state.value.work ?: return
+        val (part, next) = route.nextPlaybackEpisode(playback.isTorrent) ?: return
+        endPlayback()
+        mutableState.update { it.copy(playback = null) }
+        openEpisode(next.id)
+        if (playback.isTorrent) openTorrentSources(part) else playLinked(part)
     }
 
     private fun endPlayback() {
@@ -311,4 +329,15 @@ internal class ViewerViewModel(
     override fun onCleared() {
         clearSession()
     }
+}
+
+internal fun WorkRoute.nextPlaybackEpisode(torrent: Boolean): Pair<String, Episode>? {
+    val selected = episode ?: return null
+    val work = detail ?: return null
+    val part = work.installments.find { section -> section.episodes.any { it.id == selected.id } } ?: return null
+    val index = part.episodes.indexOfFirst { it.id == selected.id }
+    val next = part.episodes.getOrNull(index + 1) ?: return null
+    if (LinkedTarget.from(work, part.id, next.id) == null) return null
+    if (!torrent && !next.hasMediaFile) return null
+    return part.id to next
 }

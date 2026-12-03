@@ -81,10 +81,11 @@ class DesktopViewerServerTest {
                 })
                 withContext(Dispatchers.Main) { viewer.reportPosition(playerStatus(native).position) }
             }
-            withContext(Dispatchers.Main) { viewer.back() }
+            withContext(Dispatchers.Main) { viewer.openPlayerSources() }
             assertEquals(episode.id, viewer.state.value.work?.episode?.id)
             assertNull(viewer.state.value.playback)
             assertEquals(choice.id, viewer.state.value.torrent?.selectedId)
+            assertTrue(viewer.state.value.torrent?.visible == true)
             // Wait for explicit release, then switch to the other fixture provider.
             withTimeout(8_000) {
                 while (true) {
@@ -98,17 +99,19 @@ class DesktopViewerServerTest {
                     delay(100)
                 }
             }
-            withContext(Dispatchers.Main) {
-                viewer.openTorrentSources(part.id)
-                viewer.playTorrent(alternate.id)
-            }
+            withContext(Dispatchers.Main) { viewer.playTorrent(alternate.id) }
             val reopened = withTimeout(24_000) { viewer.state.first { !it.busy } }
             assertNull(reopened.error)
             assertNotNull(reopened.playback)
             assertTrue(reopened.playbackStart >= 11.0)
             assertEquals(alternate.id, reopened.torrent?.selectedId)
-            withContext(Dispatchers.Main) { viewer.back() }
-            assertEquals(episode.id, viewer.state.value.work?.episode?.id)
+            withContext(Dispatchers.Main) { viewer.nextEpisode() }
+            val next = viewer.idle()
+            val nextId = part.episodes[2].id
+            assertEquals(nextId, next.work?.episode?.id)
+            assertEquals(nextId, next.torrent?.target?.episodeId)
+            assertTrue(next.torrent?.visible == true)
+            assertNull(next.playback)
         } finally {
             withContext(Dispatchers.Main) { viewer.logout() }
             viewer.idle()
@@ -130,9 +133,12 @@ class DesktopViewerServerTest {
         val part = assertNotNull(viewer.idle().work?.detail).installments.single()
         val episode = part.episodes[1]
         withContext(Dispatchers.Main) {
-            viewer.openEpisode(episode.id)
+            viewer.openEpisode(part.episodes.first().id)
             viewer.playLinked(part.id)
         }
+        assertNotNull(viewer.idle().playback)
+        withContext(Dispatchers.Main) { viewer.nextEpisode() }
+        assertEquals(episode.id, viewer.idle().work?.episode?.id)
         val playback = kotlin.test.assertIs<LinkedPlayback>(viewer.idle().playback)
         assertEquals("97500000-0000-4000-8000-000000000002", playback.file.id)
         withDesktopPlayer(DesktopPlayback.Remote(playback)) { native, source ->

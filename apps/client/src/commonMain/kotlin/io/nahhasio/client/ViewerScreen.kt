@@ -121,10 +121,6 @@ private fun Catalog(
                 player(state.playback, state.playbackStart, model::reportPosition, model::back)
                 return@Column
             }
-            if (state.torrent?.visible == true) {
-                TorrentSourcePanel(state, model, layout)
-                return@Column
-            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = layout.gutter),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -132,6 +128,10 @@ private fun Catalog(
             ) {
                 TextButton(onClick = model::back) { Text("العودة") }
                 TextButton(onClick = model::logout) { Text("تسجيل الخروج") }
+            }
+            if (state.torrent?.visible == true) {
+                TorrentSourcePanel(state, model, layout)
+                return@Column
             }
             if (state.busy) Status("جارٍ تحميل المحتوى…")
             state.error?.let { Status(it.message, error = true) }

@@ -11,7 +11,7 @@
 #include <string.h>
 
 enum { WIDTH = 640, HEIGHT = 360, FRAME_BYTES = WIDTH * HEIGHT * 4 };
-enum { PROP_POSITION = 1, PROP_DURATION, PROP_PAUSE };
+enum { PROP_POSITION = 1, PROP_DURATION, PROP_PAUSE, PROP_BUFFERED, PROP_BUFFERING };
 
 struct proof {
     mpv_handle *player;
@@ -24,7 +24,9 @@ struct proof {
     int64_t offset;
     double position;
     double duration;
+    double buffered;
     int paused;
+    int buffering;
 };
 
 static void release(struct proof *proof) {
@@ -118,6 +120,10 @@ static int start(struct proof *proof, const char *path) {
         status = mpv_observe_property(proof->player, PROP_DURATION, "duration", MPV_FORMAT_DOUBLE);
     if (status >= 0)
         status = mpv_observe_property(proof->player, PROP_PAUSE, "pause", MPV_FORMAT_FLAG);
+    if (status >= 0)
+        status = mpv_observe_property(proof->player, PROP_BUFFERED, "demuxer-cache-time", MPV_FORMAT_DOUBLE);
+    if (status >= 0)
+        status = mpv_observe_property(proof->player, PROP_BUFFERING, "paused-for-cache", MPV_FORMAT_FLAG);
     mpv_render_param render[] = {
         {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_SW},
         {MPV_RENDER_PARAM_INVALID, NULL},
@@ -172,6 +178,10 @@ JNIEXPORT jbyteArray JNICALL Java_io_nahhasio_client_NativeProof_frame(
                 proof->duration = value && property->format == MPV_FORMAT_DOUBLE ? *(const double *)value : 0;
             if (event->reply_userdata == PROP_PAUSE)
                 proof->paused = value && property->format == MPV_FORMAT_FLAG && *(const int *)value;
+            if (event->reply_userdata == PROP_BUFFERED)
+                proof->buffered = value && property->format == MPV_FORMAT_DOUBLE ? *(const double *)value : 0;
+            if (event->reply_userdata == PROP_BUFFERING)
+                proof->buffering = value && property->format == MPV_FORMAT_FLAG && *(const int *)value;
         }
         if (event->event_id != MPV_EVENT_END_FILE) continue;
         const mpv_event_end_file *end = event->data;
@@ -208,9 +218,9 @@ JNIEXPORT jdoubleArray JNICALL Java_io_nahhasio_client_NativeProof_status(
 ) {
     (void)self;
     const struct proof *proof = (struct proof *)(intptr_t)handle;
-    const jdouble values[] = {proof->position, proof->duration, proof->paused};
-    jdoubleArray status = (*env)->NewDoubleArray(env, 3);
-    if (status) (*env)->SetDoubleArrayRegion(env, status, 0, 3, values);
+    const jdouble values[] = {proof->position, proof->duration, proof->paused, proof->buffered, proof->buffering};
+    jdoubleArray status = (*env)->NewDoubleArray(env, 5);
+    if (status) (*env)->SetDoubleArrayRegion(env, status, 0, 5, values);
     return status;
 }
 
@@ -318,5 +328,16 @@ JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_selectTrack(
     if (id == 0) strcpy(track, "no");
     else snprintf(track, sizeof(track), "%d", id);
     const char *command[] = {"set", subtitle ? "sid" : "aid", track, NULL};
+    mpv_command_async(proof->player, 0, command);
+}
+
+JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_raiseSubtitles(
+    JNIEnv *env, jobject self, jlong handle, jboolean raised
+) {
+    (void)env;
+    (void)self;
+    if (!handle) return;
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    const char *command[] = {"set", "sub-pos", raised ? "79" : "100", NULL};
     mpv_command_async(proof->player, 0, command);
 }

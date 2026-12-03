@@ -19,13 +19,13 @@ the complete Linux application. The next public Linux release target is **0.5.0*
 below are internal checkpoints. The evidence here is from development fixtures, not a new
 installed or published artifact.
 
-| Area                        | Verified so far                                                                                                                                                                                    | Still needed                                                                                                                                                                                                                   |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Connection and accounts     | Save and switch libraries, verify server identity and per-origin CA trust. Email sign-in and sign-out work with an in-memory session.                                                              | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                                                                 |
-| Viewer and design           | Read-only Browse, search, artwork, Work, episodes and Back against the real Rust server with disposable data. Arabic RTL preview tested in narrow, short and wide X11 windows.                     | Home, remaining viewer surfaces and controls, tracking, preferences, and side-by-side design, keyboard and accessibility acceptance against the reviewed Nahhasio client.                                                      |
-| Playback and device state   | Local, linked and catalog-selected torrent videos share the Compose/libmpv player. Disposable runs check moving frames, seek, track selection, return to the episode and authorized server ranges. | Verify actual public peers and installed playback. Port provider embeds, durable progress, downloads, transfers and offline recovery.                                                                                          |
-| API, access and admin       | Canonical OpenAPI generation and a 0.2.0 candidate compatibility check for nine preview endpoints. Restricted-account denials verified on the preview path.                                        | Port admin workflows; verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not a full family-policy implementation.                                                 |
-| Cutover and other platforms | Linux is the only Compose target in the build.                                                                                                                                                     | Verify native Wayland, GPU playback, performance, Fedora Atomic/Flatpak, signed upgrade and rollback, and device-state migration before retiring GTK. Android phone and TV have independent acceptance and do not block Linux. |
+| Area                        | Verified so far                                                                                                                                                                                    | Still needed                                                                                                                                                                    |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connection and accounts     | Save and switch libraries, verify server identity and per-origin CA trust. Email sign-in and sign-out work with an in-memory session.                                                              | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                  |
+| Viewer and design           | Read-only Browse, search, artwork, Work, episodes and Back against the real Rust server with disposable data. Arabic RTL preview tested in narrow, short and wide X11 windows.                     | Home, remaining viewer surfaces and controls, tracking, preferences, and side-by-side design, keyboard and accessibility acceptance against the reviewed Nahhasio client.       |
+| Playback and device state   | Local, linked and catalog-selected torrent videos share the Compose/libmpv player. Disposable runs check moving frames, seek, track selection, return to the episode and authorized server ranges. | Verify actual public peers and installed playback. Port provider embeds, durable progress, downloads, transfers and offline recovery.                                           |
+| API, access and admin       | Canonical OpenAPI generation and a 0.2.0 candidate compatibility check for nine preview endpoints. Restricted-account denials verified on the preview path.                                        | Port admin workflows; verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not a full family-policy implementation.  |
+| Cutover and other platforms | Linux is the primary development target. The shared Android target and app host are configured; APK assembly still needs an Android SDK on Shadow.                                                 | Verify Android phone and TV independently. Native Wayland, GPU playback, installed Flatpak, signed upgrade and rollback, and device-state migration remain Linux cutover gates. |
 
 **2026-12-03 — torrent source contract.** The authenticated Rust server discovers and validates
 opaque torrent choices for an exact catalog target using the [shared Rust add-on adapter](../../crates/torrent-sources).
@@ -48,9 +48,19 @@ lease and libmpv, including track selection and retained position within the ope
 The server test covers cancellation during metadata lookup and a bounded no-peer failure.
 The old desktop-only torrent helper is retired; the test seeder remains loopback-only.
 
-**Next implementation:** include the native playback feature in the production server image,
-exercise disconnection and recovery with a packaged Compose Flatpak, and benchmark the household
-server. Keep provider embeds, persistent progress and offline transfers separate.
+**Local visual checkpoint.** The player uses a shared Compose overlay with progress, buffering,
+next-episode, source and track controls, plus desktop fullscreen and keyboard behavior. The
+[side-by-side preview](../../apps/client/README.md#local-visual-review) runs both clients from
+the same fixture. On Shadow, the disposable integration verified source switching and next-episode
+routing for linked and torrent media. The normal Compose window on isolated X11 verified Space,
+F11 and Escape, auto-hide and pointer reveal, and subtitle clearance above the timeline. This is
+development evidence, not native Wayland or installed Flatpak acceptance. React remains the
+reference for the viewer shell: its compact navigation rail, Browse filter row, card density and
+richer Work details are not yet matched.
+
+**Next implementation:** continue on Shadow with the viewer shell and Home, account-synced
+progress and Android build/playback verification. Production deployment, the OptiPlex benchmark
+and final installed Flatpak acceptance resume once the local app is further along.
 See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.
 New features remain separate from migration parity.
 
