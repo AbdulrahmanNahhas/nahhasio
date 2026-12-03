@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ViewerLayoutTest {
@@ -26,5 +27,25 @@ class ViewerLayoutTest {
         val ultraWide = ViewerLayout(2560.dp, 900.dp)
         assertEquals(desktop.contentWidth, ultraWide.contentWidth)
         assertEquals(desktop.gutter, ultraWide.gutter)
+    }
+
+    @Test
+    fun cardDisplayScalesWithoutChangingViewportBreakpoints() {
+        val compact = ViewerLayout(360.dp, 760.dp)
+        val normal = BrowseDisplay()
+        val dense = normal.copy(density = CardDensity.Compact)
+        val wideArt = normal.copy(artwork = CardArtwork.Banner)
+        assertTrue(dense.minimumWidth(compact) < normal.minimumWidth(compact))
+        assertTrue(normal.minimumWidth(compact) < wideArt.minimumWidth(compact))
+        assertTrue(compact.compactNavigation)
+        assertFalse(ViewerLayout(1100.dp, 720.dp).compactNavigation)
+    }
+
+    @Test
+    fun watchIndicatorUsesReleasedUnitsAndClampsUntrustedCounts() {
+        assertNull(watchFraction(0, 0))
+        assertEquals(1f / 3, watchFraction(1, 3))
+        assertEquals(0f, watchFraction(-1, 3))
+        assertEquals(1f, watchFraction(9, 3))
     }
 }

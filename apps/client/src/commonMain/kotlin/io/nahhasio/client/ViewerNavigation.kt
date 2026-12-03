@@ -1,5 +1,13 @@
 package io.nahhasio.client
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,6 +21,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -69,7 +82,8 @@ internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = M
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal val viewerRailWidth = 80.dp
+
 @Composable
 internal fun ViewerNavigation(
     state: ViewerState,
@@ -79,21 +93,31 @@ internal fun ViewerNavigation(
     search: () -> Unit,
 ) {
     var account by remember { mutableStateOf(false) }
+    val railInteraction = remember { MutableInteractionSource() }
+    val hovered by railInteraction.collectIsHoveredAsState()
+    var keyboardWithin by remember { mutableStateOf(false) }
+    val expanded = !bottom && (hovered || keyboardWithin || account)
+    val railWidth by animateDpAsState(if (expanded) 224.dp else viewerRailWidth, tween(if (expanded) 190 else 150))
+    val labels by animateFloatAsState(if (expanded) 1f else 0f, tween(145))
     val home = { model.navigate(ViewerDestination.Home) }
     val browse = { model.navigate(ViewerDestination.Browse) }
     val accountButton: @Composable () -> Unit = {
+        val viewer = state.viewerName.orEmpty()
         Box {
-            NavButton("الحساب", ViewerGlyph.Account, account, { account = !account }, avatar = true)
-            DropdownMenu(expanded = account, onDismissRequest = { account = false }) {
-                Text(state.viewerName.orEmpty(), Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.titleMedium)
-                HorizontalDivider()
+            NavButton(viewer.ifBlank { "الحساب" }, ViewerGlyph.Account, account, { account = !account },
+                rail = !bottom, labels = labels, avatar = true)
+            ViewerMenu(account, { account = false }) {
+                Text(viewer, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.titleMedium)
+                HorizontalDivider(color = viewerLine)
                 DropdownMenuItem(text = { Text("تسجيل الخروج") }, onClick = { account = false; model.logout() })
             }
         }
     }
     val pages: @Composable () -> Unit = {
-        NavButton("الرئيسية", ViewerGlyph.Home, state.work == null && state.destination == ViewerDestination.Home, home)
-        NavButton("تصفّح المكتبة", ViewerGlyph.Browse, state.work == null && state.destination == ViewerDestination.Browse, browse)
+        NavButton("الرئيسية", ViewerGlyph.Home, state.work == null && state.destination == ViewerDestination.Home,
+            home, rail = !bottom, labels = labels)
+        NavButton("تصفّح المكتبة", ViewerGlyph.Browse, state.work == null && state.destination == ViewerDestination.Browse,
+            browse, rail = !bottom, labels = labels)
     }
     if (bottom) {
         Row(
@@ -105,21 +129,16 @@ internal fun ViewerNavigation(
             accountButton()
         }
     } else {
-        Row(Modifier.fillMaxHeight()) {
+        Row(Modifier.width(railWidth + 1.dp).fillMaxHeight().clipToBounds()
+            .hoverable(railInteraction).onFocusChanged { keyboardWithin = it.hasFocus }.focusGroup()) {
             Column(
-                Modifier.width(80.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(top = 12.dp, bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(13.dp)).clickable(role = Role.Button, onClick = home)
-                        .semantics { contentDescription = "نحّاسيو الرئيسية" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (brand != null) Image(brand, null, Modifier.size(36.dp))
-                }
+                NavButton("نحّاسيو", ViewerGlyph.Home, false, home, rail = true, labels = labels, brand = brand)
                 Spacer(Modifier.height(0.dp))
-                NavButton("البحث", ViewerGlyph.Search, false, search)
+                NavButton("البحث", ViewerGlyph.Search, false, search, rail = true, labels = labels)
                 Spacer(Modifier.height(0.dp))
                 pages()
                 Spacer(Modifier.weight(1f))
@@ -130,31 +149,42 @@ internal fun ViewerNavigation(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NavButton(label: String, glyph: ViewerGlyph, active: Boolean, action: () -> Unit, avatar: Boolean = false) {
-    val shape = if (avatar) CircleShape else RoundedCornerShape(16.dp)
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Left),
-        tooltip = { PlainTooltip { Text(label) } },
-        state = rememberTooltipState(),
+private fun NavButton(
+    label: String, glyph: ViewerGlyph, active: Boolean, action: () -> Unit,
+    rail: Boolean = false, labels: Float = 0f, avatar: Boolean = false, brand: ImageBitmap? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.height(48.dp).then(if (rail) Modifier.fillMaxWidth() else Modifier.width(48.dp))
+            .clip(shape).background(when {
+                active -> MaterialTheme.colorScheme.secondaryContainer
+                hovered || focused -> Color(0xFF242429)
+                else -> Color.Transparent
+            }).then(if (focused) Modifier.border(1.dp, Color(0xFFA8A1FF), shape) else Modifier)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = action)
+            .semantics { contentDescription = label; selected = active },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(48.dp).clip(shape).background(
-                if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-            ).clickable(role = Role.Button, onClick = action).semantics {
-                contentDescription = label
-                selected = active
-            },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (avatar) {
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF124353)).border(1.dp, viewerLine, CircleShape),
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            when {
+                brand != null -> Image(brand, null, Modifier.size(36.dp))
+                avatar -> Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF124353)).border(1.dp, viewerLine, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { ViewerIcon(glyph, Color(0xFFB2DFED), Modifier.size(24.dp)) }
-            } else {
-                ViewerIcon(glyph, if (active) Color(0xFF9189FF) else MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(25.dp))
+                else -> ViewerIcon(glyph, if (active) Color(0xFFAEA5FF) else MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(24.dp))
+            }
+        }
+        if (rail && labels > 0f) {
+            Box(Modifier.weight(1f).clipToBounds()) {
+                Text("⁨$label⁩", Modifier.requiredWidth(132.dp).padding(end = 8.dp).alpha(labels)
+                    .clearAndSetSemantics {}, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium)
             }
         }
     }

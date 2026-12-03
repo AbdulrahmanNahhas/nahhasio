@@ -70,8 +70,19 @@ source switching. The 0.2.0 contract comparison now includes Home (10 paths and 
 Side-by-side visual review used Chromium and the normal Compose window at 1100×720. The
 compact Work layout was checked at 390×720 and the player at 1366×850 fullscreen on isolated X11.
 
-**Next implementation:** review the visual correction against React, then close the remaining
-Home, Browse, Work and navigation gaps on Shadow. Account-synced progress and Android
+**Browse foundation.** The window root and viewer shell paint the full viewport independently
+of content width. The desktop rail expands over content on hover or keyboard focus; compact
+windows retain bottom navigation. Browse and Home share catalog cards, with bounded hover
+motion, a contextual Work preview, and optional server-derived status, score and watched progress.
+Compose Browse offers session-local poster, banner and logo layouts and display controls.
+React still owns the complete table, saved views, grouping and tracking actions.
+Desktop tests and the disposable-server integration passed. Isolated X11 captures exercised
+the 390×720 compact Browse, the 1100×720 rail, card and menu interactions, and a 1920×1040
+resize of sign-in and Browse. This does not establish a fix for compositor-specific maximize
+behavior on the user's session.
+
+**Next implementation:** review Browse and window sizing on Shadow before proceeding to Work,
+then close the remaining Home and navigation gaps. Account-synced progress and Android
 build/playback verification remain separate. Production deployment, the OptiPlex benchmark and
 final installed Flatpak acceptance resume once the local app is further along.
 See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.

@@ -99,7 +99,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
             }
         }
         NahhasioTheme(family) {
-            Surface(color = MaterialTheme.colorScheme.background) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize()) {
                     val localPlayback = local
                     if (localPlayback != null) {

@@ -11,6 +11,10 @@ The preview uses the existing Nahhasio logo, Arabic typography, poster imagery a
 The signed-in view adapts to the available window: narrow Browse stacks search below the heading,
 wide Browse keeps them on one row, and short Work windows reduce the hero height. Browse controls
 and results share one scroll region so the toolbar cannot crowd out posters in a short window.
+On desktop, hovering over or keyboard-focusing the RTL rail reveals destination labels without
+moving the grid. In Browse, **العرض** changes artwork, density, and card details for the current
+session. Hover a card for a short preview, or right-click, long-press, or use Shift+F10 for its
+details and **فتح العمل** action.
 
 From the repository root, use the declared Compose development profile:
 
@@ -83,7 +87,7 @@ devenv --profile compose shell -- bash bin/test-compose-viewer --preview
 
 The runner starts Compose and prints a React preview URL backed by the same disposable catalog
 and synthetic landscape artwork. The review clip is generated from that artwork.
-Sign in to either window with the displayed fixture account. For the player, open **رحلة القمر**,
+Sign in to either window with `admin@demo.local` / `demo12345`. For the player, open **رحلة القمر**,
 episode 2, then choose **تشغيل من المنزل** or **مصادر التورنت**. This mode binds the React
 development ports 23103 and 23110, which must be free, and never opens a family catalog.
 Closing Compose stops the temporary React, server and fixture processes.

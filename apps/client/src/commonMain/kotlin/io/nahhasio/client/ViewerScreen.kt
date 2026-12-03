@@ -5,10 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -41,8 +38,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -123,6 +118,7 @@ private fun ViewerContents(
     val grid = rememberLazyGridState()
     var query by remember { mutableStateOf(state.browse.query) }
     var returnFocus by remember { mutableStateOf<String?>(null) }
+    var display by remember { mutableStateOf(BrowseDisplay()) }
     val searchFocus = remember { FocusRequester() }
     val workList = androidx.compose.runtime.key(state.work?.id) { rememberLazyListState() }
     val episodeList = androidx.compose.runtime.key(state.work?.episode?.id) { rememberLazyListState() }
@@ -139,7 +135,7 @@ private fun ViewerContents(
         player(state.playback, state.playbackStart, model::reportPosition, model::back)
         return
     }
-    BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent {
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent {
         if (it.type == KeyEventType.KeyDown && it.key == Key.K && (it.isCtrlPressed || it.isMetaPressed)) {
             search()
             true
@@ -147,12 +143,13 @@ private fun ViewerContents(
     }) {
         val bottom = ViewerLayout(maxWidth, maxHeight).compactNavigation
         BoxWithConstraints(
-            Modifier.fillMaxSize().padding(start = if (bottom) 0.dp else 81.dp, bottom = if (bottom) 54.dp else 0.dp),
+            Modifier.fillMaxSize().padding(start = if (bottom) 0.dp else viewerRailWidth + 1.dp, bottom = if (bottom) 54.dp else 0.dp),
             contentAlignment = Alignment.TopCenter,
         ) {
             Catalog(state, model, decodeImage, ViewerLayout(maxWidth, maxHeight), player != null,
                 grid, workList, episodeList, query, { query = it.take(100) }, searchFocus,
-                returnFocus, { returnFocus = it }, searchRequest != handledSearch, { handledSearch = searchRequest })
+                returnFocus, { returnFocus = it }, searchRequest != handledSearch, { handledSearch = searchRequest },
+                display, { display = it })
         }
         Box(Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.CenterStart)) {
             ViewerNavigation(state, model, brand, bottom, search)
@@ -177,6 +174,8 @@ private fun Catalog(
     setReturnFocus: (String?) -> Unit,
     pendingSearch: Boolean,
     consumeSearch: () -> Unit,
+    display: BrowseDisplay,
+    changeDisplay: (BrowseDisplay) -> Unit,
 ) {
     Column(
         Modifier.widthIn(max = layout.contentWidth).fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -189,6 +188,7 @@ private fun Catalog(
                 Browse(
                     state, model, grid, query, changeQuery, decodeImage,
                     layout = layout, searchFocus = searchFocus, returnFocus = returnFocus,
+                    display = display, changeDisplay = changeDisplay,
                     focused = { setReturnFocus(null) },
                     openWork = { id ->
                         setReturnFocus(id)
@@ -428,42 +428,9 @@ private fun SignIn(
 
 @Composable
 private fun WorkBack(back: () -> Unit, label: String = "العودة إلى المكتبة") {
-    BrowsePill(onClick = back) {
+    ViewerPill(onClick = back) {
         ViewerIcon(ViewerGlyph.Back, MaterialTheme.colorScheme.onSurface, Modifier.size(16.dp))
         Text(label, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun BrowsePill(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    val shape = CircleShape
-    Row(
-        modifier.heightIn(min = 36.dp).clip(shape).background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, viewerLine, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 13.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
-}
-
-@Composable
-private fun <T> BrowseChoice(
-    selected: T, options: List<T>, label: (T) -> String, modifier: Modifier = Modifier, choose: (T) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        BrowsePill({ open = true }, Modifier.fillMaxWidth()) {
-            Text(label(selected), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ViewerIcon(ViewerGlyph.Chevron, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(17.dp))
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            for (option in options) DropdownMenuItem(
-                text = { Text(label(option)) },
-                trailingIcon = if (option == selected) {
-                    { ViewerIcon(ViewerGlyph.Check, Color(0xFF9189FF), Modifier.size(17.dp)) }
-                } else null,
-                onClick = { open = false; choose(option) },
-            )
-        }
     }
 }
 
@@ -496,41 +463,12 @@ private fun Home(state: ViewerState, model: ViewerViewModel, decodeImage: (ByteA
                 if (featured.isNotEmpty()) {
                     Text("مختارات المكتبة", style = MaterialTheme.typography.headlineSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (work in featured) PosterCard(
-                            work.poster, work.titleAr ?: work.canonicalTitle, Modifier.width(128.dp),
-                            model, decodeImage, true, true, { model.openWork(work.id) },
-                        )
+                        for (work in featured) CatalogCard(work, model, decodeImage, BrowseDisplay(), Modifier.width(128.dp)) {
+                            model.openWork(work.id)
+                        }
                     }
                 }
                 TextButton(onClick = { model.navigate(ViewerDestination.Browse) }) { Text("تصفّح المكتبة") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PosterCard(
-    artwork: Artwork?, title: String, modifier: Modifier, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
-    enabled: Boolean, showTitles: Boolean, open: () -> Unit,
-) {
-    val shape = RoundedCornerShape(24.dp)
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    Surface(
-        onClick = open, modifier = modifier, interactionSource = interaction,
-        enabled = enabled, shape = shape, color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (focused) Color(0xFFA8A1FF) else viewerLine),
-    ) {
-        Column {
-            Box(contentAlignment = Alignment.BottomStart) {
-                CatalogArtwork(artwork, 320, Modifier.fillMaxWidth().aspectRatio(2f / 3), model, decodeImage, rounded = false)
-                if (artwork == null || showTitles || focused || hovered) {
-                    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .92f))))) {
-                        Text("⁨$title⁩", Modifier.padding(start = 12.dp, end = 12.dp, top = 24.dp, bottom = 10.dp),
-                            color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
             }
         }
     }
@@ -548,12 +486,13 @@ private fun Browse(
     searchFocus: FocusRequester,
     returnFocus: String?,
     focused: () -> Unit,
+    display: BrowseDisplay,
+    changeDisplay: (BrowseDisplay) -> Unit,
     openWork: (String) -> Unit,
 ) {
     val current = state.browse
     val page = current.page
     val search = { model.browse(query) }
-    var showTitles by remember { mutableStateOf(false) }
     val searchField: @Composable (Modifier) -> Unit = { modifier ->
         androidx.compose.foundation.text.BasicTextField(
             query, changeQuery, modifier.focusRequester(searchFocus),
@@ -580,7 +519,7 @@ private fun Browse(
         )
     }
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(layout.posterMinWidth),
+        columns = GridCells.Adaptive(display.minimumWidth(layout)),
         state = grid,
         contentPadding = PaddingValues(horizontal = layout.gutter, vertical = if (layout.short) 12.dp else 34.dp),
         horizontalArrangement = Arrangement.spacedBy(layout.posterGap),
@@ -593,7 +532,8 @@ private fun Browse(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("تصفّح المكتبة", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                    Text("تصفّح المكتبة", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                         page?.let {
                             Text("⁦${it.total}⁩ عمل", Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
                                 .padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -603,17 +543,15 @@ private fun Browse(
                 }
                 if (layout.narrow) searchField(Modifier.fillMaxWidth())
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BrowseChoice(current.options.watch, BrowseWatch.entries, BrowseWatch::label, Modifier.width(160.dp)) {
+                    ViewerChoice(current.options.watch, BrowseWatch.entries, BrowseWatch::label, Modifier.width(160.dp)) {
                         model.browse(query, options = current.options.copy(watch = it))
                     }
-                    BrowseChoice(current.options.sort, BrowseSort.entries, BrowseSort::label, Modifier.width(164.dp)) {
+                    ViewerChoice(current.options.sort, BrowseSort.entries, BrowseSort::label, Modifier.width(164.dp)) {
                         model.browse(query, options = current.options.copy(sort = it))
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    BrowseChoice(showTitles, listOf(false, true), { if (it) "الملصقات والعناوين" else "عرض الملصقات" }, Modifier.width(154.dp)) {
-                        showTitles = it
-                    }
+                    BrowseDisplaySettings(display, changeDisplay)
                 }
                 if (state.busy) Status("جارٍ تحميل المحتوى…")
                 state.error?.let { Status(it.message, error = true) }
@@ -624,7 +562,6 @@ private fun Browse(
         }
         items(page?.items.orEmpty(), key = { it.work.id }) { entry ->
             val work = entry.work
-            val title = work.titleAr?.takeIf { it.isNotBlank() } ?: work.canonicalTitle
             val focus = remember { FocusRequester() }
             LaunchedEffect(returnFocus) {
                 if (returnFocus == work.id) {
@@ -632,8 +569,8 @@ private fun Browse(
                     focused()
                 }
             }
-            PosterCard(work.poster, title, Modifier.focusRequester(focus).semantics { contentDescription = title },
-                model, decodeImage, !state.busy, showTitles) { openWork(work.id) }
+            CatalogCard(work, model, decodeImage, display, Modifier.focusRequester(focus),
+                entry = entry, enabled = !state.busy) { openWork(work.id) }
         }
         if (page != null && (page.page > 1 || page.page.toLong() * browsePageSize < page.total)) {
             item(key = "browse-pages", span = { GridItemSpan(maxLineSpan) }) {
@@ -729,10 +666,10 @@ private fun Work(
                 }
                 HorizontalDivider(color = viewerLine)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BrowsePill(onClick = { info = WorkInfo.Details }, Modifier.weight(1f)) {
+                    ViewerPill(onClick = { info = WorkInfo.Details }, Modifier.weight(1f)) {
                         Text("تفاصيل العمل", style = MaterialTheme.typography.labelLarge)
                     }
-                    BrowsePill(onClick = { info = WorkInfo.Score }, Modifier.weight(1f)) {
+                    ViewerPill(onClick = { info = WorkInfo.Score }, Modifier.weight(1f)) {
                         Text("التقييم", style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -828,8 +765,8 @@ private fun Work(
                 Text(summary, Modifier.widthIn(max = 720.dp), style = MaterialTheme.typography.bodyLarge)
                 if (genres.isNotEmpty()) Text(genres.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (layout.narrow || layout.short) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BrowsePill({ info = WorkInfo.Details }) { Text("تفاصيل العمل", style = MaterialTheme.typography.labelLarge) }
-                    BrowsePill({ info = WorkInfo.Score }) { Text("التقييم", style = MaterialTheme.typography.labelLarge) }
+                    ViewerPill({ info = WorkInfo.Details }) { Text("تفاصيل العمل", style = MaterialTheme.typography.labelLarge) }
+                    ViewerPill({ info = WorkInfo.Score }) { Text("التقييم", style = MaterialTheme.typography.labelLarge) }
                 }
                 HorizontalDivider(color = viewerLine)
             }
@@ -906,7 +843,7 @@ private fun episodeLabel(number: String): String {
 }
 
 @Composable
-private fun CatalogArtwork(
+internal fun CatalogArtwork(
     artwork: Artwork?,
     width: Int,
     modifier: Modifier,
@@ -914,6 +851,7 @@ private fun CatalogArtwork(
     decodeImage: (ByteArray) -> ImageBitmap?,
     rounded: Boolean = true,
     scale: ContentScale = ContentScale.Crop,
+    imageModifier: Modifier = Modifier,
 ) {
     val bitmap by produceState<ImageBitmap?>(null, artwork?.id, width) {
         value = null
@@ -921,7 +859,7 @@ private fun CatalogArtwork(
         if (bytes != null) value = withContext(Dispatchers.Default) { decodeImage(bytes) }
     }
     Box(modifier.then(if (rounded) Modifier.clip(RoundedCornerShape(10.dp)) else Modifier).background(if (scale == ContentScale.Fit) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant)) {
-        bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = scale) }
+        bitmap?.let { Image(it, null, Modifier.fillMaxSize().then(imageModifier), contentScale = scale) }
     }
 }
 

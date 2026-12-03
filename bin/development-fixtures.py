@@ -68,6 +68,11 @@ if '--visual-review' in sys.argv[2:]:
   f"DELETE FROM media_asset_assignments WHERE title_id='{title}' AND role='banner';",
   f"INSERT INTO media_assets(id,path,sha256,mime_type,byte_size,width,height,original_filename) VALUES('{asset}','/media/uploads/moon-landscape.png','{sha}','image/png',{size},960,540,'moon-landscape.png');",
   f"INSERT INTO media_asset_assignments(asset_id,role,title_id,is_primary) VALUES('{asset}','banner','{title}',true);",
+  "INSERT INTO installment_scores(installment_id,story,characters,depth,world_building,originality,craft) "
+  "SELECT id,8.5,8,7.5,9,8,8.5 FROM installments WHERE title_id='97100000-0000-4000-8000-000000000001';",
+  "INSERT INTO account_playback_states(account_id,installment_id,episode_id,is_played,played_manually,played_at) "
+  "SELECT '97000000-0000-4000-8000-000000000001',e.installment_id,e.id,true,true,now() FROM episodes e "
+  "WHERE e.installment_id='97200000-0000-4000-8000-000000000001' AND e.position=1;",
  ]
 sql += ["UPDATE server_instance SET id='97900000-0000-4000-8000-000000000001', name='مكتبة التطوير — بيانات تجريبية';",'COMMIT;']
 (root/'seed.sql').write_text('\n'.join(sql)+'\n')
