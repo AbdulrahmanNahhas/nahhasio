@@ -23,6 +23,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class ViewerDestination { Home, Browse }
 
+private val homeReleaseOptions = BrowseOptions(
+    sort = BrowseSort.LatestAvailable, view = BrowseView.Installments, releasedOnly = true,
+)
+
 internal data class WorkRoute(val id: String, val detail: WorkDetail? = null, val episode: Episode? = null, val installmentId: String? = null, val showReleases: Boolean = false)
 
 internal data class TorrentPicker(
@@ -38,6 +42,7 @@ internal data class ViewerState(
     val browse: BrowseState = BrowseState(),
     val destination: ViewerDestination = ViewerDestination.Browse,
     val home: HomeFeed? = null,
+    val homeReleases: List<CatalogEntry> = emptyList(),
     val work: WorkRoute? = null,
     val playback: ServerPlayback? = null,
     val playbackProvider: String? = null,
@@ -106,10 +111,43 @@ internal class ViewerViewModel(
         mutableState.update { it.copy(destination = destination, work = null, torrent = null, playback = null, preparingTorrent = false, error = null) }
         when (destination) {
             ViewerDestination.Home -> if (current.home == null) runRequest {
-                val home = transport.home()
-                mutableState.update { it.copy(home = home) }
+                loadHome(transport)
             }
             ViewerDestination.Browse -> if (current.browse.page == null) browse(current.browse.query)
+        }
+    }
+
+    fun reloadHome() {
+        val transport = api ?: return
+        if (state.value.destination == ViewerDestination.Home && state.value.work == null) {
+            runRequest { loadHome(transport) }
+        }
+    }
+
+    private suspend fun loadHome(transport: ViewerApi) {
+        val feed = transport.home()
+        mutableState.update { it.copy(home = feed) }
+        val releases = transport.browse("", 1, homeReleaseOptions).items.take(12)
+        mutableState.update { it.copy(homeReleases = releases) }
+    }
+
+    fun browseHomeReleases() {
+        if (state.value.busy) return
+        mutableState.update {
+            it.copy(destination = ViewerDestination.Browse, browse = BrowseState(options = homeReleaseOptions))
+        }
+        browse("")
+    }
+
+    fun setHomeWatched(item: HomeViewingItem) {
+        val transport = api ?: return
+        if (state.value.destination != ViewerDestination.Home || state.value.work != null) return
+        if (!isServerId(item.work.id) || !isServerId(item.installmentId) ||
+            (item.episodeId != null && !isServerId(item.episodeId))) return
+        runRequest {
+            transport.setWatched(item.work.id, item.installmentId, !item.isPlayed, item.episodeId)
+            mutableState.update { it.copy(browse = it.browse.copy(page = null)) }
+            loadHome(transport)
         }
     }
 
@@ -126,13 +164,16 @@ internal class ViewerViewModel(
     fun openWork(id: String, installmentId: String? = null, showReleases: Boolean = false) =
         openCatalogTarget(id, installmentId, showReleases = showReleases)
 
+    fun watchFeatured(id: String, canPlay: Boolean) =
+        openCatalogTarget(id, null, playFeatured = canPlay)
+
     fun openViewingItem(item: HomeViewingItem, resume: Boolean) =
         openCatalogTarget(item.work.id, item.installmentId, item.episodeId,
             startAt = if (resume) item.positionSeconds.coerceAtLeast(0) else 0)
 
     private fun openCatalogTarget(
         id: String, installmentId: String?, episodeId: String? = null,
-        showReleases: Boolean = false, startAt: Int = 0,
+        showReleases: Boolean = false, startAt: Int = 0, playFeatured: Boolean = false,
     ) {
         val transport = api ?: return
         if (!isServerId(id) || (installmentId != null && !isServerId(installmentId)) ||
@@ -152,18 +193,46 @@ internal class ViewerViewModel(
             mutableState.update {
                 it.copy(work = WorkRoute(id, detail, episode = episode, installmentId = part?.id, showReleases = showReleases))
             }
+            if (playFeatured) {
+                val target = detail.installments.firstNotNullOfOrNull { candidate ->
+                    val firstEpisode = candidate.episodes.firstOrNull { it.hasMediaFile }
+                    when {
+                        firstEpisode != null -> LinkedTarget.from(detail, candidate.id, firstEpisode.id)
+                        candidate.episodes.isEmpty() && candidate.hasMediaFile -> LinkedTarget.from(detail, candidate.id, null)
+                        else -> null
+                    }
+                }
+                val playback = target?.let { transport.firstLinkedPlayback(it) }
+                if (target != null && playback != null) {
+                    val selectedEpisode = detail.installments.firstOrNull { it.id == target.installmentId }
+                        ?.episodes?.firstOrNull { it.id == target.episodeId }
+                    mutableState.update {
+                        it.copy(work = WorkRoute(id, detail, episode = selectedEpisode, installmentId = target.installmentId))
+                    }
+                    showPlayback(target, playback)
+                }
+            }
         }
     }
 
     fun setBrowseWatched(entry: CatalogEntry) {
         val transport = api ?: return
         val current = state.value.browse
-        if (state.value.destination != ViewerDestination.Browse || state.value.work != null ||
-            !isServerId(entry.work.id) || current.page?.items?.none { it.browseKey == entry.browseKey } != false
-        ) return
+        if (state.value.work != null || !isServerId(entry.work.id)) return
+        if (state.value.destination == ViewerDestination.Home) {
+            if (state.value.homeReleases.none { it.browseKey == entry.browseKey }) return
+            runRequest {
+                transport.setWatched(entry.work.id, entry.installment?.id, entry.watchState != "watched")
+                mutableState.update { it.copy(browse = it.browse.copy(page = null)) }
+                loadHome(transport)
+            }
+            return
+        }
+        val currentPage = current.page ?: return
+        if (currentPage.items.none { it.browseKey == entry.browseKey }) return
         runRequest {
             transport.setWatched(entry.work.id, entry.installment?.id, entry.watchState != "watched")
-            val page = current.page?.page ?: 1
+            val page = currentPage.page
             val result = transport.browse(current.query, page, current.options)
             val refreshed = if (result.items.isEmpty() && page > 1) {
                 val lastPage = ((result.total.toLong() + browsePageSize - 1) / browsePageSize).toInt().coerceAtLeast(1)
@@ -204,10 +273,15 @@ internal class ViewerViewModel(
         val detail = route.detail ?: return
         val target = LinkedTarget.from(detail, installmentId, route.episode?.id) ?: return
         runRequest {
-            val file = transport.linkedFiles(target).firstOrNull() ?: throw ViewerException(ViewerError.NoLinkedFile)
-            showPlayback(target, LinkedPlayback(file) { offset, length -> transport.readLinkedRange(file, offset, length) })
+            val playback = transport.firstLinkedPlayback(target) ?: throw ViewerException(ViewerError.NoLinkedFile)
+            showPlayback(target, playback)
         }
     }
+
+    private suspend fun ViewerApi.firstLinkedPlayback(target: LinkedTarget): LinkedPlayback? =
+        linkedFiles(target).firstOrNull()?.let { file ->
+            LinkedPlayback(file) { offset, length -> readLinkedRange(file, offset, length) }
+        }
 
     fun openTorrentSources(installmentId: String, refresh: Boolean = false, inPlayer: Boolean = false) {
         val transport = api ?: return

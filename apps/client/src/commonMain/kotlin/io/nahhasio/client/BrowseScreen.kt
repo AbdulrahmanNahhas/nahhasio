@@ -236,7 +236,7 @@ private fun BrowseHeader(
                     verticalArrangement = Arrangement.spacedBy(gap),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(onClick = {}, enabled = false, shape = RoundedCornerShape(10.dp),
+                    OutlinedButton(onClick = {}, enabled = false, shape = CircleShape,
                         modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 11.dp)) {
                         ViewerIcon(ViewerGlyph.Settings, LocalContentColor.current, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -246,14 +246,16 @@ private fun BrowseHeader(
                     BrowseViewSelector(options.view) { changeOptions(options.copy(view = it)) }
                 }
             }
-            if (options.watch != BrowseWatch.All) {
+            if (options.watch != BrowseWatch.All || options.releasedOnly) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Text(options.watch.label, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        Text(listOfNotNull(options.watch.label.takeIf { options.watch != BrowseWatch.All },
+                            "صدر بالفعل".takeIf { options.releasedOnly }).joinToString(" · "),
+                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium)
                     }
-                    TextButton(onClick = { changeOptions(options.copy(watch = BrowseWatch.All)) },
+                    TextButton(onClick = { changeOptions(options.copy(watch = BrowseWatch.All, releasedOnly = false)) },
                         modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                         ViewerIcon(ViewerGlyph.Reset, LocalContentColor.current, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -269,7 +271,7 @@ private fun BrowseHeader(
 private fun BrowseSearch(
     query: String, edit: (String) -> Unit, focus: FocusRequester, submit: () -> Unit, modifier: Modifier,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = CircleShape
     androidx.compose.foundation.text.BasicTextField(
         query, edit, modifier.focusRequester(focus).semantics { contentDescription = "ابحث في النتائج" },
         singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -302,7 +304,7 @@ private fun BrowseViewSelector(selected: BrowseView, change: (BrowseView) -> Uni
         BrowseView.entries.forEachIndexed { index, view ->
             SegmentedButton(
                 selected = view == selected, onClick = { change(view) },
-                shape = SegmentedButtonDefaults.itemShape(index, BrowseView.entries.size, RoundedCornerShape(10.dp)),
+                shape = SegmentedButtonDefaults.itemShape(index, BrowseView.entries.size, CircleShape),
                 modifier = Modifier.width(42.dp).pointerHoverIcon(PointerIcon.Hand)
                     .semantics { contentDescription = view.label },
                 border = BorderStroke(1.dp, viewerLine),

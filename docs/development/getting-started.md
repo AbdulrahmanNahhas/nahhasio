@@ -93,25 +93,27 @@ devenv --profile dev up
 devenv up client
 ```
 
-`devenv up` starts the development PostgreSQL cluster, bootstraps the dedicated synthetic
-`nahhasio_development` database, starts the Rust API/media worker, and opens the built GTK client. First run
-creates three fictional shows, nine episodes, generated artwork and two accounts:
+`devenv up` starts the development PostgreSQL cluster, bootstraps the dedicated local
+`nahhasio_development` database, starts the Rust API/media worker, and opens the built GTK client.
+A newly initialized catalog starts empty and has two local accounts:
 `admin@demo.local` and `friend@demo.local`, both initially using `demo12345`. These are public
 local-development credentials, never production accounts. Subsequent starts apply pending schema
 migrations only to this recognized demo database; they do not reseed or reset your edits, passwords,
-tracking or saved accounts. The compiled server itself still never migrates or seeds.
+tracking or saved accounts. For generated works and artwork, use a disposable test fixture rather
+than the persistent local catalog. The compiled server itself still never migrates or seeds.
 
 The explicit development launchers prepare managed video/import/trash/journal directories beneath
 `data/development-local/demo/`. The media worker refuses any database without the fixed synthetic
 server identity. Browser media administration calls the same authenticated API; native playback,
 file selection, device transfers and offline storage remain Linux-client features.
 
-Both profiles share `.devenv/state/development-postgres` and the demo's fixed server identity.
+The local server profiles share `.devenv/state/development-postgres` and the fixed development
+server identity.
 Artwork, settings, client sessions and videos live under ignored `data/development-local/demo/`.
 The old `.devenv/state/postgres` directory is not adopted, deleted or overwritten. The bootstrap
 rejects an existing database without the known demo identity. No family-server access is needed.
 
-For live UI development use `devenv --profile dev up` (`devenv -P dev up`). It uses the same demo
+For live UI development use `devenv --profile dev up` (`devenv -P dev up`). It uses the same local
 catalog and isolated native device state, adds Vite, and launches GTK against `http://127.0.0.1:23110/` after readiness.
 React/CSS edits use Vite HMR; the normal profile uses the freshly built packaged UI.
 
@@ -160,7 +162,9 @@ Rust/UI builds, release outputs, Flatpak tooling, and test reports. Stop builds 
 outputs; review it before applying if you need to preserve artifacts or SDKs for the next release.
 
 The same Vite development server also supports a local browser at `http://127.0.0.1:23110/`.
-Use `devenv --profile browser up` for PostgreSQL, the demo API and Vite without launching GTK.
+Use `devenv --profile browser up` for PostgreSQL, the local API and Vite without launching GTK.
+With that stack running, `devenv --profile compose shell -- nahhasio-compose-local` opens Compose
+against the same catalog.
 Stop any previously running profile before switching, so fixed ports and the cluster are not
 started twice. The browser and desktop profiles share the same persistent synthetic catalog.
 Sign in with a demo account to use real catalog and admin services without launching GTK.

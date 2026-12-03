@@ -29,9 +29,9 @@ fi
 cargo build --locked -p nahhasio-cli
 "${CARGO_TARGET_DIR:-target}/debug/nahhasio" migrate apply --write >/dev/null
 if test "$seed" = 1; then
-  python3 bin/development-fixtures.py "$fixture_root"
+  python3 bin/development-fixtures.py "$fixture_root" --accounts-only
   psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f "$fixture_root/seed.sql"
-  echo 'Development fixtures created: three shows, admin@demo.local and friend@demo.local.'
+  echo 'Local development accounts created; no synthetic works were seeded.'
 else
   echo 'Using the existing development catalog; edits, passwords and watch history preserved.'
 fi

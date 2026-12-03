@@ -1,5 +1,11 @@
 package io.nahhasio.client
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,7 +56,7 @@ internal fun ViewerPill(onClick: () -> Unit, modifier: Modifier = Modifier, cont
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     Row(
-        modifier.heightIn(min = 38.dp).clip(shape)
+        modifier.viewerButtonMotion(interaction).heightIn(min = 38.dp).clip(shape)
             .background(if (hovered || focused) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
             .border(1.dp, if (focused) Color(0xFFA8A1FF) else viewerLine, shape)
             .pointerHoverIcon(PointerIcon.Hand)
@@ -63,12 +69,32 @@ internal fun ViewerPill(onClick: () -> Unit, modifier: Modifier = Modifier, cont
 }
 
 @Composable
+internal fun Modifier.viewerButtonMotion(source: MutableInteractionSource, enabled: Boolean = true): Modifier {
+    val hover by source.collectIsHoveredAsState()
+    val focus by source.collectIsFocusedAsState()
+    val press by source.collectIsPressedAsState()
+    val scale = animateFloatAsState(when {
+        !enabled -> 1f
+        press -> .965f
+        hover || focus -> 1.025f
+        else -> 1f
+    }, tween(120), label = "Control feedback")
+    return graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+}
+
+@Composable
 internal fun BrowseToolbarButton(
     label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     leading: ViewerGlyph? = null, trailing: ViewerGlyph? = null,
 ) {
-    OutlinedButton(onClick = onClick, modifier = modifier.height(38.dp).pointerHoverIcon(PointerIcon.Hand),
-        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, viewerLine),
+    val source = remember { MutableInteractionSource() }
+    val hover by source.collectIsHoveredAsState()
+    val focus by source.collectIsFocusedAsState()
+    val bg by animateColorAsState(if (hover || focus) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+    OutlinedButton(onClick = onClick, modifier = modifier.height(38.dp).viewerButtonMotion(source).pointerHoverIcon(PointerIcon.Hand),
+        interactionSource = source, shape = CircleShape,
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = bg),
+        border = BorderStroke(1.dp, viewerLine),
         contentPadding = PaddingValues(horizontal = 11.dp)) {
         if (leading != null) {
             ViewerIcon(leading, LocalContentColor.current, Modifier.size(16.dp))
@@ -103,7 +129,7 @@ internal fun <T> ViewerChoice(
             }, trailing = ViewerGlyph.Chevron)
         DropdownMenu(expanded = open, onDismissRequest = dismiss,
             modifier = Modifier.widthIn(min = maxWidth, max = maxOf(maxWidth, 218.dp)).heightIn(max = 350.dp),
-            offset = DpOffset(0.dp, 5.dp), shape = RoundedCornerShape(12.dp),
+            offset = DpOffset(0.dp, 3.dp), shape = RoundedCornerShape(18.dp),
             containerColor = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, viewerLine),
             tonalElevation = 0.dp, shadowElevation = 12.dp) {
             if (open) LaunchedEffect(Unit) {
@@ -112,12 +138,12 @@ internal fun <T> ViewerChoice(
             }
             for (option in options) {
                 val checked = option == selected
-                val shape = RoundedCornerShape(8.dp)
+                val shape = CircleShape
                 val interaction = remember { MutableInteractionSource() }
                 val focused by interaction.collectIsFocusedAsState()
                 val hovered by interaction.collectIsHoveredAsState()
                 DropdownMenuItem(
-                    modifier = Modifier.padding(horizontal = 5.dp).clip(shape)
+                    modifier = Modifier.padding(horizontal = 5.dp).viewerButtonMotion(interaction).clip(shape)
                         .background(if (focused || hovered || checked) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
                         .pointerHoverIcon(PointerIcon.Hand)
                         .then(if (checked) Modifier.focusRequester(selectedFocus) else Modifier)

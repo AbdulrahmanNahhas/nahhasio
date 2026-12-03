@@ -63,6 +63,15 @@ class ViewerLayoutTest {
     }
 
     @Test
+    fun homeShelfScrollKeepsOrdinaryVerticalGesturesAndMirrorsHorizontalGestures() {
+        assertEquals(0f, horizontalShelfDelta(.2f, 4f, shift = false, rtl = true))
+        assertEquals(2f, horizontalShelfDelta(-2f, .4f, shift = false, rtl = true))
+        assertEquals(-2f, horizontalShelfDelta(-2f, .4f, shift = false, rtl = false))
+        assertEquals(2f, horizontalShelfDelta(0f, 2f, shift = true, rtl = true))
+        assertEquals(2f, horizontalShelfDelta(2f, 0f, shift = true, rtl = true))
+    }
+
+    @Test
     fun watchIndicatorUsesReleasedUnitsAndClampsUntrustedCounts() {
         assertNull(watchFraction(0, 0))
         assertEquals(1f / 3, watchFraction(1, 3))

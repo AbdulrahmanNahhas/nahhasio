@@ -97,7 +97,10 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             if (query.isNotBlank()) parameter("q", query)
             parameter("sort", options.sort.value)
             val facets = options.library.facets.toList() +
-                listOfNotNull(options.watch.value?.let { BrowseFacet("watchStates", listOf(it)) })
+                listOfNotNull(
+                    options.watch.value?.let { BrowseFacet("watchStates", listOf(it)) },
+                    BrowseFacet("releaseStates", listOf("released")).takeIf { options.releasedOnly },
+                )
             if (facets.isNotEmpty()) parameter("filters", buildJsonObject {
                 putJsonArray("facets") {
                     facets.forEach { facet ->
@@ -137,11 +140,12 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
     }
 
-    suspend fun setWatched(id: String, installmentId: String?, watched: Boolean) {
+    suspend fun setWatched(id: String, installmentId: String?, watched: Boolean, episodeId: String? = null) {
         require(isServerId(id) && (installmentId == null || isServerId(installmentId)))
+        require(episodeId == null || (installmentId != null && isServerId(episodeId)))
         request(HttpMethod.Patch, "/api/v1/works/$id/watched", configure = {
             contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(WatchedRequest(installmentId = installmentId, episodeId = null, isPlayed = watched)))
+            setBody(json.encodeToString(WatchedRequest(installmentId = installmentId, episodeId = episodeId, isPlayed = watched)))
         }) {
             val result = decode<WorkViewerState>(4 * 1024 * 1024)
             if (result.workId != id) throw ViewerException(ViewerError.InvalidResponse)

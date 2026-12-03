@@ -93,8 +93,9 @@ open Work or jump to its releases.
 The card revision takes the score and release badges from React's visual conventions and
 uses the measured card position and decoded artwork for hold motion. Display controls use
 a Material bottom sheet with two density choices. The 420 dp hover preview adapts Nuvio's artwork
-and pill action treatment, with an 800 ms dwell and a three-line synopsis. Keyboard focus
-does not enlarge the card or request a pointer preview.
+and pill action treatment, with a 1.1-second dwell and a three-line synopsis. The preview
+uses the installment or work banner; it does not stretch a poster when no banner exists.
+Keyboard focus does not enlarge the card or request a pointer preview.
 The [pinned Nuvio study](media-tooling-research.md#nuvio-card-interactions) informed the motion,
 not the design tokens or implementation.
 Desktop tests and the disposable-server integration passed. Isolated X11 captures exercised
@@ -115,9 +116,31 @@ shelves and opens the exact installment or episode. The resume shelf passes the 
 position into the existing player path when playback is started; Compose does not yet sync
 new positions to the account.
 
-**Next implementation:** review Home on Shadow, then complete Work and the shared media,
-tracking, and offline actions. Browse still needs advanced filters, entity grouping and saved
-preferences; Home still needs the React directory, awards, planets and activity surfaces.
+**Home redesign:** React's section order is the reference. The Compose preview rotates server
+featured work, combines resume and next-up into one shelf, uses a bounded released-installment
+query for recent releases, switches the episode shelf between followed and recent results,
+and shows recommendations and upcoming releases. The continuation shelf is episodic for now.
+The release shelf links through its heading. Shelves accept horizontal scroll events and
+Shift-wheel without relaying plain vertical wheel input. On X11, the desktop adapter also
+handles horizontal wheel events that OpenJDK exposes as extra-button presses. Wider artwork, horizontal edge fades, and
+episode cards with the shared hold overlay are inspired by Nuvio. The episode action menu
+opens the actual release or episode, can discard the start offset for the next play, and uses
+the server's exact-unit watched mutation. The planets, awards, studios and people sections
+are labeled as coming soon, not populated with mock data.
+Desktop tests and the disposable-server run passed, including the recent-release Browse
+handoff and exact episode selection. Isolated X11 runs checked the Home hero at desktop width,
+and the shelf fades, episode action overlay and synthetic horizontal wheel input at 390 px.
+Physical touchpad behavior on Shadow and installed acceptance remain unverified.
+
+The review pass distinguishes Watch from Details in the featured hero. Watch opens a linked
+source if available and otherwise leaves the work open for source selection. Episode thumbnails
+have separate captions, card action lists support Up/Down navigation, and the desktop rail shows
+focus rings for keyboard navigation without leaving them behind after a pointer click.
+
+**Next implementation:** review Home on Shadow, then wire the remaining non-admin destinations
+with linked placeholders. Work and the shared media, tracking, and offline actions remain
+incomplete. Browse still needs advanced filters, entity grouping and saved
+preferences; Home still needs its directory and awards data and destination pages.
 Search, the rest of the navigation destinations, and admin workflows remain unmigrated.
 Account-synced progress and Android build/playback verification remain separate. Production
 deployment, OptiPlex benchmarks and installed Flatpak acceptance are not implied by this preview.

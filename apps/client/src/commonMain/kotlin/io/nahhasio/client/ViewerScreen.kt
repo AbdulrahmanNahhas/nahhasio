@@ -121,6 +121,7 @@ private fun ViewerContents(
     player: (@Composable (ServerPlayback, Double, (Double) -> Unit, () -> Unit) -> Unit)?,
 ) {
     val grid = rememberLazyGridState()
+    val homeList = rememberLazyListState()
     var query by remember { mutableStateOf(state.browse.query) }
     var returnFocus by remember { mutableStateOf<String?>(null) }
     var display by remember { mutableStateOf(BrowseDisplay()) }
@@ -179,7 +180,7 @@ private fun ViewerContents(
                     LocalFloatingBarClearance provides if (overlayBar) floatingBarClearance else 0.dp,
                 ) {
                     Catalog(state, model, decodeImage, layout, player != null,
-                        grid, workList, episodeList, query, { query = it.take(100) }, searchFocus,
+                        grid, homeList, workList, episodeList, query, { query = it.take(100) }, searchFocus,
                         returnFocus, { returnFocus = it }, searchRequest != handledSearch, { handledSearch = searchRequest },
                         display, { display = it })
                 }
@@ -199,6 +200,7 @@ private fun Catalog(
     layout: ViewerLayout,
     canPlay: Boolean,
     grid: LazyGridState,
+    homeList: LazyListState,
     workList: LazyListState,
     episodeList: LazyListState,
     query: String,
@@ -217,7 +219,12 @@ private fun Catalog(
         val route = state.work
         if (route == null) {
             if (state.destination == ViewerDestination.Home) {
-                Home(state, model, decodeImage, layout)
+                Home(state, model, decodeImage, layout, homeList, canPlay, openReleases = {
+                    if (!state.busy) {
+                        changeQuery("")
+                        model.browseHomeReleases()
+                    }
+                })
             } else {
                 Browse(
                     state, model, grid, query, changeQuery, decodeImage,
@@ -683,7 +690,7 @@ private enum class WorkInfo { Details, Score }
 
 private val decimalEpisode = Regex("[+-]?[0-9]+\\.[0-9]+")
 
-private fun episodeLabel(number: String): String {
+internal fun episodeLabel(number: String): String {
     val display = if (decimalEpisode.matches(number)) number.trimEnd('0').trimEnd('.') else number
     return "الحلقة ⁦$display⁩"
 }

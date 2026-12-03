@@ -120,14 +120,16 @@ class DesktopViewerServerTest {
             }
         }
         assertNull(viewer.idle().error)
-        withContext(Dispatchers.Main) { viewer.openWork("97100000-0000-4000-8000-000000000001") }
-        val part = assertNotNull(viewer.idle().work?.detail).installments.single()
+        withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Home) }
+        val featured = assertNotNull(viewer.idle().home).featured.orEmpty()
+            .single { it.id == "97100000-0000-4000-8000-000000000001" }
+        withContext(Dispatchers.Main) { viewer.watchFeatured(featured.id, canPlay = true) }
+        val started = viewer.idle()
+        assertNull(started.error)
+        val part = assertNotNull(started.work?.detail).installments.single()
+        assertEquals(part.episodes.first().id, started.work?.episode?.id)
+        assertNotNull(started.playback)
         val episode = part.episodes[1]
-        withContext(Dispatchers.Main) {
-            viewer.openEpisode(part.episodes.first().id)
-            viewer.playLinked(part.id)
-        }
-        assertNotNull(viewer.idle().playback)
         withContext(Dispatchers.Main) { viewer.nextEpisode() }
         assertEquals(episode.id, viewer.idle().work?.episode?.id)
         val playback = kotlin.test.assertIs<LinkedPlayback>(viewer.idle().playback)
@@ -224,7 +226,23 @@ class DesktopViewerServerTest {
         assertNull(home.error)
         assertEquals(ViewerDestination.Home, home.destination)
         assertTrue(assertNotNull(home.home).featured.orEmpty().isNotEmpty())
-        withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Browse) }
+        assertTrue(home.homeReleases.isNotEmpty())
+        assertTrue(home.homeReleases.all { it.installment != null })
+        val episodeCard = assertNotNull(home.home.recentEpisodes.orEmpty().firstOrNull { it.episodeId != null })
+        withContext(Dispatchers.Main) { viewer.openViewingItem(episodeCard, resume = false) }
+        val opened = viewer.idle()
+        assertNull(opened.error)
+        assertEquals(episodeCard.episodeId, opened.work?.episode?.id)
+        withContext(Dispatchers.Main) {
+            viewer.back()
+            viewer.back()
+            viewer.browseHomeReleases()
+        }
+        val released = viewer.idle()
+        assertNull(released.error)
+        assertEquals(ViewerDestination.Browse, released.destination)
+        assertEquals(BrowseView.Installments, released.browse.options.view)
+        assertTrue(released.browse.options.releasedOnly)
         withContext(Dispatchers.Main) {
             viewer.browse("", options = BrowseOptions(BrowseSort.Title, BrowseWatch.Watched))
         }

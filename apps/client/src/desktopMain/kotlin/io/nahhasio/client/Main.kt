@@ -1,3 +1,5 @@
+@file:JvmName("Nahhasio")
+
 package io.nahhasio.client
 
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -55,6 +58,12 @@ fun main(args: Array<String>) {
 private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
     var windowViewer by remember { mutableStateOf<ViewerViewModel?>(null) }
     var local by remember { mutableStateOf<DesktopPlayback.Local?>(null) }
+    val brand = remember {
+        ViewerViewModel::class.java.getResourceAsStream("/brand/nahhasio.png")?.use {
+            decodeDesktopImage(it.readAllBytes())
+        }
+    }
+    val windowIcon = remember(brand) { brand?.let { BitmapPainter(it) } }
     val placement = rememberWindowState(
         width = if (reviewLibrary == null) 820.dp else 1100.dp,
         height = if (reviewLibrary == null) 560.dp else 720.dp,
@@ -65,6 +74,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
     Window(
         onCloseRequest = ::exitApplication,
         title = "نحاسيو",
+        icon = windowIcon,
         state = placement,
         onKeyEvent = {
             val viewer = windowViewer
@@ -95,11 +105,6 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                 Font("fonts/IBMPlexSansArabic-Regular.ttf", FontWeight.Normal),
                 Font("fonts/IBMPlexSansArabic-SemiBold.ttf", FontWeight.SemiBold),
             )
-        }
-        val brand = remember {
-            ViewerViewModel::class.java.getResourceAsStream("/brand/nahhasio.png")?.use {
-                decodeDesktopImage(it.readAllBytes())
-            }
         }
         NahhasioTheme(family) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

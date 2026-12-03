@@ -4,8 +4,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -62,6 +66,33 @@ internal class CardOverlay {
 
 internal val LocalCardOverlay = compositionLocalOf<CardOverlay?> { null }
 
+internal const val cardLiftPressScale = .94f
+
+internal fun Rect.pressedCardBounds(): Rect {
+    val pressed = Size(width * cardLiftPressScale, height * cardLiftPressScale)
+    return Rect(center - androidx.compose.ui.geometry.Offset(pressed.width / 2, pressed.height / 2), pressed)
+}
+
+@Composable
+internal fun rememberCardLiftPress(show: () -> Unit): Pair<Boolean, () -> Unit> {
+    var pending by remember { mutableStateOf(false) }
+    val latest by rememberUpdatedState(show)
+    val scope = rememberCoroutineScope()
+    val request: () -> Unit = remember {
+        {
+            if (!pending) {
+                pending = true
+                scope.launch {
+                    delay(95)
+                    latest()
+                    pending = false
+                }
+            }
+        }
+    }
+    return pending to request
+}
+
 @Composable
 internal fun CardOverlayHost(content: @Composable () -> Unit) {
     val controller = remember { CardOverlay() }
@@ -114,11 +145,16 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
         when {
             it.type != KeyEventType.KeyDown -> false
             it.key == Key.Escape -> { close(); true }
-            it.key == Key.Tab -> {
-                val offset = if (it.isShiftPressed) -1 else 1
+            it.key == Key.Tab || it.key == Key.DirectionUp || it.key == Key.DirectionDown ||
+                it.key == Key.MoveHome || it.key == Key.MoveEnd -> {
+                val offset = if (it.key == Key.DirectionUp || (it.key == Key.Tab && it.isShiftPressed)) -1 else 1
                 if (enabledFocus.isNotEmpty()) {
                     val current = enabledFocus.indexOf(focusedIndex).coerceAtLeast(0)
-                    val next = (current + offset + enabledFocus.size) % enabledFocus.size
+                    val next = when (it.key) {
+                        Key.MoveHome -> 0
+                        Key.MoveEnd -> enabledFocus.lastIndex
+                        else -> (current + offset + enabledFocus.size) % enabledFocus.size
+                    }
                     focusOrder[enabledFocus[next]]?.requestFocus()
                 }
                 true
@@ -157,9 +193,13 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
                 val shape = RoundedCornerShape(20.dp)
                 Column(Modifier.widthIn(max = 320.dp).fillMaxWidth().clip(shape).background(Color(0xFF1B1B1D))) {
                     lift.actions.forEachIndexed { index, item ->
-                        if (index > 0) HorizontalDivider(color = Color.White.copy(alpha = .08f))
                         val action = item.invoke
+                        val interaction = remember { MutableInteractionSource() }
+                        val hovered by interaction.collectIsHoveredAsState()
                         var focused by remember { mutableStateOf(false) }
+                        val background by animateColorAsState(
+                            if (focused || hovered) Color.White.copy(alpha = .10f) else Color.Transparent,
+                        )
                         val focusModifier = focusOrder[index]?.let {
                             Modifier.focusRequester(it).onFocusChanged { state ->
                                 focused = state.isFocused
@@ -168,9 +208,13 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
                         } ?: Modifier
                         val color = if (action == null) Color(0xFF939398) else Color(0xFFF0EFF2)
                         Row(
-                            Modifier.fillMaxWidth().height(rowHeight).then(focusModifier)
-                                .background(if (focused) Color.White.copy(alpha = .08f) else Color.Transparent)
-                                .clickable(enabled = action != null) { close(action) }.padding(horizontal = 16.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 2.dp)
+                                .height(rowHeight - 4.dp).then(focusModifier)
+                                .viewerButtonMotion(interaction, enabled = action != null)
+                                .clip(RoundedCornerShape(10.dp)).background(background)
+                                .hoverable(interaction, enabled = action != null)
+                                .clickable(interactionSource = interaction, indication = null,
+                                    enabled = action != null) { close(action) }.padding(horizontal = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(item.label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyMedium)

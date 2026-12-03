@@ -106,7 +106,7 @@ tasks.named<Copy>("desktopProcessResources") {
 
 compose.desktop {
     application {
-        mainClass = "io.nahhasio.client.MainKt"
+        mainClass = "io.nahhasio.client.Nahhasio"
         javaHome = System.getenv("JAVA_HOME")
     }
 }

@@ -21,7 +21,7 @@
   languages.rust.channel = "stable";
   dotenv.enable = true;
 
-  # A dedicated synthetic development catalog; family/recovery databases are never adopted.
+  # A dedicated local development catalog; family/recovery databases are never adopted.
   services.postgres = {
     enable = true;
     package = pkgs.postgresql_17;
@@ -144,10 +144,11 @@
   enterShell = ''
     python3 "${config.devenv.root}/bin/nahhasio-clean" --maintain
     echo "Nahhasio environment ready"
-    echo "Development demo: devenv up (PostgreSQL -> demo bootstrap -> Rust API -> GTK client)"
+    echo "Local development: devenv up (PostgreSQL -> Rust API -> GTK client)"
     echo "Live development: devenv --profile dev up (backend + Vite + GTK desktop)"
     echo "Built desktop: devenv up client"
-    echo "Browser only: devenv --profile browser up (local demo + Vite, no GTK)"
+    echo "React review: devenv --profile browser up (persistent local catalog + Vite, no GTK)"
+    echo "Compose review: devenv --profile compose shell -- nahhasio-compose-local"
   '';
 
   profiles.browser.module = {
@@ -167,6 +168,9 @@
   };
 
   profiles.compose.module = {
+    scripts.nahhasio-compose-local.exec = ''
+      exec bash "${config.devenv.root}/bin/nahhasio-compose-playback-proof" --local-catalog
+    '';
     packages = [
       pkgs.jdk21
       pkgs.gradle_9

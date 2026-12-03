@@ -60,6 +60,7 @@ internal data class BrowseOptions(
     val view: BrowseView = BrowseView.Works,
     val group: BrowseGroup = BrowseGroup.None,
     val library: BrowseLibrary = BrowseLibrary.All,
+    val releasedOnly: Boolean = false,
 )
 
 internal data class BrowseState(

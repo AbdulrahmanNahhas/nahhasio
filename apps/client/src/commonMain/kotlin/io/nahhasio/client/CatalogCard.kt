@@ -112,9 +112,64 @@ private fun cardFacts(work: WorkSummary, entry: CatalogEntry?) = listOfNotNull(
 
 internal val LocalViewerKeyboardNavigation = compositionLocalOf { false }
 
-private const val hoverDwellMillis = 800L
+internal fun cardTilt(key: String) = (0.65f + (key.hashCode().ushr(1) % 4) * .2f) *
+    if (key.hashCode() and 1 == 0) 1f else -1f
+
+private const val hoverDwellMillis = 1_100L
 private const val hoverExitMillis = 140
 private const val hoverEnterMillis = 200
+
+internal class CardPreviewState {
+    val anchor = MutableInteractionSource()
+    val popup = MutableInteractionSource()
+    var visible by mutableStateOf(false)
+    var leaving by mutableStateOf(false)
+    var scrolledAway by mutableStateOf(false)
+    var hovered by mutableStateOf(false)
+}
+
+@Composable
+internal fun rememberCardPreview(enabled: Boolean): CardPreviewState {
+    val preview = remember { CardPreviewState() }
+    val anchorHovered by preview.anchor.collectIsHoveredAsState()
+    val popupHovered by preview.popup.collectIsHoveredAsState()
+    val keyboard = LocalViewerKeyboardNavigation.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val allowed = enabled && LocalCardOverlay.current?.active != true && !keyboard && windowFocused
+    val hovered = anchorHovered && allowed && !preview.scrolledAway
+    SideEffect { preview.hovered = hovered }
+    LaunchedEffect(hovered, popupHovered, allowed, preview.scrolledAway) {
+        when {
+            !allowed || preview.scrolledAway -> {
+                preview.visible = false
+                preview.leaving = false
+            }
+            hovered || (preview.visible && popupHovered) -> {
+                preview.leaving = false
+                if (!preview.visible) {
+                    delay(hoverDwellMillis)
+                    preview.visible = true
+                }
+            }
+            preview.visible -> {
+                delay(100)
+                preview.leaving = true
+                delay(hoverExitMillis.toLong())
+                preview.visible = false
+            }
+        }
+    }
+    return preview
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun Modifier.cardPreviewPointer(preview: CardPreviewState, enabled: Boolean) =
+    hoverable(preview.anchor, enabled)
+        .onPointerEvent(PointerEventType.Move) { event ->
+            if (event.changes.any { it.type == PointerType.Mouse }) preview.scrolledAway = false
+        }
+        .onPointerEvent(PointerEventType.Exit) { preview.scrolledAway = false }
+        .onPointerEvent(PointerEventType.Scroll) { preview.scrolledAway = true }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -134,50 +189,20 @@ internal fun CatalogCard(
     val title = catalogTitle(work, entry, appearance.originalTitle)
     val facts = cardFacts(work, entry)
     val poster = part?.poster ?: work.poster
-    val banner = if (part == null) work.banner else part.banner ?: part.poster ?: work.banner
+    val banner = part?.banner ?: work.banner
     val summary = part?.summary?.takeIf(String::isNotBlank) ?: work.summary
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val keyboardNavigation = LocalViewerKeyboardNavigation.current
     val focusManager = LocalFocusManager.current
-    val hoverInteraction = remember(work.id) { MutableInteractionSource() }
-    val pointerOnCard by hoverInteraction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val overlay = LocalCardOverlay.current
     val token = remember { Any() }
     val lifted = overlay?.isLifted(token) == true
     var bounds by remember { mutableStateOf(Rect.Zero) }
-    var preview by remember(work.id) { mutableStateOf(false) }
-    var leavingPreview by remember(work.id) { mutableStateOf(false) }
-    var scrolledAway by remember(work.id) { mutableStateOf(false) }
-    val windowInfo = LocalWindowInfo.current
-    val windowFocused = windowInfo.isWindowFocused
-    val hovered = pointerOnCard && !scrolledAway && !keyboardNavigation && windowFocused
-    val keyboardFocus = focused && keyboardNavigation && windowFocused
-    val popupInteraction = remember { MutableInteractionSource() }
-    val popupHovered by popupInteraction.collectIsHoveredAsState()
-    LaunchedEffect(hovered, popupHovered, enabled, overlay?.active == true, scrolledAway, windowFocused, keyboardNavigation) {
-        if (!enabled || overlay?.active == true || scrolledAway || !windowFocused || keyboardNavigation) {
-            preview = false
-            leavingPreview = false
-        }
-        else if (hovered || (preview && popupHovered)) {
-            leavingPreview = false
-            if (!preview) {
-                delay(hoverDwellMillis)
-                preview = true
-            }
-        } else if (preview) {
-            delay(100)
-            leavingPreview = true
-            delay(hoverExitMillis.toLong())
-            preview = false
-        }
-    }
-    val scale = animateFloatAsState(
-        if (pressed) .98f else if (hovered) 1.035f else 1f,
-        spring(dampingRatio = .86f, stiffness = 450f),
-    )
+    val preview = rememberCardPreview(enabled)
+    val hovered = preview.hovered
+    val keyboardFocus = focused && keyboardNavigation && LocalWindowInfo.current.isWindowFocused
     val image = when (display.artwork) {
         CardArtwork.Poster -> poster
         CardArtwork.Banner -> banner ?: poster
@@ -191,11 +216,11 @@ internal fun CatalogCard(
     val face = CardFace(bitmap, display.artwork, title, stateBadge, score, progress,
         entry?.watchState?.takeIf { appearance.progress }, work.isPrivate, appearance.borderless && display.artwork == CardArtwork.Logo)
     val cardFocus = remember { FocusRequester() }
-    val showContext by rememberUpdatedState {
+    val (liftPending, showContext) = rememberCardLiftPress {
         if (enabled && bounds.width > 0 && overlay?.active != true) {
-            preview = false
+            preview.visible = false
             overlay?.show(CardLift(
-                token, bounds, display.artwork.ratio,
+                token, bounds.pressedCardBounds(), display.artwork.ratio,
                 if (display.artwork == CardArtwork.Poster) 270.dp else 420.dp,
                 title, facts,
                 actions = buildList {
@@ -212,7 +237,18 @@ internal fun CatalogCard(
             ))
         }
     }
-    val secondaryClick = remember { { showContext() } }
+    val scale = animateFloatAsState(
+        when {
+            pressed || liftPending -> cardLiftPressScale
+            keyboardFocus -> .98f
+            hovered -> 1.035f
+            else -> 1f
+        },
+        if (pressed || liftPending) tween(80) else spring(dampingRatio = .86f, stiffness = 450f),
+    )
+    val tilt = animateFloatAsState(
+        if (!pressed && !liftPending && (hovered || keyboardFocus)) cardTilt(work.id) else 0f, tween(155),
+    )
     Column(
         modifier.focusRequester(cardFocus).onPreviewKeyEvent {
             if (!enabled || it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -231,13 +267,8 @@ internal fun CatalogCard(
                 }
                 direction != null && focusManager.moveFocus(direction)
             }
-        }.cardSecondaryClick(secondaryClick)
-            .hoverable(hoverInteraction, enabled)
-            .onPointerEvent(PointerEventType.Move) { event ->
-                if (event.changes.any { it.type == PointerType.Mouse }) scrolledAway = false
-            }
-            .onPointerEvent(PointerEventType.Exit) { scrolledAway = false }
-            .onPointerEvent(PointerEventType.Scroll) { scrolledAway = true }
+        }.cardSecondaryClick(showContext)
+            .cardPreviewPointer(preview, enabled)
             .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .combinedClickable(
                 interactionSource = interaction, indication = null, enabled = enabled,
@@ -252,12 +283,13 @@ internal fun CatalogCard(
                 alpha = if (lifted) 0f else 1f
                 scaleX = scale.value
                 scaleY = scale.value
+                rotationZ = tilt.value
             }, emphasized = hovered || keyboardFocus)
-            if (preview && overlay?.active != true) {
-                CardHoverPreview(banner ?: poster, work.logo.takeIf { part == null }, title, facts, summary, score,
-                    model, decodeImage, popupInteraction, leavingPreview,
-                    watched = face.watch == "watched", open = { preview = false; open() },
-                    context = secondaryClick, onScroll = { scrolledAway = true })
+            if (preview.visible && overlay?.active != true) {
+                CardHoverPreview(banner, work.logo.takeIf { part == null }, title, facts, summary, score,
+                    model, decodeImage, preview.popup, preview.leaving,
+                    watched = face.watch == "watched", open = { preview.visible = false; open() },
+                    context = showContext, onScroll = { preview.scrolledAway = true })
             }
         }
         if (stateBadge != null) Spacer(Modifier.height(6.dp))
@@ -272,7 +304,7 @@ internal fun CatalogCard(
     }
 }
 
-private fun Modifier.cardSecondaryClick(action: () -> Unit) = pointerInput(action) {
+internal fun Modifier.cardSecondaryClick(action: () -> Unit) = pointerInput(action) {
     awaitPointerEventScope {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Main)
@@ -375,7 +407,7 @@ private fun CardArt(face: CardFace, modifier: Modifier = Modifier, emphasized: B
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun CardHoverPreview(
+internal fun CardHoverPreview(
     artwork: Artwork?, logo: Artwork?, title: String, facts: String, summary: String, score: Int?,
     model: ViewerViewModel,
     decodeImage: (ByteArray) -> ImageBitmap?, interaction: MutableInteractionSource, leaving: Boolean,

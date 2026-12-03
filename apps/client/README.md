@@ -61,9 +61,13 @@ memory for the open session. Sign-out clears catalog data and revokes that sessi
 when reachable. Restarting requires sign-in again. Remembered profiles, progress synchronization
 and admin are later slices; use the GTK app for the complete workflows.
 
-Home shows server-backed shelves, including saved resume items when available. Opening one
-selects the exact episode or release and supplies its saved position when you choose Play.
-Compose does not yet write new playback positions back to the server.
+Home shows featured works, recent releases, personalized viewing and episode shelves,
+recommendations and upcoming releases. Its continuation shelf shows episodes only for now.
+Swipe or scroll horizontally over a shelf; Shift-wheel also works on desktop.
+Episode cards use the same hold, right-click and
+Shift+F10 action overlay as posters. Opening a resume item selects the exact episode or release
+and supplies its saved position when you choose Play. Compose does not yet write new playback
+positions back to the server. Planets, awards, studios and people are labeled as coming soon.
 
 To try linked-file playback in the Linux development client, launch with the libmpv adapter:
 
@@ -101,13 +105,14 @@ is running. Start the stack and client in separate terminals:
 
 ```sh
 devenv --profile browser up
-devenv --profile compose shell -- bash bin/nahhasio-compose-playback-proof --local-catalog
+devenv --profile compose shell -- nahhasio-compose-local
 ```
 
 React is at `http://127.0.0.1:23110/`. Compose opens the same local server at
 `http://127.0.0.1:23103`; sign in with your existing local account. This is the persistent
 development catalog, not the family server. The Compose launcher enables linked-file playback
-but does not register media or configure providers.
+but does not register media or configure providers. New local catalogs start without fabricated
+works; the disposable test runner still creates its own fixtures.
 On Niri, the Gradle launch configures AWT for the non-reparenting XWayland bridge so the
 Compose surface follows window resizes and fullscreen. This does not change the desktop session.
 
