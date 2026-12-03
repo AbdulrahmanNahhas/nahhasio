@@ -156,7 +156,8 @@ internal fun DesktopPlayer(
     title: String = "فيديو محلي",
     detail: String? = null,
     fullscreen: Boolean = false,
-    sources: (() -> Unit)? = null,
+    sourceLabel: String = "ملف محلي",
+    sources: PlayerSources? = null,
     nextEpisode: (() -> Unit)? = null,
     toggleFullscreen: () -> Unit,
 ) {
@@ -212,7 +213,7 @@ internal fun DesktopPlayer(
         }
     }
     PlayerChrome(
-        title, detail, status, tracks, bitmap != null && handle != 0L, reconnecting, fullscreen, error,
+        title, detail, sourceLabel, status, tracks, bitmap != null && handle != 0L, reconnecting, fullscreen, error,
         back = close, fullscreenToggle = toggleFullscreen,
         pause = { if (handle != 0L) NativeProof.control(handle, 0) },
         skip = { if (handle != 0L) NativeProof.control(handle, if (it) 2 else 1) },

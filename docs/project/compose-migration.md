@@ -58,9 +58,22 @@ development evidence, not native Wayland or installed Flatpak acceptance. React 
 reference for the viewer shell: its compact navigation rail, Browse filter row, card density and
 richer Work details are not yet matched.
 
-**Next implementation:** continue on Shadow with the viewer shell and Home, account-synced
-progress and Android build/playback verification. Production deployment, the OptiPlex benchmark
-and final installed Flatpak acceptance resume once the local app is further along.
+**Visual correction.** React remains the reference for the main application. Compose uses its
+right-side navigation rail (bottom navigation in compact windows), layered sign-in, denser
+poster grid, and full-width Work hierarchy. Home is a first, read-only featured slice; Browse
+has server-backed sorting and watch-state filtering, not the full React refinements and views.
+The player deliberately takes a different direction: lower-third identity and time, separate
+transport and media controls, and an in-player drawer. Opening the source drawer does not end
+playback; selecting a different source uses the existing authorization and lease path.
+Shadow's disposable-server check exercised the Home feed, watch-state filtering and in-player
+source switching. The 0.2.0 contract comparison now includes Home (10 paths and 44 schemas).
+Side-by-side visual review used Chromium and the normal Compose window at 1100×720. The
+compact Work layout was checked at 390×720 and the player at 1366×850 fullscreen on isolated X11.
+
+**Next implementation:** review the visual correction against React, then close the remaining
+Home, Browse, Work and navigation gaps on Shadow. Account-synced progress and Android
+build/playback verification remain separate. Production deployment, the OptiPlex benchmark and
+final installed Flatpak acceptance resume once the local app is further along.
 See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.
 New features remain separate from migration parity.
 

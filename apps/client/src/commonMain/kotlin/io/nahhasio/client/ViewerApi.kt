@@ -16,6 +16,7 @@ import io.ktor.http.contentType
 import io.ktor.utils.io.readBuffer
 import io.nahhasio.client.api.model.CatalogPage
 import io.nahhasio.client.api.model.EmailLogin
+import io.nahhasio.client.api.model.HomeFeed
 import io.nahhasio.client.api.model.LoginResponse
 import io.nahhasio.client.api.model.TorrentPlaybackLease
 import io.nahhasio.client.api.model.TorrentSourceSelection
@@ -80,12 +81,16 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         return reply.user.name
     }
 
-    suspend fun browse(query: String, page: Int): CatalogPage =
+    suspend fun browse(query: String, page: Int, options: BrowseOptions = BrowseOptions()): CatalogPage =
         request(HttpMethod.Get, "/api/v1/catalog/browse", configure = {
             parameter("view", "works")
             parameter("page", page)
             parameter("pageSize", browsePageSize)
             if (query.isNotBlank()) parameter("q", query)
+            parameter("sort", options.sort.value)
+            options.watch.value?.let {
+                parameter("filters", """{"facets":[{"key":"watchStates","include":["$it"]}]}""")
+            }
         }) {
             val result = decode<CatalogPage>(2 * 1024 * 1024)
             if (result.items.size > browsePageSize || result.page != page ||
@@ -93,6 +98,10 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             ) throw ViewerException(ViewerError.InvalidResponse)
             result
         }
+
+    suspend fun home(): HomeFeed = request(HttpMethod.Get, "/api/v1/catalog/home") {
+        decode<HomeFeed>(2 * 1024 * 1024)
+    }
 
     suspend fun work(id: String): WorkDetail {
         require(isServerId(id))

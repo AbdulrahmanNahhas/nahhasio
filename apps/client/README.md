@@ -59,7 +59,9 @@ player a read-only file source; it does not send the file to the server.
 The player consumes authenticated ranges through a private byte callback. Its overlay
 shows elapsed time, verified engine buffering, 10-second skips, source and track selection,
 and the next eligible episode. Controls fade during uninterrupted playback and remain visible
-during focus, scrubbing, pause, or an interruption. Space pauses or resumes, the arrow keys
+during focus, scrubbing, pause, or an interruption. Source, audio, and subtitle drawers open
+over the video; choosing another torrent source releases the old server lease before starting
+one for the selection. Space pauses or resumes, the arrow keys
 seek when the controls aren't focused, F11 toggles fullscreen, and Escape leaves fullscreen first.
 The Compose preview does not install a native player when
 started with plain Gradle `run`. Hardware decoding, provider embeds and release packaging remain
@@ -79,7 +81,8 @@ client restarts or devices.
 devenv --profile compose shell -- bash bin/test-compose-viewer --preview
 ```
 
-The runner starts Compose and prints a React preview URL backed by the same disposable catalog.
+The runner starts Compose and prints a React preview URL backed by the same disposable catalog
+and synthetic landscape artwork. The review clip is generated from that artwork.
 Sign in to either window with the displayed fixture account. For the player, open **رحلة القمر**,
 episode 2, then choose **تشغيل من المنزل** or **مصادر التورنت**. This mode binds the React
 development ports 23103 and 23110, which must be free, and never opens a family catalog.

@@ -16,6 +16,7 @@ VIEWER_PATHS = (
     "/api/v1/auth/session",
     "/api/v1/auth/logout",
     "/api/v1/catalog/browse",
+    "/api/v1/catalog/home",
     "/api/v1/works/{id}",
     "/api/v1/artwork/{id}",
     "/api/v1/works/{id}/media",

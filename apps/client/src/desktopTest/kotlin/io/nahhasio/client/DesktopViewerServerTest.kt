@@ -81,30 +81,21 @@ class DesktopViewerServerTest {
                 })
                 withContext(Dispatchers.Main) { viewer.reportPosition(playerStatus(native).position) }
             }
-            withContext(Dispatchers.Main) { viewer.openPlayerSources() }
+            withContext(Dispatchers.Main) { viewer.loadPlayerSources() }
             assertEquals(episode.id, viewer.state.value.work?.episode?.id)
-            assertNull(viewer.state.value.playback)
+            assertEquals(playback, viewer.state.value.playback)
             assertEquals(choice.id, viewer.state.value.torrent?.selectedId)
-            assertTrue(viewer.state.value.torrent?.visible == true)
-            // Wait for explicit release, then switch to the other fixture provider.
-            withTimeout(8_000) {
-                while (true) {
-                    val released = try {
-                        playback.keepAlive()
-                        false
-                    } catch (failure: ViewerException) {
-                        failure.reason == ViewerError.NotFound || failure.reason == ViewerError.PlaybackExpired
-                    }
-                    if (released) break
-                    delay(100)
-                }
-            }
-            withContext(Dispatchers.Main) { viewer.playTorrent(alternate.id) }
+            assertEquals(false, viewer.state.value.torrent?.visible)
+            // The drawer keeps the session alive until the alternate is selected.
+            playback.keepAlive()
+            withContext(Dispatchers.Main) { viewer.selectPlayerSource(alternate.id) }
             val reopened = withTimeout(24_000) { viewer.state.first { !it.busy } }
             assertNull(reopened.error)
             assertNotNull(reopened.playback)
             assertTrue(reopened.playbackStart >= 11.0)
             assertEquals(alternate.id, reopened.torrent?.selectedId)
+            assertTrue(assertFailsWith<ViewerException> { playback.keepAlive() }.reason in
+                setOf(ViewerError.NotFound, ViewerError.PlaybackExpired))
             withContext(Dispatchers.Main) { viewer.nextEpisode() }
             val next = viewer.idle()
             val nextId = part.episodes[2].id
@@ -228,8 +219,20 @@ class DesktopViewerServerTest {
         assertNull(signedIn.error, "Sign-in or first Browse request failed")
         assertEquals("المشرف التجريبي", signedIn.viewerName)
         assertEquals(3, signedIn.browse.page?.total)
+        withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Home) }
+        val home = viewer.idle()
+        assertNull(home.error)
+        assertEquals(ViewerDestination.Home, home.destination)
+        assertTrue(assertNotNull(home.home).featured.orEmpty().isNotEmpty())
+        withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Browse) }
+        withContext(Dispatchers.Main) {
+            viewer.browse("", options = BrowseOptions(BrowseSort.Title, BrowseWatch.Watched))
+        }
+        val watched = viewer.idle()
+        assertNull(watched.error)
+        assertEquals(0, assertNotNull(watched.browse.page).total)
 
-        withContext(Dispatchers.Main) { viewer.browse("رحلة القمر") }
+        withContext(Dispatchers.Main) { viewer.browse("رحلة القمر", options = BrowseOptions()) }
         val filtered = viewer.idle()
         assertNull(filtered.error)
         val result = assertNotNull(filtered.browse.page).items.single().work

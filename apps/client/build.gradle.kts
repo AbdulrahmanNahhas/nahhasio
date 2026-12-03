@@ -36,6 +36,7 @@ openApiGenerate {
             "ExternalIds", "ExternalReference", "MediaFile", "MediaTrack", "Planet", "Relation", "ScoreSummary",
             "Scores", "Trailer", "Vocabulary",
             "TorrentSourceChoice", "TorrentSources", "TorrentSourceSelection", "TorrentPlaybackLease",
+            "HomeFeed", "HomeViewingItem", "RecommendationPage", "WorkMatch", "RecommendationReason", "FamilyActivity",
         ).joinToString(","),
         "modelDocs" to "false",
         "modelTests" to "false",

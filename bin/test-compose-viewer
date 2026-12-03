@@ -39,16 +39,24 @@ createdb -h "$root" -p 25487 -U nahhasio_fixture nahhasio_compose_fixture
 export DATABASE_URL="postgresql://nahhasio_fixture@localhost:25487/nahhasio_compose_fixture?host=$root"
 bin_dir="${CARGO_TARGET_DIR:-target}/debug"
 "$bin_dir/nahhasio" migrate apply --write >/dev/null
-python3 bin/development-fixtures.py "$root"
+fixture_options=()
+if [[ "$mode" == --preview ]]; then fixture_options+=(--visual-review); fi
+python3 bin/development-fixtures.py "$root" "${fixture_options[@]}"
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f "$root/seed.sql"
 mkdir "$root/library"
 printf '0123456789' > "$root/library/range.mp4"
 printf '1\n00:00:00,000 --> 00:00:10,000\nترجمة اختبار نحاسيو\n' >"$root/fixture.srt"
-ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=30 \
+video_input=(-f lavfi -i testsrc2=size=480x270:rate=30)
+video_filter=()
+if [[ "$mode" == --preview ]]; then
+  video_input=(-loop 1 -framerate 30 -i "$root/artwork/moon-landscape.png")
+  video_filter=(-vf "zoompan=z='1.02+on*0.00024':x='iw*0.38-iw/zoom*0.38':y='ih*0.45-ih/zoom*0.45':d=1:s=960x540:fps=30")
+fi
+ffmpeg -v error "${video_input[@]}" \
   -f lavfi -i sine=frequency=440:sample_rate=48000 \
   -f lavfi -i sine=frequency=660:sample_rate=48000 -i "$root/fixture.srt" \
   -map 0:v:0 -map 1:a:0 -map 2:a:0 -map 3:s:0 -t 18 \
-  -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s mov_text \
+  "${video_filter[@]}" -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s mov_text \
   -metadata:s:a:0 language=eng -metadata:s:a:1 language=ara -metadata:s:s:0 language=ara \
   "$root/library/motion.mp4"
 file_size=$(wc -c < "$root/library/motion.mp4" | tr -d '[:space:]')

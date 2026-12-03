@@ -63,7 +63,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
         onCloseRequest = ::exitApplication,
         title = "نحاسيو",
         state = placement,
-        onPreviewKeyEvent = {
+        onKeyEvent = {
             val viewer = windowViewer
             if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && placement.placement == WindowPlacement.Fullscreen) {
                 placement.placement = windowed
@@ -126,6 +126,8 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                             player = if (desktopPlayerAvailable) {
                                 { remote, initialPosition, reportPosition, close ->
                                     val playback = remember(remote) { DesktopPlayback.Remote(remote) }
+                                    val sourceLabel = if (remote.isTorrent) state.playbackProvider ?: "تورنت" else "مكتبة المنزل"
+                                    val picker = state.torrent
                                     PlayerWithFullscreen(
                                         playback, close, placement, initialPosition, reportPosition,
                                         title = state.work?.detail?.let {
@@ -134,7 +136,17 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                         detail = state.work?.episode?.let {
                                             it.title?.takeIf(String::isNotBlank) ?: "الحلقة ${it.number}"
                                         },
-                                        sources = if (state.work?.detail?.playbackPolicy?.value != "files-only") viewer::openPlayerSources else null,
+                                        sourceLabel = sourceLabel,
+                                        sources = if (state.work?.detail?.playbackPolicy?.value != "files-only") PlayerSources(
+                                            label = sourceLabel,
+                                            choices = picker?.choices?.sources.orEmpty(),
+                                            selectedId = picker?.selectedId?.takeIf { remote.isTorrent },
+                                            busy = state.busy,
+                                            error = state.error?.message,
+                                            partial = picker?.choices?.partial == true,
+                                            load = viewer::loadPlayerSources,
+                                            play = viewer::selectPlayerSource,
+                                        ) else null,
                                         nextEpisode = if (state.work?.nextPlaybackEpisode(remote.isTorrent) != null) viewer::nextEpisode else null,
                                     )
                                 }
@@ -156,7 +168,8 @@ private fun PlayerWithFullscreen(
     reportPosition: (Double) -> Unit = {},
     title: String = "نحاسيو",
     detail: String? = null,
-    sources: (() -> Unit)? = null,
+    sourceLabel: String = "ملف محلي",
+    sources: PlayerSources? = null,
     nextEpisode: (() -> Unit)? = null,
 ) {
     val original = remember { window.placement }
@@ -164,7 +177,7 @@ private fun PlayerWithFullscreen(
     DesktopPlayer(
         playback, close, initialPosition, reportPosition, title, detail,
         fullscreen = window.placement == WindowPlacement.Fullscreen,
-        sources = sources, nextEpisode = nextEpisode,
+        sourceLabel = sourceLabel, sources = sources, nextEpisode = nextEpisode,
     ) {
         window.placement = when {
             window.placement != WindowPlacement.Fullscreen -> WindowPlacement.Fullscreen
