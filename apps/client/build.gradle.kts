@@ -4,7 +4,11 @@ plugins {
     kotlin("plugin.serialization") version "2.4.21"
     id("org.jetbrains.compose") version "1.12.2"
     id("org.openapi.generator") version "7.22.0"
+    id("com.android.kotlin.multiplatform.library") apply false
 }
+
+val androidEnabled = findProject(":androidApp") != null
+if (androidEnabled) apply(plugin = "com.android.kotlin.multiplatform.library")
 
 val ktorVersion = "3.6.2"
 val generatedContract = layout.buildDirectory.dir("generated/nahhasio-contract")
@@ -42,6 +46,14 @@ openApiGenerate {
 kotlin {
     jvmToolchain(21)
     jvm("desktop")
+    if (androidEnabled) {
+        extensions.configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget>("android") {
+            namespace = "io.nahhasio.client.shared"
+            compileSdk = 36
+            minSdk = 26
+            androidResources.enable = true
+        }
+    }
     sourceSets {
         commonMain {
             kotlin.srcDir(tasks.named("openApiGenerate").map {
@@ -55,14 +67,25 @@ kotlin {
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
             }
         }
-        val desktopMain by getting {
+        val jvmHostMain = create("jvmHostMain") { dependsOn(commonMain.get()) }
+        getByName("desktopMain") {
+            dependsOn(jvmHostMain)
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation("io.ktor:ktor-client-java:$ktorVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
             }
         }
-        val desktopTest by getting {
+        if (androidEnabled) {
+            getByName("androidMain") {
+                dependsOn(jvmHostMain)
+                dependencies {
+                    implementation("io.ktor:ktor-client-android:$ktorVersion")
+                    implementation("androidx.activity:activity-compose:1.12.2")
+                }
+            }
+        }
+        getByName("desktopTest") {
             dependencies {
                 implementation(kotlin("test"))
                 implementation("io.ktor:ktor-client-mock:$ktorVersion")

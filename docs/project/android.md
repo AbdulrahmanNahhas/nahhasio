@@ -13,6 +13,19 @@ Use the same generated contract and shared UI as Linux, then test Android trust 
 their own fixtures. Preserve separate phone, TV, and desktop acceptance.
 [Compose foundations](compose-migration.md#021-foundation-and-playback-proof)
 
+The Gradle workspace now includes `:androidApp` and the shared Android library target when
+`-Pnahhasio.android=true` is set. Use JDK 21 and Gradle from the Compose profile, with an
+already provisioned Android SDK containing platform 36 and Build Tools 36.0.0:
+
+```sh
+devenv --profile compose shell -- gradle -p apps/client -Pnahhasio.android=true :androidApp:assembleDebug
+```
+
+Set `ANDROID_HOME` to that SDK (or use the ignored `apps/client/local.properties`). Linux tasks
+do not require the Android SDK. The host shares the generated contract, RTL styling, catalog
+state and library trust validation. Connection metadata is app-private, and sign-in is in memory;
+Media3, secure account renewal, device input and Android TV acceptance remain separate work.
+
 ## First APK
 
 Complete the [pre-Android catalog compatibility checkpoint](../catalog/pre-android-migration.md)
@@ -48,10 +61,9 @@ LAN acceptance.
 
 ## Torrent and offline follow-up
 
-Prototype a client-side port of the existing Rust transfer engine and its libtorrent dependency
-with the Android NDK. Evaluate native library packaging for phone and TV, a seekable Media3
-data source, cancellation, resume, storage quotas, and Android background restrictions before
-committing to support. Keep the first APK's server-file playback independent of this experiment.
+Use Media3 against the [server-owned playback lease](compose-migration.md#playback-ownership)
+for native torrent video. Verify authenticated ranges, seek, renewal, cancellation, recovery and
+Android background behavior. Do not package a second torrent engine in the phone or TV app.
 
 Preserve the three distinct actions. **Save work** caches catalog metadata and artwork.
 **Download to device** retains video for disconnected playback. **Download to server** explicitly

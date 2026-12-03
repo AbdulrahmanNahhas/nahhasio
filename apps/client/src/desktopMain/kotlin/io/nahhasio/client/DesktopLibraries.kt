@@ -2,7 +2,6 @@ package io.nahhasio.client
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -14,16 +13,13 @@ import java.nio.file.StandardOpenOption.CREATE
 import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.PosixFilePermissions
 
-private const val maximumLibraryBytes = 96 * 1024
-
 internal class DesktopLibraryStore(private val directory: Path) : LibraryStore {
     private val file = directory.resolve("libraries-v1.json")
 
     override suspend fun load(): Libraries = withContext(Dispatchers.IO) { read() }
 
     override suspend fun save(previous: Libraries, next: Libraries): Unit = withContext(Dispatchers.IO) {
-        val bytes = Json.encodeToString(next).encodeToByteArray()
-        require(bytes.size <= maximumLibraryBytes)
+        val bytes = encodeLibraries(next).encodeToByteArray()
         Files.createDirectories(directory, PosixFilePermissions.asFileAttribute(
             PosixFilePermissions.fromString("rwx------"),
         ))
@@ -49,15 +45,7 @@ internal class DesktopLibraryStore(private val directory: Path) : LibraryStore {
             return Libraries()
         }
         require(bytes.size <= maximumLibraryBytes)
-        val saved = Json.decodeFromString<Libraries>(bytes.decodeToString(throwOnInvalidSequence = true))
-        require(saved.servers.size <= Libraries.limit && saved.servers.distinctBy { it.origin }.size == saved.servers.size)
-        require(saved.selected == null || saved.servers.any { it.origin == saved.selected })
-        require(saved.servers.all {
-            serverOrigin(it.origin) == it.origin && it.name.isNotBlank() && it.name.length <= 100 &&
-                (it.serverId == null || isServerId(it.serverId)) &&
-                (it.trust == null || it.origin.startsWith("https://"))
-        })
-        return saved
+        return decodeLibraries(bytes.decodeToString(throwOnInvalidSequence = true))
     }
 }
 

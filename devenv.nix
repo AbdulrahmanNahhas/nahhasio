@@ -167,7 +167,10 @@
   };
 
   profiles.compose.module = {
-    packages = [ pkgs.jdk21 pkgs.gradle ];
+    packages = [
+      pkgs.jdk21
+      pkgs.gradle_9
+    ];
     env.JAVA_HOME = "${pkgs.jdk21}/lib/openjdk";
     # Skiko loads its bundled JNI library at runtime, outside Nix's ELF fixups.
     env.LD_LIBRARY_PATH = lib.makeLibraryPath [

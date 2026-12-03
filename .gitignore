@@ -31,6 +31,7 @@ core.*
 **/build/
 /apps/client/.gradle/
 /apps/client/.kotlin/
+/apps/client/local.properties
 
 # Local library state (created on first run)
 data/*.db
