@@ -40,6 +40,9 @@ import java.awt.FileDialog
 fun main(args: Array<String>) {
     when (args.singleOrNull()) {
         "--playback-proof-smoke" -> runPlaybackProof()
+        "--local-catalog" -> runClient(SavedLibrary(
+            "http://127.0.0.1:23103", "مكتبة التطوير المحلية", "97900000-0000-4000-8000-000000000001",
+        ))
         "--review-catalog" -> {
             val origin = checkNotNull(System.getenv("NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN"))
             require(origin.startsWith("http://127.0.0.1:") && serverOrigin(origin) == origin)

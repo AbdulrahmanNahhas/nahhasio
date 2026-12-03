@@ -34,7 +34,8 @@ openApiGenerate {
             "Alias", "ArtworkAssignment", "AwardCategory", "AwardCeremony", "AwardOrganization", "AwardRecognition",
             "Classification", "ClassificationOverrides", "Contribution", "EntityAlias", "EntityContributionRole",
             "ExternalIds", "ExternalReference", "MediaFile", "MediaTrack", "Planet", "Relation", "ScoreSummary",
-            "Scores", "Trailer", "Vocabulary",
+            "Scores", "Trailer", "Vocabulary", "WatchedRequest", "WorkViewerState",
+            "WatchSummary", "ViewerUnitState", "InstallmentViewerState",
             "TorrentSourceChoice", "TorrentSources", "TorrentSourceSelection", "TorrentPlaybackLease",
             "HomeFeed", "HomeViewingItem", "RecommendationPage", "WorkMatch", "RecommendationReason", "FamilyActivity",
         ).joinToString(","),
@@ -63,6 +64,8 @@ kotlin {
             dependencies {
                 implementation("org.jetbrains.compose.foundation:foundation:1.12.2")
                 implementation("org.jetbrains.compose.material3:material3:1.9.0")
+                implementation("dev.chrisbanes.haze:haze:2.2.0")
+                implementation("dev.chrisbanes.haze:haze-glass:2.2.0")
                 implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
                 implementation("io.ktor:ktor-client-core:$ktorVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
@@ -105,5 +108,16 @@ compose.desktop {
     application {
         mainClass = "io.nahhasio.client.MainKt"
         javaHome = System.getenv("JAVA_HOME")
+    }
+}
+
+// Niri's non-reparenting XWayland bridge needs OpenJDK to accept window-manager resize events.
+// Set this only on the launched desktop JVM, not on Gradle or the user's session.
+val niriDesktop = providers.environmentVariable("XDG_CURRENT_DESKTOP").map {
+    it.split(':').any { name -> name.equals("niri", ignoreCase = true) }
+}
+tasks.withType<JavaExec>().configureEach {
+    if (name == "run" && niriDesktop.orNull == true && "_JAVA_AWT_WM_NONREPARENTING" !in environment) {
+        environment("_JAVA_AWT_WM_NONREPARENTING", "1")
     }
 }

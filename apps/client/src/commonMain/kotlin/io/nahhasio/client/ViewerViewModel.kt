@@ -3,9 +3,10 @@ package io.nahhasio.client
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.ktor.client.HttpClient
-import io.nahhasio.client.api.model.CatalogPage
+import io.nahhasio.client.api.model.CatalogEntry
 import io.nahhasio.client.api.model.Episode
 import io.nahhasio.client.api.model.HomeFeed
+import io.nahhasio.client.api.model.HomeViewingItem
 import io.nahhasio.client.api.model.TorrentPlaybackLease
 import io.nahhasio.client.api.model.TorrentSources
 import io.nahhasio.client.api.model.WorkDetail
@@ -20,19 +21,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal enum class BrowseSort(val value: String, val label: String) {
-    Latest("year-desc", "الأحدث إصدارًا"), Oldest("year-asc", "الأقدم إصدارًا"),
-    Title("title", "العنوان"), Added("added-desc", "المضافة حديثًا"),
-}
-internal enum class BrowseWatch(val value: String?, val label: String) {
-    All(null, "كل حالات المشاهدة"), Unwatched("unwatched", "لم يُشاهَد"),
-    InProgress("in-progress", "قيد المشاهدة"), Watched("watched", "تمّت مشاهدته"),
-}
-internal data class BrowseOptions(val sort: BrowseSort = BrowseSort.Latest, val watch: BrowseWatch = BrowseWatch.All)
-internal data class BrowseState(val query: String = "", val page: CatalogPage? = null, val options: BrowseOptions = BrowseOptions())
 internal enum class ViewerDestination { Home, Browse }
 
-internal data class WorkRoute(val id: String, val detail: WorkDetail? = null, val episode: Episode? = null)
+internal data class WorkRoute(val id: String, val detail: WorkDetail? = null, val episode: Episode? = null, val installmentId: String? = null, val showReleases: Boolean = false)
 
 internal data class TorrentPicker(
     val target: LinkedTarget,
@@ -132,14 +123,53 @@ internal class ViewerViewModel(
         }
     }
 
-    fun openWork(id: String) {
+    fun openWork(id: String, installmentId: String? = null, showReleases: Boolean = false) =
+        openCatalogTarget(id, installmentId, showReleases = showReleases)
+
+    fun openViewingItem(item: HomeViewingItem, resume: Boolean) =
+        openCatalogTarget(item.work.id, item.installmentId, item.episodeId,
+            startAt = if (resume) item.positionSeconds.coerceAtLeast(0) else 0)
+
+    private fun openCatalogTarget(
+        id: String, installmentId: String?, episodeId: String? = null,
+        showReleases: Boolean = false, startAt: Int = 0,
+    ) {
         val transport = api ?: return
-        if (!isServerId(id) || state.value.busy) return
+        if (!isServerId(id) || (installmentId != null && !isServerId(installmentId)) ||
+            (episodeId != null && (installmentId == null || !isServerId(episodeId))) || state.value.busy
+        ) return
         positions.clear()
-        mutableState.update { it.copy(work = WorkRoute(id), torrent = null) }
+        mutableState.update { it.copy(work = WorkRoute(id, installmentId = installmentId, showReleases = showReleases), torrent = null) }
         runRequest {
             val detail = transport.work(id)
-            mutableState.update { it.copy(work = WorkRoute(id, detail)) }
+            val part = detail.installments.find { it.id == installmentId }
+            val episode = part?.episodes?.find { it.id == episodeId }
+            if ((installmentId != null && part == null) || (episodeId != null && episode == null)) {
+                if (episodeId != null) throw ViewerException(ViewerError.InvalidResponse)
+            } else if (startAt > 0 && part != null) {
+                positions[episode?.id ?: part.id] = startAt.toDouble()
+            }
+            mutableState.update {
+                it.copy(work = WorkRoute(id, detail, episode = episode, installmentId = part?.id, showReleases = showReleases))
+            }
+        }
+    }
+
+    fun setBrowseWatched(entry: CatalogEntry) {
+        val transport = api ?: return
+        val current = state.value.browse
+        if (state.value.destination != ViewerDestination.Browse || state.value.work != null ||
+            !isServerId(entry.work.id) || current.page?.items?.none { it.browseKey == entry.browseKey } != false
+        ) return
+        runRequest {
+            transport.setWatched(entry.work.id, entry.installment?.id, entry.watchState != "watched")
+            val page = current.page?.page ?: 1
+            val result = transport.browse(current.query, page, current.options)
+            val refreshed = if (result.items.isEmpty() && page > 1) {
+                val lastPage = ((result.total.toLong() + browsePageSize - 1) / browsePageSize).toInt().coerceAtLeast(1)
+                transport.browse(current.query, minOf(lastPage, page - 1), current.options)
+            } else result
+            mutableState.update { it.copy(browse = current.copy(page = refreshed), home = null) }
         }
     }
 

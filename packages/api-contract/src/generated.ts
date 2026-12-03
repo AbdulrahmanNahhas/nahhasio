@@ -186,6 +186,7 @@ export const UpcomingInstallmentSchema = z.strictObject({
   workTitle: z.string(),
   workTitleAr: z.string().nullable(),
   title: z.string(),
+  summary: z.string().nullable().optional(),
   kind: z.enum(["season", "movie", "special"]),
   releaseDate: z.string().nullable(),
   runtimeMinutes: z.number().int().nullable(),

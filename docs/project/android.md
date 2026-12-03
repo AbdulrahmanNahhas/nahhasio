@@ -25,6 +25,9 @@ Set `ANDROID_HOME` to that SDK (or use the ignored `apps/client/local.properties
 do not require the Android SDK. The host shares the generated contract, RTL styling, catalog
 state and library trust validation. Connection metadata is app-private, and sign-in is in memory;
 Media3, secure account renewal, device input and Android TV acceptance remain separate work.
+The shared [compact navigation](compose-migration.md#adaptive-navigation-direction) has
+been exercised in narrow Linux desktop windows only. Verify touch drag, system insets, glass
+rendering and its fallback on actual Android devices before accepting that UI.
 
 ## First APK
 

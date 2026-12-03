@@ -4,6 +4,11 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -38,8 +43,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
 
-internal enum class ViewerGlyph { Home, Browse, Search, Account, Back, Chevron, Mail, Server, Lock, Check }
+internal enum class ViewerGlyph { Home, Browse, Search, Account, Back, Chevron, Mail, Server, Lock, Check, Calendar, Orbit, Episodes, Music, Studio, Award, People, Download,
+    Poster, Banner, Type, Table, Reset, Close, Settings, More, Layers, Plus }
 
 @Composable
 internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = Modifier.size(20.dp)) {
@@ -77,6 +84,38 @@ internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = M
                 rect(5, 10, 14, 11); line(8, 10, 8, 6); line(16, 10, 16, 6); line(8, 6, 12, 3)
                 line(12, 3, 16, 6); line(12, 14, 12, 17)
             }
+            ViewerGlyph.Calendar -> { rect(3, 5, 18, 16); line(3, 10, 21, 10); line(8, 3, 8, 7); line(16, 3, 16, 7) }
+            ViewerGlyph.Orbit -> { circle(12, 12, 8f); circle(12, 12, 2f); line(4, 17, 20, 7) }
+            ViewerGlyph.Episodes -> { rect(3, 8, 18, 13); line(3, 12, 21, 12); line(3, 8, 20, 3); line(8, 6, 10, 8) }
+            ViewerGlyph.Music -> { line(9, 17, 9, 5); line(9, 5, 19, 3); line(19, 3, 19, 15); circle(6, 18, 3f); circle(16, 16, 3f) }
+            ViewerGlyph.Studio -> { rect(5, 3, 14, 18); line(9, 8, 15, 8); line(9, 12, 15, 12); line(9, 16, 15, 16) }
+            ViewerGlyph.Award -> { circle(12, 9, 5f); line(9, 13, 7, 21); line(15, 13, 17, 21); line(7, 21, 12, 18); line(12, 18, 17, 21) }
+            ViewerGlyph.People -> {
+                circle(9, 8, 3.5f); drawArc(color, 180f, 180f, false, p(2, 14), Size(14 * unit, 12 * unit), style = Stroke(stroke))
+                circle(18, 9, 2f); drawArc(color, 270f, 90f, false, p(14, 14), Size(8 * unit, 12 * unit), style = Stroke(stroke))
+            }
+            ViewerGlyph.Download -> { line(12, 3, 12, 15); line(8, 11, 12, 15); line(16, 11, 12, 15); line(4, 16, 4, 21); line(4, 21, 20, 21); line(20, 21, 20, 16) }
+            ViewerGlyph.Layers -> {
+                line(3, 10, 12, 4); line(12, 4, 21, 10); line(21, 10, 12, 16); line(12, 16, 3, 10)
+                line(3, 15, 12, 21); line(12, 21, 21, 15)
+            }
+            ViewerGlyph.Poster -> rect(6, 3, 12, 18)
+            ViewerGlyph.Banner -> rect(3, 6, 18, 12)
+            ViewerGlyph.Type -> { line(5, 5, 19, 5); line(12, 5, 12, 20); line(9, 20, 15, 20) }
+            ViewerGlyph.Table -> { rect(3, 5, 18, 14); line(3, 10, 21, 10); line(3, 15, 21, 15); line(9, 10, 9, 19) }
+            ViewerGlyph.Reset -> {
+                drawArc(color, 210f, 290f, false, p(4, 4), Size(16 * unit, 16 * unit), style = Stroke(stroke))
+                line(4, 4, 4, 10); line(4, 10, 10, 10)
+            }
+            ViewerGlyph.More -> {
+                for (x in listOf(5, 12, 19)) drawCircle(color, 1.4f * unit, p(x, 12))
+            }
+            ViewerGlyph.Plus -> { line(12, 5, 12, 19); line(5, 12, 19, 12) }
+            ViewerGlyph.Close -> { line(6, 6, 18, 18); line(6, 18, 18, 6) }
+            ViewerGlyph.Settings -> {
+                line(3, 6, 21, 6); line(3, 12, 21, 12); line(3, 18, 21, 18)
+                line(9, 3, 9, 9); line(15, 9, 15, 15); line(8, 15, 8, 21)
+            }
             ViewerGlyph.Check -> { circle(12, 12, 9f); line(8, 12, 11, 15); line(11, 15, 16, 9) }
         }
     }
@@ -90,13 +129,15 @@ internal fun ViewerNavigation(
     model: ViewerViewModel,
     brand: ImageBitmap?,
     bottom: Boolean,
-    search: () -> Unit,
+    keyboardNavigation: Boolean,
+    haze: HazeState? = null,
 ) {
     var account by remember { mutableStateOf(false) }
     val railInteraction = remember { MutableInteractionSource() }
     val hovered by railInteraction.collectIsHoveredAsState()
     var keyboardWithin by remember { mutableStateOf(false) }
-    val expanded = !bottom && (hovered || keyboardWithin || account)
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val expanded = !bottom && windowFocused && (hovered || (keyboardNavigation && keyboardWithin) || account)
     val railWidth by animateDpAsState(if (expanded) 224.dp else viewerRailWidth, tween(if (expanded) 190 else 150))
     val labels by animateFloatAsState(if (expanded) 1f else 0f, tween(145))
     val home = { model.navigate(ViewerDestination.Home) }
@@ -106,11 +147,7 @@ internal fun ViewerNavigation(
         Box {
             NavButton(viewer.ifBlank { "الحساب" }, ViewerGlyph.Account, account, { account = !account },
                 rail = !bottom, labels = labels, avatar = true)
-            ViewerMenu(account, { account = false }) {
-                Text(viewer, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.titleMedium)
-                HorizontalDivider(color = viewerLine)
-                DropdownMenuItem(text = { Text("تسجيل الخروج") }, onClick = { account = false; model.logout() })
-            }
+            ViewerAccountMenu(account, viewer, { account = false }) { account = false; model.logout() }
         }
     }
     val pages: @Composable () -> Unit = {
@@ -120,14 +157,15 @@ internal fun ViewerNavigation(
             browse, rail = !bottom, labels = labels)
     }
     if (bottom) {
-        Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 3.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
-        ) {
-            pages()
-            NavButton("البحث", ViewerGlyph.Search, false, search)
-            accountButton()
-        }
+        FloatingViewerBar(
+            selected = state.destination.takeIf { state.work == null },
+            home = home, browse = browse,
+            viewer = state.viewerName.orEmpty(), accountOpen = account,
+            toggleAccount = { account = !account }, dismissAccount = { account = false },
+            logout = { account = false; model.logout() },
+            haze = haze,
+            keyboardNavigation = keyboardNavigation,
+        )
     } else {
         Row(Modifier.width(railWidth + 1.dp).fillMaxHeight().clipToBounds()
             .hoverable(railInteraction).onFocusChanged { keyboardWithin = it.hasFocus }.focusGroup()) {
@@ -137,11 +175,14 @@ internal fun ViewerNavigation(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 NavButton("نحّاسيو", ViewerGlyph.Home, false, home, rail = true, labels = labels, brand = brand)
-                Spacer(Modifier.height(0.dp))
-                NavButton("البحث", ViewerGlyph.Search, false, search, rail = true, labels = labels)
-                Spacer(Modifier.height(0.dp))
-                pages()
-                Spacer(Modifier.weight(1f))
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pages()
+                    for ((label, glyph) in pendingLibraryPages) {
+                        NavButton(label, glyph, false, rail = true, labels = labels)
+                    }
+                }
+                NavButton("التنزيلات", ViewerGlyph.Download, false, rail = true, labels = labels)
                 accountButton()
             }
             VerticalDivider(color = viewerLine)
@@ -150,8 +191,28 @@ internal fun ViewerNavigation(
 }
 
 @Composable
+internal fun ViewerAccountMenu(open: Boolean, viewer: String, dismiss: () -> Unit, logout: () -> Unit) {
+    ViewerMenu(open, dismiss) {
+        Text(viewer, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.titleMedium)
+        HorizontalDivider(color = viewerLine)
+        DropdownMenuItem(text = { Text("تسجيل الخروج") }, onClick = logout)
+    }
+}
+
+private val pendingLibraryPages = listOf(
+    "البحث" to ViewerGlyph.Search,
+    "التقويم" to ViewerGlyph.Calendar,
+    "الكواكب" to ViewerGlyph.Orbit,
+    "الحلقات" to ViewerGlyph.Episodes,
+    "الشارات والإعلانات التشويقية" to ViewerGlyph.Music,
+    "الاستوديوهات" to ViewerGlyph.Studio,
+    "الجوائز" to ViewerGlyph.Award,
+    "الصنّاع" to ViewerGlyph.People,
+)
+
+@Composable
 private fun NavButton(
-    label: String, glyph: ViewerGlyph, active: Boolean, action: () -> Unit,
+    label: String, glyph: ViewerGlyph, active: Boolean, action: (() -> Unit)? = null,
     rail: Boolean = false, labels: Float = 0f, avatar: Boolean = false, brand: ImageBitmap? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -165,8 +226,11 @@ private fun NavButton(
                 hovered || focused -> Color(0xFF242429)
                 else -> Color.Transparent
             }).then(if (focused) Modifier.border(1.dp, Color(0xFFA8A1FF), shape) else Modifier)
-            .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = action)
+            .then(if (action != null) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+            .hoverable(interaction, enabled = action != null)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = action != null) {
+                action?.invoke()
+            }
             .semantics { contentDescription = label; selected = active },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -177,12 +241,12 @@ private fun NavButton(
                     Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF124353)).border(1.dp, viewerLine, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { ViewerIcon(glyph, Color(0xFFB2DFED), Modifier.size(24.dp)) }
-                else -> ViewerIcon(glyph, if (active) Color(0xFFAEA5FF) else MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(24.dp))
+                else -> ViewerIcon(glyph, if (active) Color(0xFFAEA5FF) else MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(24.dp).alpha(if (action == null) .44f else 1f))
             }
         }
         if (rail && labels > 0f) {
             Box(Modifier.weight(1f).clipToBounds()) {
-                Text("⁨$label⁩", Modifier.requiredWidth(132.dp).padding(end = 8.dp).alpha(labels)
+                Text("⁨$label⁩", Modifier.requiredWidth(132.dp).padding(end = 8.dp).alpha(if (action == null) labels * .52f else labels)
                     .clearAndSetSemantics {}, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium)
             }

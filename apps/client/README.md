@@ -11,10 +11,21 @@ The preview uses the existing Nahhasio logo, Arabic typography, poster imagery a
 The signed-in view adapts to the available window: narrow Browse stacks search below the heading,
 wide Browse keeps them on one row, and short Work windows reduce the hero height. Browse controls
 and results share one scroll region so the toolbar cannot crowd out posters in a short window.
-On desktop, hovering over or keyboard-focusing the RTL rail reveals destination labels without
-moving the grid. In Browse, **العرض** changes artwork, density, and card details for the current
-session. Hover a card for a short preview, or right-click, long-press, or use Shift+F10 for its
-details and **فتح العمل** action.
+On desktop, hovering over or using the keyboard to focus the RTL rail reveals destination labels
+without moving the grid. Search and library destinations not yet migrated are shown disabled.
+At compact widths the [floating glass bar](../../docs/project/compose-migration.md#adaptive-navigation-direction)
+supports tapping or dragging between Home and Browse.
+Browse can show works or seasons and releases, in cards or a table. Its toolbar includes library
+categories, watch state, sorting and grouping; advanced filters are not yet available. Clearing
+the watch-state filter does not reset the library category, search, or sorting.
+**العرض** keeps independent settings for posters, banners, logos, and table rows during the
+current session. Posters default to artwork, score and a bottom watch-progress bar. Rest the
+pointer on a card briefly to see its artwork and a short summary. Use the arrow keys to move between cards without
+triggering hover. Right-click, long-press, or use Shift+F10 to lift the card from its grid position
+and open its actions. Use **الحلقات والإصدارات** to jump to the release list when available.
+Browse can also mark the card's work or selected release watched or unwatched. Tap the backdrop
+or press Escape to return the card to its original position. Saving to the device library is not
+wired in Compose.
 
 From the repository root, use the declared Compose development profile:
 
@@ -47,8 +58,12 @@ acceptance are separate.
 
 Sign-in verifies the saved library UUID again before sending credentials. The access token lives in
 memory for the open session. Sign-out clears catalog data and revokes that session on the server
-when reachable. Restarting requires sign-in again. Remembered profiles, tracking and admin
-are later slices; use the GTK app for those workflows.
+when reachable. Restarting requires sign-in again. Remembered profiles, progress synchronization
+and admin are later slices; use the GTK app for the complete workflows.
+
+Home shows server-backed shelves, including saved resume items when available. Opening one
+selects the exact episode or release and supplies its saved position when you choose Play.
+Compose does not yet write new playback positions back to the server.
 
 To try linked-file playback in the Linux development client, launch with the libmpv adapter:
 
@@ -79,7 +94,24 @@ download. Choose audio or subtitles from the player's track menus; Back returns 
 The preview remembers the last position and selected source within the open Work, not across
 client restarts or devices.
 
-### Local visual review
+### Manual review with Shadow's persistent catalog
+
+Use the existing local catalog for hands-on UI review. Stop the disposable preview first if it
+is running. Start the stack and client in separate terminals:
+
+```sh
+devenv --profile browser up
+devenv --profile compose shell -- bash bin/nahhasio-compose-playback-proof --local-catalog
+```
+
+React is at `http://127.0.0.1:23110/`. Compose opens the same local server at
+`http://127.0.0.1:23103`; sign in with your existing local account. This is the persistent
+development catalog, not the family server. The Compose launcher enables linked-file playback
+but does not register media or configure providers.
+On Niri, the Gradle launch configures AWT for the non-reparenting XWayland bridge so the
+Compose surface follows window resizes and fullscreen. This does not change the desktop session.
+
+### Disposable visual fixture
 
 ```sh
 devenv --profile compose shell -- bash bin/test-compose-viewer --preview

@@ -240,17 +240,39 @@ class DesktopViewerServerTest {
         val poster = assertNotNull(result.poster)
         assertTrue(withContext(Dispatchers.Main) { viewer.artwork(poster.id, 320)?.isNotEmpty() == true })
 
-        withContext(Dispatchers.Main) { viewer.openWork(result.id) }
+        withContext(Dispatchers.Main) {
+            viewer.browse("رحلة القمر", options = BrowseOptions(view = BrowseView.Installments, group = BrowseGroup.Year))
+        }
+        val installmentBrowse = viewer.idle().browse
+        val installmentPage = assertNotNull(installmentBrowse.page)
+        val entry = installmentPage.items.single()
+        val installment = assertNotNull(entry.installment)
+        assertEquals(result.id, installment.workId)
+        assertEquals("موسم تجريبي من ثلاث حلقات.", installment.summary)
+        assertEquals("2024", entry.groupKey)
+        assertEquals(1, installmentPage.groups.orEmpty().single().count)
+
+        withContext(Dispatchers.Main) { viewer.openWork(result.id, installment.id) }
         val workState = viewer.idle()
         assertNull(workState.error)
         val work = assertNotNull(workState.work?.detail)
+        assertEquals(installment.id, workState.work?.installmentId)
         val episode = work.installments.single().episodes.first()
         withContext(Dispatchers.Main) { viewer.openEpisode(episode.id) }
         assertEquals(episode.id, viewer.state.value.work?.episode?.id)
         withContext(Dispatchers.Main) { viewer.back() }
         assertEquals(work.id, viewer.state.value.work?.id)
         withContext(Dispatchers.Main) { viewer.back() }
-        assertEquals(filtered.browse, viewer.state.value.browse)
+        assertEquals(installmentBrowse, viewer.state.value.browse)
+        withContext(Dispatchers.Main) { viewer.setBrowseWatched(entry) }
+        val marked = viewer.idle()
+        assertNull(marked.error)
+        val markedEntry = assertNotNull(marked.browse.page).items.single()
+        assertEquals("watched", markedEntry.watchState)
+        withContext(Dispatchers.Main) { viewer.setBrowseWatched(markedEntry) }
+        val unmarked = viewer.idle()
+        assertNull(unmarked.error)
+        assertEquals("unwatched", assertNotNull(unmarked.browse.page).items.single().watchState)
         withContext(Dispatchers.Main) { viewer.logout() }
         val signedOut = viewer.idle()
         assertNull(signedOut.error)

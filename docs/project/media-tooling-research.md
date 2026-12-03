@@ -15,6 +15,38 @@ behavior was reviewed from documentation and source. No service was configured o
 | **NuvioHub Tools & Utilities** | Setup wizards, account/profile management, collection editors, formatters/badges, device tools and skip databases are all distinct categories. Use them as workflow references for server-managed presets, collection authoring, status display and device onboarding. The Markdown source supplied the listing when the hosted page was unavailable in the research tool. [NuvioHub tools source](https://github.com/jollran2005/NuvioHub/blob/main/docs/tools-utilities.md)                                                    |
 | **Adjacent references**        | FMHY Video Tools, NuvioHub's add-ons/guides, the official Stremio protocol, Nuvio's import formats, Jellyfin's NFO docs and tool maintainers supplied candidate details. These identify formats and workflows. Individual API suitability is tracked in the [API register](media-api-register.md). [FMHY Video Tools](https://fmhy.net/video-tools) · [NuvioHub add-ons](https://github.com/jollran2005/NuvioHub/blob/main/docs/addons.md) · [NuvioHub guides](https://github.com/jollran2005/NuvioHub/blob/main/docs/guides.md) |
 
+## Nuvio card interactions
+
+[Nuvio Desktop `2d7f9d9`](https://github.com/NuvioMedia/NuvioDesktop/tree/2d7f9d981519112e770d02182b1de44d2cb80682)
+separates the resting shelf card, delayed viewport-clamped hover popup, and full-screen
+action overlay. `ShelfComponents.kt` keeps hover transforms in graphics layers.
+`PosterLift.kt` and `PosterZoomActionOverlay.kt` separate the poster's travel from backdrop
+and action timing; navigation transitions are a different concern. Nahhasio reuses its own
+decoded bitmap and measured bounds rather than copying the upstream graphics capture,
+navigation, trailer, or tracking implementations. React remains the reference for badges
+and the Browse display drawer.
+
+## Jelly navigation and glass rendering
+
+The [pinned Nuvio Desktop study](https://github.com/NuvioMedia/NuvioDesktop/tree/4e513169e03d1080daf41f80c709a612d9f3cc06)
+separates tab targets and accessibility, RTL drag mapping, spring motion and pill drawing
+from platform materials. The desktop wrapper supports adaptive labels and a Haze backdrop;
+Android combines Haze with a RuntimeShader on eligible devices and has a simpler fallback.
+The settings preview compares compact, expanded, adaptive and classic treatments. No
+GPLv3 Nuvio code or shader was copied.
+
+- [Haze 2.2.0](https://github.com/chrisbanes/haze/releases/tag/2.2.0), Apache-2.0: the
+  source-backed Glass module supports refraction and Android and desktop fallbacks. Its source
+  pin uses the same Kotlin and Compose versions as Nahhasio. Use only its core and Glass
+  modules for the compact bar. Keep navigation semantics and motion independent of the renderer.
+- [AndroidLiquidGlass / Backdrop 2.0.2](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.2),
+  Apache-2.0: it targets desktop and Apple platforms as well as Android. Its sample composes
+  lens, blur, vibrancy, lighting and drag; the library does not ship a ready-made tab bar.
+  Keep it as an alternative if Haze fails device or performance acceptance; do not carry both.
+
+Use the [Compose navigation direction](compose-migration.md#adaptive-navigation-direction) for
+the placement, motion, and rollout decisions.
+
 ## Nuvio Desktop and Nahhasio technology
 
 The refreshed player review used

@@ -1,5 +1,7 @@
 package io.nahhasio.client
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -25,11 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,10 +40,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +54,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -79,12 +83,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.unit.sp
 import io.nahhasio.client.api.model.Artwork
 import io.nahhasio.client.api.model.WorkDetail
@@ -135,24 +140,53 @@ private fun ViewerContents(
         player(state.playback, state.playbackStart, model::reportPosition, model::back)
         return
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent {
-        if (it.type == KeyEventType.KeyDown && it.key == Key.K && (it.isCtrlPressed || it.isMetaPressed)) {
-            search()
-            true
-        } else false
-    }) {
-        val bottom = ViewerLayout(maxWidth, maxHeight).compactNavigation
-        BoxWithConstraints(
-            Modifier.fillMaxSize().padding(start = if (bottom) 0.dp else viewerRailWidth + 1.dp, bottom = if (bottom) 54.dp else 0.dp),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Catalog(state, model, decodeImage, ViewerLayout(maxWidth, maxHeight), player != null,
-                grid, workList, episodeList, query, { query = it.take(100) }, searchFocus,
-                returnFocus, { returnFocus = it }, searchRequest != handledSearch, { handledSearch = searchRequest },
-                display, { display = it })
-        }
-        Box(Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.CenterStart)) {
-            ViewerNavigation(state, model, brand, bottom, search)
+    var keyboardNavigation by remember { mutableStateOf(false) }
+    CardOverlayHost {
+        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press || (event.type == PointerEventType.Move &&
+                                event.changes.any { it.type == PointerType.Mouse })) {
+                            keyboardNavigation = false
+                        }
+                    }
+                }
+            }.onPreviewKeyEvent {
+            if (it.type == KeyEventType.KeyDown && when (it.key) {
+                    Key.Tab, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Menu, Key.F10 -> true
+                    else -> false
+                }) keyboardNavigation = true
+            if (it.type == KeyEventType.KeyDown && it.key == Key.K && (it.isCtrlPressed || it.isMetaPressed)) {
+                search()
+                true
+            } else false
+        }) {
+            val bottom = ViewerLayout(maxWidth, maxHeight).compactNavigation
+            val overlayBar = bottom && state.work == null
+            val haze = if (overlayBar) rememberHazeState() else null
+            BoxWithConstraints(
+                Modifier.fillMaxSize().padding(
+                    start = if (bottom) 0.dp else viewerRailWidth + 1.dp,
+                    bottom = if (bottom && !overlayBar) floatingBarClearance else 0.dp,
+                ).then(if (haze != null) Modifier.hazeSource(haze) else Modifier),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                val layout = ViewerLayout(maxWidth, maxHeight)
+                CompositionLocalProvider(
+                    LocalViewerKeyboardNavigation provides keyboardNavigation,
+                    LocalFloatingBarClearance provides if (overlayBar) floatingBarClearance else 0.dp,
+                ) {
+                    Catalog(state, model, decodeImage, layout, player != null,
+                        grid, workList, episodeList, query, { query = it.take(100) }, searchFocus,
+                        returnFocus, { returnFocus = it }, searchRequest != handledSearch, { handledSearch = searchRequest },
+                        display, { display = it })
+                }
+            }
+            Box(Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.CenterStart)) {
+                ViewerNavigation(state, model, brand, bottom, keyboardNavigation, haze)
+            }
         }
     }
 }
@@ -190,9 +224,9 @@ private fun Catalog(
                     layout = layout, searchFocus = searchFocus, returnFocus = returnFocus,
                     display = display, changeDisplay = changeDisplay,
                     focused = { setReturnFocus(null) },
-                    openWork = { id ->
-                        setReturnFocus(id)
-                        model.openWork(id)
+                    openWork = { entry, showReleases ->
+                        setReturnFocus(entry.browseKey)
+                        model.openWork(entry.work.id, entry.installment?.id, showReleases)
                     },
                 )
                 LaunchedEffect(pendingSearch) {
@@ -216,9 +250,12 @@ private fun Catalog(
             state.error?.let { Status(it.message, error = true) }
             if (route.detail == null && !state.busy) {
                 WorkBack(model::back)
-                TextButton(onClick = { model.openWork(route.id) }) { Text("إعادة المحاولة") }
+                TextButton(onClick = { model.openWork(route.id, route.installmentId, route.showReleases) }) { Text("إعادة المحاولة") }
             }
             route.detail?.let { detail ->
+                if (route.showReleases && route.episode == null) {
+                    Box(Modifier.padding(horizontal = layout.gutter, vertical = 10.dp)) { WorkBack(model::back) }
+                }
                 Work(detail, route, model, decodeImage, layout, workList, episodeList, canPlay)
             }
         }
@@ -281,146 +318,108 @@ private fun SignIn(
     model: ViewerViewModel,
     layout: ViewerLayout,
 ) {
-    var entering by remember(library.origin) { mutableStateOf(false) }
     var email by remember(library.origin) { mutableStateOf("") }
     var password by remember(library.origin) { mutableStateOf("") }
-    var restoreEntryFocus by remember(library.origin) { mutableStateOf(false) }
-    val emailFocus = remember { FocusRequester() }
-    val entryFocus = remember { FocusRequester() }
+    var showPassword by remember(library.origin) { mutableStateOf(false) }
+    val canSubmit = !state.busy && email.isNotBlank() && password.isNotEmpty()
     val submit = {
-        if (!state.busy && email.isNotBlank() && password.isNotEmpty()) {
+        if (canSubmit) {
             model.login(email, password)
             password = ""
+            showPassword = false
         }
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val fieldShape = RoundedCornerShape(14.dp)
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = Color(0xBC151720),
+        unfocusedContainerColor = Color(0x99151822),
+        disabledContainerColor = Color(0x99151822),
+        unfocusedBorderColor = viewerLine,
+        focusedBorderColor = Color(0xFFA8A1FF),
+        focusedLabelColor = Color(0xFFC9C3FF),
+    )
     BoxWithConstraints(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
-        Color(0xFF08202C), Color(0xFF060B10), Color(0xFF0C101A),
-    )))) {
-        val headlineGap = if (layout.short) 12.dp else 28.dp
-        val minimumHeight = maxHeight
-        LazyColumn(horizontalAlignment = Alignment.CenterHorizontally) {
-            item {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(min = minimumHeight).padding(
-                        horizontal = if (layout.narrow) 20.dp else 40.dp,
-                        vertical = if (layout.short) 12.dp else 24.dp,
-                    ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("مكتبتنا. حكايات تجمعنا.", Modifier.align(Alignment.Start),
-                        color = muted, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.weight(1f).heightIn(min = 14.dp))
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(headlineGap),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            if (brand != null) Image(brand, null, Modifier.size(if (layout.short) 44.dp else 60.dp))
-                            Text("نحّاسيو", style = MaterialTheme.typography.headlineLarge)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("من يشاهد؟", Modifier.semantics { heading() },
-                                style = if (layout.short) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge)
-                            Text("سجّل الدخول إلى المكتبة.", color = muted, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Spacer(Modifier.height(if (layout.short) 0.dp else 12.dp))
-                        Button(onClick = { entering = true }, modifier = Modifier.focusRequester(entryFocus), enabled = !state.busy) {
-                            Text("الدخول بالبريد الإلكتروني")
-                        }
-                        if (!entering) state.error?.let { Status(it.message, error = true) }
-                    }
-                    Spacer(Modifier.weight(1f).heightIn(min = 18.dp))
-                    Surface(
-                        modifier = Modifier.widthIn(max = 384.dp).fillMaxWidth(),
-                        color = Color(0x850A0A0A), shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, viewerLine),
-                    ) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                ViewerIcon(ViewerGlyph.Server, muted)
-                                Column(Modifier.weight(1f)) {
-                                    Text("⁨${library.name}⁩", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("⁦${library.origin}⁩", color = muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                TextButton(onClick = model::changeLibrary, enabled = !state.busy) { Text("تغيير", color = MaterialTheme.colorScheme.onSurface) }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ViewerIcon(ViewerGlyph.Check, Color(0xFF6DD4A0), Modifier.size(15.dp))
-                                Text("المكتبة المختارة", color = muted, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(if (layout.short) 8.dp else 18.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        ViewerIcon(ViewerGlyph.Lock, muted, Modifier.size(15.dp))
-                        Text("بيانات الدخول لا تُحفظ على هذا الجهاز.", color = muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-    }
-    fun closeForm() {
-        if (!state.busy) {
-            password = ""
-            restoreEntryFocus = true
-            entering = false
-        }
-    }
-    LaunchedEffect(restoreEntryFocus) {
-        if (restoreEntryFocus) {
-            entryFocus.requestFocus()
-            restoreEntryFocus = false
-        }
-    }
-    if (entering) {
-        Dialog(onDismissRequest = ::closeForm, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(
-                Modifier.padding(16.dp).widthIn(max = 384.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, viewerLine),
+        Color(0xFF102631), Color(0xFF121121), Color(0xFF080A10),
+    ))).imePadding()) {
+        val viewportHeight = maxHeight
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = viewportHeight)
+                .padding(horizontal = 24.dp, vertical = if (layout.short) 18.dp else 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Column(
+                Modifier.widthIn(max = 408.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                LazyColumn(
-                    Modifier.imePadding(), contentPadding = PaddingValues(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    item {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.size(44.dp).background(Color(0xFF2C274C), CircleShape), contentAlignment = Alignment.Center) {
-                                ViewerIcon(ViewerGlyph.Mail, Color(0xFFBCB4FF))
-                            }
-                            Text("تسجيل الدخول", style = MaterialTheme.typography.headlineSmall)
-                            Text("أدخل بيانات حسابك في المكتبة.", color = muted, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    item {
-                        OutlinedTextField(
-                            email, { email = it.take(254) }, Modifier.fillMaxWidth().focusRequester(emailFocus),
-                            label = { Text("البريد الإلكتروني") }, enabled = !state.busy, singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-                        )
-                        LaunchedEffect(Unit) { emailFocus.requestFocus() }
-                    }
-                    item {
-                        OutlinedTextField(
-                            password, { password = it.take(256) }, Modifier.fillMaxWidth(),
-                            label = { Text("كلمة المرور") }, enabled = !state.busy, singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(onGo = { submit() }),
-                        )
-                    }
-                    state.error?.let { item { Status(it.message, error = true) } }
-                    item {
-                        Button(
-                            modifier = Modifier.fillMaxWidth().height(46.dp), onClick = submit,
-                            enabled = !state.busy && email.isNotBlank() && password.isNotEmpty(),
-                        ) { Text(if (state.busy) "جارٍ تسجيل الدخول…" else "دخول المكتبة") }
-                        TextButton(onClick = ::closeForm, Modifier.fillMaxWidth(), enabled = !state.busy) { Text("العودة") }
+                    if (brand != null) Image(brand, null, Modifier.size(if (layout.short) 38.dp else 48.dp))
+                    Text("نحّاسيو", style = MaterialTheme.typography.headlineMedium)
+                }
+                Spacer(Modifier.height(if (layout.short) 0.dp else 10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("تسجيل الدخول", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+                    Text("مكتبتنا. حكايات تجمعنا.", color = muted, style = MaterialTheme.typography.bodyMedium)
+                }
+                val inputText = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
+                OutlinedTextField(
+                    email, { email = it.take(254) }, Modifier.fillMaxWidth(),
+                    label = { Text("البريد الإلكتروني") }, enabled = !state.busy, singleLine = true,
+                    shape = fieldShape, colors = fieldColors, textStyle = inputText,
+                    leadingIcon = { ViewerIcon(ViewerGlyph.Mail, muted) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                )
+                OutlinedTextField(
+                    password, { password = it.take(256) }, Modifier.fillMaxWidth(),
+                    label = { Text("كلمة المرور") }, enabled = !state.busy, singleLine = true,
+                    shape = fieldShape, colors = fieldColors, textStyle = inputText,
+                    leadingIcon = { ViewerIcon(ViewerGlyph.Lock, muted) },
+                    trailingIcon = {
+                        if (password.isNotEmpty()) TextButton(
+                            onClick = { showPassword = !showPassword }, enabled = !state.busy,
+                            modifier = Modifier.semantics { contentDescription = if (showPassword) "إخفاء كلمة المرور" else "إظهار كلمة المرور" },
+                        ) { Text(if (showPassword) "إخفاء" else "إظهار", color = Color(0xFFC9C3FF)) }
+                    },
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { submit() }),
+                )
+                state.error?.let {
+                    Surface(color = Color(0xFF301E28), shape = fieldShape) {
+                        Text(it.message, Modifier.fillMaxWidth().padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                            color = Color(0xFFFFB8BF), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+                Button(
+                    modifier = Modifier.fillMaxWidth().height(50.dp), onClick = submit, enabled = canSubmit,
+                    shape = fieldShape,
+                ) { Text(if (state.busy) "جارٍ تسجيل الدخول…" else "دخول المكتبة") }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(), color = Color(0x990B0D14),
+                    shape = fieldShape, border = BorderStroke(1.dp, viewerLine),
+                ) {
+                    Row(
+                        Modifier.padding(start = 14.dp, end = 5.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ViewerIcon(ViewerGlyph.Server, muted)
+                        Column(Modifier.weight(1f)) {
+                            Text("⁨${library.name}⁩", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("⁦${library.origin}⁩", color = muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        TextButton(onClick = model::changeLibrary, enabled = !state.busy) {
+                            Text("تغيير", color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+                Text("كلمة مرورك لا تُحفظ على هذا الجهاز.", Modifier.align(Alignment.CenterHorizontally),
+                    color = muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             }
         }
     }
@@ -431,166 +430,6 @@ private fun WorkBack(back: () -> Unit, label: String = "العودة إلى ال
     ViewerPill(onClick = back) {
         ViewerIcon(ViewerGlyph.Back, MaterialTheme.colorScheme.onSurface, Modifier.size(16.dp))
         Text(label, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun Home(state: ViewerState, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, layout: ViewerLayout) {
-    val featured = state.home?.featured.orEmpty()
-    val hero = featured.firstOrNull()
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        if (hero != null) {
-            item {
-                Box(Modifier.fillMaxWidth().height(layout.heroHeight + 60.dp), contentAlignment = Alignment.BottomStart) {
-                    CatalogArtwork(hero.banner ?: hero.poster, if (layout.wide) 1280 else 640,
-                        Modifier.matchParentSize(), model, decodeImage, rounded = false)
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF0A0A0A)))))
-                    Column(Modifier.padding(layout.gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("مختارات المكتبة", style = MaterialTheme.typography.labelLarge)
-                        Text("⁨${hero.titleAr?.takeIf(String::isNotBlank) ?: hero.canonicalTitle}⁩", style = MaterialTheme.typography.headlineLarge)
-                        Button(onClick = { model.openWork(hero.id) }) { Text("عرض العمل") }
-                    }
-                }
-            }
-        }
-        item {
-            Column(Modifier.padding(horizontal = layout.gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (state.busy) Status("جارٍ تحميل الرئيسية…")
-                state.error?.let {
-                    Status(it.message, error = true)
-                    TextButton(onClick = { model.navigate(ViewerDestination.Home) }) { Text("إعادة المحاولة") }
-                }
-                if (featured.isNotEmpty()) {
-                    Text("مختارات المكتبة", style = MaterialTheme.typography.headlineSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (work in featured) CatalogCard(work, model, decodeImage, BrowseDisplay(), Modifier.width(128.dp)) {
-                            model.openWork(work.id)
-                        }
-                    }
-                }
-                TextButton(onClick = { model.navigate(ViewerDestination.Browse) }) { Text("تصفّح المكتبة") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Browse(
-    state: ViewerState,
-    model: ViewerViewModel,
-    grid: LazyGridState,
-    query: String,
-    changeQuery: (String) -> Unit,
-    decodeImage: (ByteArray) -> ImageBitmap?,
-    layout: ViewerLayout,
-    searchFocus: FocusRequester,
-    returnFocus: String?,
-    focused: () -> Unit,
-    display: BrowseDisplay,
-    changeDisplay: (BrowseDisplay) -> Unit,
-    openWork: (String) -> Unit,
-) {
-    val current = state.browse
-    val page = current.page
-    val search = { model.browse(query) }
-    val searchField: @Composable (Modifier) -> Unit = { modifier ->
-        androidx.compose.foundation.text.BasicTextField(
-            query, changeQuery, modifier.focusRequester(searchFocus),
-            singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { search() }),
-            decorationBox = { input ->
-                Row(
-                    Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, viewerLine, CircleShape).padding(horizontal = 13.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(24.dp).clickable(onClick = search).semantics { contentDescription = "بحث" },
-                        contentAlignment = Alignment.Center) {
-                        ViewerIcon(ViewerGlyph.Search, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(17.dp))
-                    }
-                    Box(Modifier.weight(1f).semantics { contentDescription = "ابحث في النتائج" }) {
-                        if (query.isBlank()) Text("ابحث في النتائج…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        input()
-                    }
-                }
-            },
-        )
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(display.minimumWidth(layout)),
-        state = grid,
-        contentPadding = PaddingValues(horizontal = layout.gutter, vertical = if (layout.short) 12.dp else 34.dp),
-        horizontalArrangement = Arrangement.spacedBy(layout.posterGap),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        item(key = "browse-header", span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("تصفّح المكتبة", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        page?.let {
-                            Text("⁦${it.total}⁩ عمل", Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
-                                .padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                        }
-                    }
-                    if (!layout.narrow) searchField(Modifier.weight(1f))
-                }
-                if (layout.narrow) searchField(Modifier.fillMaxWidth())
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ViewerChoice(current.options.watch, BrowseWatch.entries, BrowseWatch::label, Modifier.width(160.dp)) {
-                        model.browse(query, options = current.options.copy(watch = it))
-                    }
-                    ViewerChoice(current.options.sort, BrowseSort.entries, BrowseSort::label, Modifier.width(164.dp)) {
-                        model.browse(query, options = current.options.copy(sort = it))
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    BrowseDisplaySettings(display, changeDisplay)
-                }
-                if (state.busy) Status("جارٍ تحميل المحتوى…")
-                state.error?.let { Status(it.message, error = true) }
-                if (page == null && !state.busy) TextButton(onClick = search) { Text("إعادة المحاولة") }
-                if (page?.items?.isEmpty() == true && !state.busy) Status("لا توجد نتائج.")
-                if (!layout.short && !layout.narrow) Spacer(Modifier.height(12.dp))
-            }
-        }
-        items(page?.items.orEmpty(), key = { it.work.id }) { entry ->
-            val work = entry.work
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(returnFocus) {
-                if (returnFocus == work.id) {
-                    focus.requestFocus()
-                    focused()
-                }
-            }
-            CatalogCard(work, model, decodeImage, display, Modifier.focusRequester(focus),
-                entry = entry, enabled = !state.busy) { openWork(work.id) }
-        }
-        if (page != null && (page.page > 1 || page.page.toLong() * browsePageSize < page.total)) {
-            item(key = "browse-pages", span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = { model.browse(current.query, page.page - 1) },
-                        enabled = !state.busy && page.page > 1,
-                    ) { Text("السابق") }
-                    Text("صفحة ⁦${page.page}⁩")
-                    TextButton(
-                        onClick = { model.browse(current.query, page.page + 1) },
-                        enabled = !state.busy && page.page.toLong() * browsePageSize < page.total,
-                    ) { Text("التالي") }
-                }
-            }
-        }
     }
 }
 
@@ -607,7 +446,9 @@ private fun Work(
 ) {
     val episode = route.episode
     val title = detail.titleAr?.takeIf { it.isNotBlank() } ?: detail.canonicalTitle
-    val selectedPart = if (episode == null) detail.installments.singleOrNull()
+    val selectedPart = if (episode == null) {
+        detail.installments.find { it.id == route.installmentId } ?: detail.installments.singleOrNull()
+    }
     else detail.installments.find { part -> part.episodes.any { it.id == episode.id } }
     val playTarget = selectedPart?.takeIf {
         canPlay && (episode?.hasMediaFile ?: it.hasMediaFile) &&
@@ -616,7 +457,8 @@ private fun Work(
     val torrentTarget = selectedPart?.takeIf {
         canPlay && detail.playbackPolicy?.value != "files-only" && LinkedTarget.from(detail, it.id, episode?.id) != null
     }
-    val firstEpisode = detail.installments.firstNotNullOfOrNull { it.episodes.firstOrNull() }
+    val firstEpisode = if (route.installmentId != null) selectedPart?.episodes?.firstOrNull()
+    else detail.installments.firstNotNullOfOrNull { it.episodes.firstOrNull() }
     val facts = listOfNotNull(
         (episode?.classification?.age ?: detail.age).takeIf { it.isNotBlank() }?.let { if (it == "all") "للجميع" else "⁦$it⁩" },
         (episode?.releaseDate ?: detail.releaseYear?.toString())?.let { "⁦$it⁩" },
@@ -625,7 +467,7 @@ private fun Work(
     )
     val heroArt = if (episode == null) detail.banner ?: detail.poster else episode.still ?: detail.banner
     val insets = if (layout.narrow) 20.dp else if (layout.wide) 56.dp else 40.dp
-    val summary = (episode?.summary ?: detail.summary).ifBlank { "لا يوجد ملخص." }
+    val summary = (episode?.summary ?: selectedPart?.summary?.takeIf { route.installmentId != null && it.isNotBlank() } ?: detail.summary).ifBlank { "لا يوجد ملخص." }
     val genres = detail.genres.take(6).map { it.labelAr.ifBlank { it.labelEn } }
     var info by remember(detail.id) { mutableStateOf<WorkInfo?>(null) }
     info?.let { active ->
@@ -676,6 +518,9 @@ private fun Work(
             }
         }
     }
+    LaunchedEffect(route.id, route.showReleases) {
+        if (route.showReleases && detail.installments.isNotEmpty()) workList.scrollToItem(2)
+    }
     LazyColumn(
         state = if (episode == null) workList else episodeList,
         modifier = Modifier.fillMaxSize(),
@@ -715,8 +560,8 @@ private fun Work(
                         if (episode != null) {
                             Text("⁨$title⁩", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
                         }
-                        val heroTitle = if (episode == null) title else episode.title?.takeIf { it.isNotBlank() } ?: episodeLabel(episode.number)
-                        val logo = detail.logo?.takeIf { episode == null }
+                        val heroTitle = if (episode == null) selectedPart?.title?.takeIf { route.installmentId != null && it.isNotBlank() } ?: title else episode.title?.takeIf { it.isNotBlank() } ?: episodeLabel(episode.number)
+                        val logo = detail.logo?.takeIf { episode == null && route.installmentId == null }
                         if (logo != null) {
                             CatalogArtwork(
                                 logo, 640, Modifier.widthIn(max = 330.dp).fillMaxWidth().height(100.dp).semantics { contentDescription = title },
@@ -772,7 +617,8 @@ private fun Work(
             }
         }
         if (episode == null) {
-            detail.installments.forEach { part ->
+            val visibleParts = if (route.installmentId == null) detail.installments else listOfNotNull(selectedPart)
+            visibleParts.forEach { part ->
                 item(key = "part-${part.id}") {
                     Column(Modifier.padding(horizontal = insets), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -853,18 +699,23 @@ internal fun CatalogArtwork(
     scale: ContentScale = ContentScale.Crop,
     imageModifier: Modifier = Modifier,
 ) {
-    val bitmap by produceState<ImageBitmap?>(null, artwork?.id, width) {
-        value = null
-        val bytes = artwork?.let { model.artwork(it.id, width) }
-        if (bytes != null) value = withContext(Dispatchers.Default) { decodeImage(bytes) }
-    }
+    val bitmap by rememberCatalogBitmap(artwork, width, model, decodeImage)
     Box(modifier.then(if (rounded) Modifier.clip(RoundedCornerShape(10.dp)) else Modifier).background(if (scale == ContentScale.Fit) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant)) {
         bitmap?.let { Image(it, null, Modifier.fillMaxSize().then(imageModifier), contentScale = scale) }
     }
 }
 
 @Composable
-private fun Status(message: String, error: Boolean = false) {
+internal fun rememberCatalogBitmap(
+    artwork: Artwork?, width: Int, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+) = produceState<ImageBitmap?>(null, artwork?.id, width) {
+    value = null
+    val bytes = artwork?.let { model.artwork(it.id, width) }
+    if (bytes != null) value = withContext(Dispatchers.Default) { decodeImage(bytes) }
+}
+
+@Composable
+internal fun Status(message: String, error: Boolean = false) {
     Text(
         message,
         Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },

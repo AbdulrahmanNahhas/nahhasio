@@ -18,6 +18,7 @@ VIEWER_PATHS = (
     "/api/v1/catalog/browse",
     "/api/v1/catalog/home",
     "/api/v1/works/{id}",
+    "/api/v1/works/{id}/watched",
     "/api/v1/artwork/{id}",
     "/api/v1/works/{id}/media",
     "/api/v1/media/{id}/content",
@@ -86,8 +87,9 @@ def viewer_contract(document):
     if reviewed_header in parameters:
         parameters.remove(reviewed_header)
     installment = schemas["UpcomingInstallment"]
-    if "banner" not in installment["required"]:
-        installment["properties"].pop("banner", None)
+    for optional_addition in ("banner", "summary"):
+        if optional_addition not in installment["required"]:
+            installment["properties"].pop(optional_addition, None)
     security = {
         "default": document.get("security"),
         "schemes": document["components"]["securitySchemes"],

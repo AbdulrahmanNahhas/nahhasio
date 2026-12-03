@@ -2,8 +2,9 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# != 0 && ( $# != 2 || "$mode" != --playback-proof-smoke || ! -f "${2:-}" ) ]]; then
-  echo "Usage: bash bin/nahhasio-compose-playback-proof [--playback-proof-smoke GENERATED_VIDEO]" >&2
+if [[ $# != 0 && ( $# != 1 || "$mode" != --local-catalog ) &&
+      ( $# != 2 || "$mode" != --playback-proof-smoke || ! -f "${2:-}" ) ]]; then
+  echo "Usage: bash bin/nahhasio-compose-playback-proof [--local-catalog | --playback-proof-smoke GENERATED_VIDEO]" >&2
   exit 2
 fi
 
@@ -15,9 +16,11 @@ bash "$root/bin/build-compose-player" "$scratch/libnahhasio-playback-proof.so"
 
 export NAHHASIO_COMPOSE_PROOF_LIBRARY="$scratch/libnahhasio-playback-proof.so"
 args=()
-if [[ -n "$mode" ]]; then
+if [[ "$mode" == --playback-proof-smoke ]]; then
   export NAHHASIO_COMPOSE_PROOF_VIDEO
   NAHHASIO_COMPOSE_PROOF_VIDEO=$(realpath -- "$2")
+fi
+if [[ -n "$mode" ]]; then
   args+=("--args=$mode")
 fi
 # The X11 toolkit initializes the process locale from the environment. Configure

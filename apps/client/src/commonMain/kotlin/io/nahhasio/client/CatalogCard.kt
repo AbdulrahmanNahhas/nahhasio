@@ -1,13 +1,45 @@
 package io.nahhasio.client
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
+import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -31,43 +63,21 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.nahhasio.client.api.model.CatalogEntry
+import io.nahhasio.client.api.model.Artwork
 import io.nahhasio.client.api.model.WorkSummary
 import kotlinx.coroutines.delay
-
-internal enum class CardArtwork(val label: String, val ratio: Float) {
-    Poster("ملصقات", 2f / 3), Banner("صور عريضة", 16f / 9), Logo("شعارات", 16f / 9),
-}
-internal enum class CardDensity(val label: String, val offset: Int) {
-    Compact("مضغوط", -12), Normal("عادي", 0), Comfortable("واسع", 32),
-}
-internal data class BrowseDisplay(
-    val artwork: CardArtwork = CardArtwork.Poster,
-    val density: CardDensity = CardDensity.Normal,
-    val title: Boolean = true,
-    val metadata: Boolean = true,
-    val score: Boolean = true,
-    val status: Boolean = true,
-    val progress: Boolean = true,
-    val originalTitle: Boolean = false,
-    val borderless: Boolean = false,
-) {
-    fun minimumWidth(layout: ViewerLayout) = layout.posterMinWidth +
-        density.offset.dp + if (artwork != CardArtwork.Poster) 44.dp else 0.dp
-}
 
 internal fun watchFraction(watched: Int, released: Int): Float? =
     if (released <= 0) null else watched.coerceIn(0, released).toFloat() / released
 
-private fun statusLabel(status: String?) = when (status) {
+internal fun statusLabel(status: String?) = when (status) {
     "announced" -> "معلن"
     "airing" -> "يُعرض الآن"
     "ongoing" -> "مستمر"
@@ -76,13 +86,37 @@ private fun statusLabel(status: String?) = when (status) {
     "cancelled" -> "ملغى"
     else -> null
 }
+internal fun catalogTitle(work: WorkSummary, entry: CatalogEntry?, original: Boolean): String {
+    val parent = if (original) work.canonicalTitle else work.titleAr?.takeIf(String::isNotBlank) ?: work.canonicalTitle
+    val part = entry?.installment ?: return parent
+    return if (part.kind.value == "season") parent else part.title.ifBlank { parent }
+}
 
-private fun cardFacts(work: WorkSummary) = listOfNotNull(
-    work.releaseYear?.let { "⁦$it⁩" },
-    if (work.episodeCount > 0) "⁦${work.episodeCount}⁩ حلقة"
-    else if (work.format.value == "animated") "رسوم متحركة" else "تمثيل حي",
+internal fun catalogYear(work: WorkSummary, entry: CatalogEntry?) =
+    entry?.installment?.releaseDate?.take(4) ?: work.releaseYear?.toString()
+
+private fun cardFacts(work: WorkSummary, entry: CatalogEntry?) = listOfNotNull(
+    catalogYear(work, entry)?.let { "⁦$it⁩" },
+    entry?.installment?.let { part ->
+        if (part.kind.value == "season") part.title.takeIf(String::isNotBlank)?.let { "⁨$it⁩" } else when (part.kind.value) {
+            "movie" -> "فيلم"
+            else -> "إصدار خاص"
+        }
+    },
+    (entry?.installment?.episodeCount ?: work.episodeCount).takeIf { it > 0 }?.let { "⁦$it⁩ حلقة" }
+        ?: entry?.installment?.runtimeMinutes?.let { "⁦$it⁩ دقيقة" }
+        ?: if (entry?.installment == null) {
+            if (work.format.value == "animated") "رسوم متحركة" else "تمثيل حي"
+        } else null,
 ).joinToString(" · ")
 
+internal val LocalViewerKeyboardNavigation = compositionLocalOf { false }
+
+private const val hoverDwellMillis = 800L
+private const val hoverExitMillis = 140
+private const val hoverEnterMillis = 200
+
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun CatalogCard(
     work: WorkSummary,
@@ -92,55 +126,119 @@ internal fun CatalogCard(
     modifier: Modifier = Modifier,
     entry: CatalogEntry? = null,
     enabled: Boolean = true,
+    openReleases: (() -> Unit)? = null,
     open: () -> Unit,
 ) {
-    val title = if (display.originalTitle) work.canonicalTitle else work.titleAr?.takeIf(String::isNotBlank) ?: work.canonicalTitle
-    val facts = cardFacts(work)
+    val appearance = display.card
+    val part = entry?.installment
+    val title = catalogTitle(work, entry, appearance.originalTitle)
+    val facts = cardFacts(work, entry)
+    val poster = part?.poster ?: work.poster
+    val banner = if (part == null) work.banner else part.banner ?: part.poster ?: work.banner
+    val summary = part?.summary?.takeIf(String::isNotBlank) ?: work.summary
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
+    val keyboardNavigation = LocalViewerKeyboardNavigation.current
+    val focusManager = LocalFocusManager.current
+    val hoverInteraction = remember(work.id) { MutableInteractionSource() }
+    val pointerOnCard by hoverInteraction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    var context by remember(work.id) { mutableStateOf(false) }
+    val overlay = LocalCardOverlay.current
+    val token = remember { Any() }
+    val lifted = overlay?.isLifted(token) == true
+    var bounds by remember { mutableStateOf(Rect.Zero) }
     var preview by remember(work.id) { mutableStateOf(false) }
-    val showContext by rememberUpdatedState { if (enabled) context = true }
-    LaunchedEffect(hovered, enabled, context) {
-        preview = false
-        if (hovered && enabled && !context) {
-            delay(180)
-            preview = true
+    var leavingPreview by remember(work.id) { mutableStateOf(false) }
+    var scrolledAway by remember(work.id) { mutableStateOf(false) }
+    val windowInfo = LocalWindowInfo.current
+    val windowFocused = windowInfo.isWindowFocused
+    val hovered = pointerOnCard && !scrolledAway && !keyboardNavigation && windowFocused
+    val keyboardFocus = focused && keyboardNavigation && windowFocused
+    val popupInteraction = remember { MutableInteractionSource() }
+    val popupHovered by popupInteraction.collectIsHoveredAsState()
+    LaunchedEffect(hovered, popupHovered, enabled, overlay?.active == true, scrolledAway, windowFocused, keyboardNavigation) {
+        if (!enabled || overlay?.active == true || scrolledAway || !windowFocused || keyboardNavigation) {
+            preview = false
+            leavingPreview = false
+        }
+        else if (hovered || (preview && popupHovered)) {
+            leavingPreview = false
+            if (!preview) {
+                delay(hoverDwellMillis)
+                preview = true
+            }
+        } else if (preview) {
+            delay(100)
+            leavingPreview = true
+            delay(hoverExitMillis.toLong())
+            preview = false
         }
     }
-    val scale by animateFloatAsState(if (pressed) .98f else if (hovered) 1.055f else 1f, tween(170))
-    val reveal by animateFloatAsState(if (preview || (focused && !display.title)) 1f else 0f, tween(180))
-    val shape = RoundedCornerShape(17.dp)
+    val scale = animateFloatAsState(
+        if (pressed) .98f else if (hovered) 1.035f else 1f,
+        spring(dampingRatio = .86f, stiffness = 450f),
+    )
     val image = when (display.artwork) {
-        CardArtwork.Poster -> work.poster
-        CardArtwork.Banner -> work.banner ?: work.poster
+        CardArtwork.Poster -> poster
+        CardArtwork.Banner -> banner ?: poster
         CardArtwork.Logo -> work.logo
     }
-    val shade = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .94f)))
-    val stateBadge = if (display.status) statusLabel(entry?.status) else null
-    val score = work.score.rating?.takeIf { display.score }?.let { (kotlin.math.round(it * 10) / 10).toString() }
+    val stateBadge = if (appearance.status) statusLabel(entry?.status) else null
+    val score = (part?.score ?: work.score).rating?.takeIf { appearance.score }?.let { (it * 10).roundToInt() }
     val progress = entry?.watchProgress?.let { watchFraction(it.watchedReleasedUnits, it.releasedUnits) }
-        ?.takeIf { it > 0f && display.progress }
+        ?.takeIf { it > 0f && appearance.progress }
+    val bitmap by rememberCatalogBitmap(image, if (display.artwork == CardArtwork.Poster) 320 else 640, model, decodeImage)
+    val face = CardFace(bitmap, display.artwork, title, stateBadge, score, progress,
+        entry?.watchState?.takeIf { appearance.progress }, work.isPrivate, appearance.borderless && display.artwork == CardArtwork.Logo)
+    val cardFocus = remember { FocusRequester() }
+    val showContext by rememberUpdatedState {
+        if (enabled && bounds.width > 0 && overlay?.active != true) {
+            preview = false
+            overlay?.show(CardLift(
+                token, bounds, display.artwork.ratio,
+                if (display.artwork == CardArtwork.Poster) 270.dp else 420.dp,
+                title, facts,
+                actions = buildList {
+                    add(CardLiftAction("فتح العمل", ViewerGlyph.Browse, open))
+                    openReleases?.let { add(CardLiftAction("الحلقات والإصدارات", ViewerGlyph.Layers, it)) }
+                    add(CardLiftAction("حفظ في مكتبة الجهاز", ViewerGlyph.Plus, null))
+                    if (entry != null) {
+                        val label = if (entry.watchState == "watched") "إلغاء علامة المشاهدة" else "وضع علامة تمت مشاهدته"
+                        add(CardLiftAction(label, ViewerGlyph.Check) { model.setBrowseWatched(entry) })
+                    }
+                },
+                restoreFocus = { cardFocus.requestFocus() },
+                artwork = { CardArt(face, it) },
+            ))
+        }
+    }
+    val secondaryClick = remember { { showContext() } }
     Column(
-        modifier.onPreviewKeyEvent {
-            if (enabled && it.type == KeyEventType.KeyDown && it.isShiftPressed && it.key == Key.F10) {
+        modifier.focusRequester(cardFocus).onPreviewKeyEvent {
+            if (!enabled || it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if ((it.isShiftPressed && it.key == Key.F10) || it.key == Key.Menu) {
                 showContext()
                 true
-            } else false
-        }.pointerInput(work.id) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Main)
-                    if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed &&
-                        event.changes.any { !it.isConsumed }) {
-                        event.changes.forEach { it.consume() }
-                        showContext()
-                    }
+            } else if (it.isShiftPressed || it.isCtrlPressed || it.isAltPressed || it.isMetaPressed) {
+                false
+            } else {
+                val direction = when (it.key) {
+                    Key.DirectionUp -> FocusDirection.Up
+                    Key.DirectionDown -> FocusDirection.Down
+                    Key.DirectionLeft -> FocusDirection.Left
+                    Key.DirectionRight -> FocusDirection.Right
+                    else -> null
                 }
+                direction != null && focusManager.moveFocus(direction)
             }
-        }.hoverable(interaction, enabled)
+        }.cardSecondaryClick(secondaryClick)
+            .hoverable(hoverInteraction, enabled)
+            .onPointerEvent(PointerEventType.Move) { event ->
+                if (event.changes.any { it.type == PointerType.Mouse }) scrolledAway = false
+            }
+            .onPointerEvent(PointerEventType.Exit) { scrolledAway = false }
+            .onPointerEvent(PointerEventType.Scroll) { scrolledAway = true }
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .combinedClickable(
                 interactionSource = interaction, indication = null, enabled = enabled,
                 role = Role.Button, onClickLabel = "فتح العمل", onLongClickLabel = "خيارات العمل",
@@ -148,127 +246,238 @@ internal fun CatalogCard(
             ).semantics { contentDescription = title },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().aspectRatio(display.artwork.ratio),
-            shape = shape,
-            color = MaterialTheme.colorScheme.surface,
-            border = when {
-                focused -> BorderStroke(2.dp, Color(0xFFA8A1FF))
-                hovered -> BorderStroke(1.dp, Color.White.copy(alpha = .38f))
-                !display.borderless -> BorderStroke(1.dp, viewerLine)
-                else -> null
-            },
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                CatalogArtwork(
-                    image, if (display.artwork == CardArtwork.Poster) 320 else 640, Modifier.matchParentSize(),
-                    model, decodeImage, rounded = false,
-                    scale = if (display.artwork == CardArtwork.Logo) ContentScale.Fit else ContentScale.Crop,
-                    imageModifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
-                )
-                if (image == null) {
-                    Text("⁨$title⁩", Modifier.align(Alignment.Center).padding(10.dp), style = MaterialTheme.typography.titleMedium,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis)
-                }
-                Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (stateBadge != null) CardBadge(stateBadge) else Spacer(Modifier.width(0.dp))
-                    if (score != null) CardBadge("⁦★ $score⁩")
-                }
-                if (reveal > 0f && image != null) {
-                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { alpha = reveal }
-                        .background(shade).padding(start = 11.dp, end = 11.dp, top = 32.dp, bottom = 12.dp)
-                        .clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (!display.title) Text("⁨$title⁩", color = Color.White, style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (preview && work.summary.isNotBlank()) Text(work.summary, color = Color(0xFFE0DEE5),
-                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("عرض العمل", color = Color(0xFFD8D3FF), style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-                if (progress != null) {
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(Color(0xA0000000))
-                        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f) }) {
-                        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Color(0xFFA8A1FF)))
-                    }
-                }
+        Box(Modifier.fillMaxWidth().aspectRatio(display.artwork.ratio)
+            .onGloballyPositioned { bounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())) }) {
+            CardArt(face, Modifier.graphicsLayer {
+                alpha = if (lifted) 0f else 1f
+                scaleX = scale.value
+                scaleY = scale.value
+            }, emphasized = hovered || keyboardFocus)
+            if (preview && overlay?.active != true) {
+                CardHoverPreview(banner ?: poster, work.logo.takeIf { part == null }, title, facts, summary, score,
+                    model, decodeImage, popupInteraction, leavingPreview,
+                    watched = face.watch == "watched", open = { preview = false; open() },
+                    context = secondaryClick, onScroll = { scrolledAway = true })
             }
         }
-        if (display.title || display.metadata) {
+        if (stateBadge != null) Spacer(Modifier.height(6.dp))
+
+        if (appearance.title || appearance.metadata) {
             Column(Modifier.padding(horizontal = 2.dp)) {
-                if (display.title) Text("⁨$title⁩", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (display.metadata) Text(facts, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (appearance.title) Text("⁨$title⁩", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (appearance.metadata) Text(facts, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
-    if (context) {
-        AlertDialog(
-            onDismissRequest = { context = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(22.dp),
-            tonalElevation = 0.dp,
-            title = { Text("⁨$title⁩") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CatalogArtwork(work.banner ?: work.poster, 640,
-                        Modifier.fillMaxWidth().height(176.dp),
-                        model, decodeImage)
-                    Text(listOfNotNull(facts, statusLabel(entry?.status), score?.let { "⁦★ $it⁩" }).joinToString(" · "),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (work.summary.isNotBlank()) Text(work.summary, maxLines = 4, overflow = TextOverflow.Ellipsis)
+}
+
+private fun Modifier.cardSecondaryClick(action: () -> Unit) = pointerInput(action) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed &&
+                event.changes.any { !it.isConsumed }) {
+                event.changes.forEach { it.consume() }
+                action()
+            }
+        }
+    }
+}
+
+private data class CardFace(
+    val bitmap: ImageBitmap?, val kind: CardArtwork, val title: String, val status: String?,
+    val score: Int?, val progress: Float?, val watch: String?, val privateWork: Boolean, val borderless: Boolean,
+)
+
+private val cardSuccess = Color(0xFF6DD4A0)
+private val cardWarning = Color(0xFFE7C369)
+private fun statusTone(status: String) = when (status) {
+    "مكتمل", "صدر" -> cardSuccess
+    "مستمر", "يُعرض الآن" -> Color(0xFFA8A1FF)
+    "معلن" -> cardWarning
+    else -> Color(0xFFAAAAAA)
+}
+
+@Composable
+private fun CardArt(face: CardFace, modifier: Modifier = Modifier, emphasized: Boolean = false) {
+    val shape = RoundedCornerShape(17.dp)
+    val watchTone = when (face.watch) {
+        "watched" -> cardSuccess
+        "in-progress" -> cardWarning
+        else -> Color(0xFFA8A1FF)
+    }
+    Box(modifier.fillMaxWidth().aspectRatio(face.kind.ratio)) {
+        Box(Modifier.matchParentSize().clip(shape).background(
+            if (face.borderless && face.kind == CardArtwork.Logo) Color.Transparent else Color(0xFF19191D),
+        ).then(when {
+            emphasized -> Modifier.border(2.dp, watchTone, shape)
+            !face.borderless -> Modifier.border(1.dp, viewerLine, shape)
+            else -> Modifier
+        })) {
+            if (face.bitmap != null) Image(
+                face.bitmap, null, Modifier.fillMaxSize().then(
+                    if (face.kind == CardArtwork.Logo) Modifier.padding(12.dp) else Modifier,
+                ), contentScale = if (face.kind == CardArtwork.Logo) ContentScale.Fit else ContentScale.Crop,
+            ) else {
+                Text("⁨${face.title}⁩", Modifier.align(Alignment.Center).padding(10.dp), style = MaterialTheme.typography.titleMedium,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            }
+            if (face.score != null) {
+                val tone = when (face.score) {
+                    in 90..100 -> Color(0xFF6FC4FF)
+                    in 75..89 -> Color(0xFF46BF78)
+                    in 60..74 -> Color(0xFFED9746)
+                    else -> Color(0xFFF7857D)
                 }
-            },
-            confirmButton = { Button(onClick = { context = false; open() }) { Text("فتح العمل") } },
-            dismissButton = { TextButton(onClick = { context = false }) {
-                Text("إغلاق", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } },
-        )
-    }
-}
-
-@Composable
-private fun CardBadge(label: String) {
-    Text(label, Modifier.clip(CircleShape).background(Color(0xD51A1920)).padding(horizontal = 7.dp, vertical = 3.dp),
-        color = Color(0xFFF4F1FF), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-}
-
-@Composable
-internal fun BrowseDisplaySettings(display: BrowseDisplay, change: (BrowseDisplay) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        ViewerPill({ open = true }) {
-            Text("العرض", style = MaterialTheme.typography.labelLarge)
-            ViewerIcon(ViewerGlyph.Chevron, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(18.dp))
+                Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(34.dp)
+                    .clip(CircleShape).background(tone).semantics { contentDescription = "التقييم ${face.score} من 100" },
+                    contentAlignment = Alignment.Center) {
+                    Text("${face.score}", color = Color(0xFF140E06), fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            if (face.privateWork) Text("خاص", Modifier.align(Alignment.TopEnd)
+                .padding(8.dp).clip(CircleShape).background(Color(0xED17171A))
+                .padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+            if (face.watch != null || face.progress != null) {
+                val fraction = if (face.watch == "watched") 1f else face.progress ?: 0f
+                val label = when (face.watch) {
+                    "watched" -> "تمّت مشاهدته"
+                    "in-progress" -> "قيد المشاهدة"
+                    else -> "لم يُشاهَد"
+                }
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(Color(0xB7000000))
+                    .semantics {
+                        contentDescription = label
+                        progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                    }) {
+                    if (fraction > 0f) {
+                        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(watchTone))
+                    } else if (face.watch == "in-progress") {
+                        // A marker indicates activity without inventing a completion percentage.
+                        Box(Modifier.width(10.dp).fillMaxHeight().background(watchTone))
+                    }
+                }
+            }
         }
-        ViewerMenu(open, { open = false }) {
-            Text("مظهر البطاقات", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
-            ViewerChoice(display.artwork, CardArtwork.entries, CardArtwork::label, Modifier.width(220.dp).padding(horizontal = 8.dp)) {
-                change(display.copy(artwork = it))
+        face.status?.let { status ->
+            Row(Modifier.align(Alignment.BottomCenter).offset(y = 9.dp).clip(CircleShape)
+                .background(Color(0xFF252529)).border(1.dp, viewerLine, CircleShape)
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(statusTone(status)))
+                Text(status, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
-            Spacer(Modifier.height(6.dp))
-            ViewerChoice(display.density, CardDensity.entries, CardDensity::label, Modifier.width(220.dp).padding(horizontal = 8.dp)) {
-                change(display.copy(density = it))
-            }
-            Spacer(Modifier.height(6.dp))
-            HorizontalDivider(color = viewerLine)
-            DisplayToggle("العنوان", display.title) { change(display.copy(title = it)) }
-            DisplayToggle("العنوان الأصلي", display.originalTitle) { change(display.copy(originalTitle = it)) }
-            DisplayToggle("السنة ومعلومات العمل", display.metadata) { change(display.copy(metadata = it)) }
-            DisplayToggle("التقييم", display.score) { change(display.copy(score = it)) }
-            DisplayToggle("حالة الإصدار", display.status) { change(display.copy(status = it)) }
-            DisplayToggle("تقدّم المشاهدة", display.progress) { change(display.copy(progress = it)) }
-            DisplayToggle("بدون إطار", display.borderless) { change(display.copy(borderless = it)) }
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun DisplayToggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
-        trailingIcon = { Checkbox(value, onCheckedChange = null) },
-        onClick = { change(!value) },
-        modifier = Modifier.semantics { stateDescription = if (value) "مفعّل" else "غير مفعّل" },
+private fun CardHoverPreview(
+    artwork: Artwork?, logo: Artwork?, title: String, facts: String, summary: String, score: Int?,
+    model: ViewerViewModel,
+    decodeImage: (ByteArray) -> ImageBitmap?, interaction: MutableInteractionSource, leaving: Boolean,
+    watched: Boolean, open: () -> Unit, context: () -> Unit, onScroll: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val position = remember(density) {
+        with(density) { PosterPreviewPosition(16.dp.roundToPx(), 24.dp.roundToPx()) }
+    }
+    val window = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val width = (window - 32.dp).coerceIn(200.dp, 420.dp)
+    val background = Color(0xFF111112)
+    Popup(position, properties = PopupProperties(focusable = false)) {
+        var mounted by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { mounted = true }
+        val transition = updateTransition(mounted && !leaving)
+        val opacity = transition.animateFloat(
+            transitionSpec = { if (targetState) tween(hoverEnterMillis, easing = LinearOutSlowInEasing) else tween(hoverExitMillis) },
+        ) { if (it) 1f else 0f }
+        val scale = transition.animateFloat(
+            transitionSpec = { if (targetState) tween(hoverEnterMillis, easing = FastOutSlowInEasing) else tween(hoverExitMillis) },
+        ) { if (it) 1f else if (mounted) .97f else .90f }
+        val slide = transition.animateFloat(
+            transitionSpec = { if (targetState) tween(hoverEnterMillis, easing = LinearOutSlowInEasing) else tween(hoverExitMillis) },
+        ) { if (it) 0f else if (mounted) 1f / 32f else 1f / 18f }
+        Surface(
+            Modifier.width(width).hoverable(interaction)
+                .onPointerEvent(PointerEventType.Scroll) { onScroll() }
+                .graphicsLayer {
+                    alpha = opacity.value
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    translationY = size.height * slide.value
+                }
+                .pointerHoverIcon(PointerIcon.Hand).focusProperties { canFocus = false }.cardSecondaryClick(context)
+                .clickable(interactionSource = null, indication = null, onClick = open),
+            shape = RoundedCornerShape(20.dp), color = background,
+            border = BorderStroke(1.dp, viewerLine), shadowElevation = 22.dp,
+        ) {
+            Column {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9), contentAlignment = Alignment.BottomStart) {
+                    CatalogArtwork(artwork, 640, Modifier.matchParentSize(), model, decodeImage,
+                        rounded = false, scale = ContentScale.Crop)
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                        0f to Color.Transparent, .58f to background.copy(alpha = .08f), 1f to background.copy(alpha = .94f),
+                    )))
+                    val bitmap by rememberCatalogBitmap(logo, 320, model, decodeImage)
+                    if (bitmap != null) {
+                        Image(checkNotNull(bitmap), title, Modifier.padding(start = 18.dp, bottom = 14.dp).width(180.dp).height(52.dp),
+                            alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
+                    } else {
+                        Text("⁨$title⁩", Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                            style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (watched) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(28.dp).clip(CircleShape)
+                            .background(background.copy(alpha = .92f)).semantics { contentDescription = "تمت مشاهدته" },
+                            contentAlignment = Alignment.Center) {
+                            ViewerIcon(ViewerGlyph.Check, cardSuccess, Modifier.size(18.dp))
+                        }
+                    }
+                }
+                Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(listOfNotNull(facts, score?.let { "⁦$it / 100⁩" }).joinToString(" · "),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (summary.isNotBlank()) {
+                        Text(summary, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+                            overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = open, modifier = Modifier.weight(1f).height(42.dp)
+                            .focusProperties { canFocus = false }, shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF2F3F3), contentColor = Color(0xFF131314),
+                            )) {
+                            Text("فتح العمل", fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.width(8.dp))
+                            ViewerIcon(ViewerGlyph.Back, LocalContentColor.current, Modifier.size(16.dp)
+                                .graphicsLayer { scaleX = -1f })
+                        }
+                        FilledIconButton(onClick = context, modifier = Modifier.size(42.dp)
+                            .focusProperties { canFocus = false }.semantics { contentDescription = "خيارات العمل" },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = Color(0xFF252526), contentColor = Color(0xFFF2F3F3),
+                            )) { ViewerIcon(ViewerGlyph.More, LocalContentColor.current, Modifier.size(20.dp)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal class PosterPreviewPosition(private val inset: Int, private val overlap: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
+    ): IntOffset = IntOffset(
+        (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2)
+            .coerceIn(inset, (windowSize.width - popupContentSize.width - inset).coerceAtLeast(inset)),
+        (anchorBounds.top - overlap)
+            .coerceIn(inset, (windowSize.height - popupContentSize.height - inset).coerceAtLeast(inset)),
     )
 }

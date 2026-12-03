@@ -32,13 +32,34 @@ class ViewerLayoutTest {
     @Test
     fun cardDisplayScalesWithoutChangingViewportBreakpoints() {
         val compact = ViewerLayout(360.dp, 760.dp)
-        val normal = BrowseDisplay()
-        val dense = normal.copy(density = CardDensity.Compact)
-        val wideArt = normal.copy(artwork = CardArtwork.Banner)
-        assertTrue(dense.minimumWidth(compact) < normal.minimumWidth(compact))
-        assertTrue(normal.minimumWidth(compact) < wideArt.minimumWidth(compact))
+        val desktop = ViewerLayout(1100.dp, 720.dp)
+        for (artwork in CardArtwork.entries) {
+            val small = BrowseDisplay(artwork).editCard { copy(density = CardDensity.Compact) }
+            val large = small.editCard { copy(density = CardDensity.Comfortable) }
+            assertTrue(small.cardWidth(compact) < large.cardWidth(compact))
+            assertTrue(small.cardWidth(desktop) < large.cardWidth(desktop))
+            assertTrue(small.columns(desktop) > large.columns(desktop))
+        }
+        val defaults = BrowseDisplay().card
+        assertTrue(defaults.score && defaults.progress)
+        assertFalse(defaults.title || defaults.metadata || defaults.status)
+        val poster = BrowseDisplay().editCard { copy(title = false, density = CardDensity.Comfortable) }
+        val banner = poster.copy(artwork = CardArtwork.Banner).editCard { copy(score = false) }
+        assertTrue(banner.card.title)
+        assertFalse(banner.card.score)
+        assertEquals(poster.card, banner.copy(artwork = CardArtwork.Poster).card)
+        assertTrue(banner.tableOptions.score)
         assertTrue(compact.compactNavigation)
         assertFalse(ViewerLayout(1100.dp, 720.dp).compactNavigation)
+    }
+
+    @Test
+    fun navigationDragMirrorsRtlAndSkipsUnavailableTargets() {
+        assertEquals(0f, logicalNavPosition(50f, 400f, 4, rtl = false))
+        assertEquals(0f, logicalNavPosition(350f, 400f, 4, rtl = true))
+        assertEquals(1f, logicalNavPosition(250f, 400f, 4, rtl = true))
+        assertEquals(1, nearestNavDestination(2.4f, listOf(0, 1)))
+        assertNull(nearestNavDestination(0f, emptyList()))
     }
 
     @Test

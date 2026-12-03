@@ -19,13 +19,13 @@ the complete Linux application. The next public Linux release target is **0.5.0*
 below are internal checkpoints. The evidence here is from development fixtures, not a new
 installed or published artifact.
 
-| Area                        | Verified so far                                                                                                                                                                                    | Still needed                                                                                                                                                                    |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connection and accounts     | Save and switch libraries, verify server identity and per-origin CA trust. Email sign-in and sign-out work with an in-memory session.                                                              | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                  |
-| Viewer and design           | Read-only Browse, search, artwork, Work, episodes and Back against the real Rust server with disposable data. Arabic RTL preview tested in narrow, short and wide X11 windows.                     | Home, remaining viewer surfaces and controls, tracking, preferences, and side-by-side design, keyboard and accessibility acceptance against the reviewed Nahhasio client.       |
-| Playback and device state   | Local, linked and catalog-selected torrent videos share the Compose/libmpv player. Disposable runs check moving frames, seek, track selection, return to the episode and authorized server ranges. | Verify actual public peers and installed playback. Port provider embeds, durable progress, downloads, transfers and offline recovery.                                           |
-| API, access and admin       | Canonical OpenAPI generation and a 0.2.0 candidate compatibility check for nine preview endpoints. Restricted-account denials verified on the preview path.                                        | Port admin workflows; verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not a full family-policy implementation.  |
-| Cutover and other platforms | Linux is the primary development target. The shared Android target and app host are configured; APK assembly still needs an Android SDK on Shadow.                                                 | Verify Android phone and TV independently. Native Wayland, GPU playback, installed Flatpak, signed upgrade and rollback, and device-state migration remain Linux cutover gates. |
+| Area                        | Working or verified in development                                                                                                                                                          | Still needed                                                                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connection and accounts     | Verified library connections with per-origin CA trust. Inline email sign-in and sign-out use an in-memory session.                                                                          | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                  |
+| Viewer and design           | Browse works and releases, card and table layouts, watch marking, Home shelves, Work and episodes. Desktop RTL rail and compact glass bar exercised in isolated X11.                        | Home and Work review, remaining viewer and navigation surfaces, advanced filters, saved preferences, entity grouping and accessibility acceptance.                              |
+| Playback and device state   | Local, linked and catalog-selected torrent videos share the Compose/libmpv player. Disposable runs check moving frames, seek, track selection, return to the episode and authorized ranges. | Verify public peers and installed playback. Port provider embeds, write-side progress sync, Save Work, downloads, transfers and offline recovery.                               |
+| API, access and admin       | Generated OpenAPI checks match the 0.2.0 candidate across 11 paths and 49 schemas. Restricted-account denials were verified on the preview path.                                            | Port admin workflows, verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not full family-policy acceptance.        |
+| Cutover and other platforms | Linux is the development target. The opt-in shared Android target and app host are configured; APK assembly still needs the SDK on Shadow.                                                  | Verify Android phone and TV independently. Native Wayland, GPU playback, installed Flatpak, signed upgrade and rollback, and device-state migration remain Linux cutover gates. |
 
 **2026-12-03 — torrent source contract.** The authenticated Rust server discovers and validates
 opaque torrent choices for an exact catalog target using the [shared Rust add-on adapter](../../crates/torrent-sources).
@@ -50,7 +50,7 @@ The old desktop-only torrent helper is retired; the test seeder remains loopback
 
 **Local visual checkpoint.** The player uses a shared Compose overlay with progress, buffering,
 next-episode, source and track controls, plus desktop fullscreen and keyboard behavior. The
-[side-by-side preview](../../apps/client/README.md#local-visual-review) runs both clients from
+[disposable visual fixture](../../apps/client/README.md#disposable-visual-fixture) runs both clients from
 the same fixture. On Shadow, the disposable integration verified source switching and next-episode
 routing for linked and torrent media. The normal Compose window on isolated X11 verified Space,
 F11 and Escape, auto-hide and pointer reveal, and subtitle clearance above the timeline. This is
@@ -73,20 +73,73 @@ compact Work layout was checked at 390×720 and the player at 1366×850 fullscre
 **Browse foundation.** The window root and viewer shell paint the full viewport independently
 of content width. The desktop rail expands over content on hover or keyboard focus; compact
 windows retain bottom navigation. Browse and Home share catalog cards, with bounded hover
-motion, a contextual Work preview, and optional server-derived status, score and watched progress.
-Compose Browse offers session-local poster, banner and logo layouts and display controls.
-React still owns the complete table, saved views, grouping and tracking actions.
+motion, a separate artwork preview with a short synopsis, and a centered artwork view for
+contextual actions. Cards retain optional server-derived status, score and watched progress.
+Compose Browse offers session-local poster, banner, logo and table layouts, and server-backed
+work and installment views. The toolbar supports library categories, quick watch state, sorting
+and year, format, audience, release-state and watch-state grouping. React still owns advanced
+filters, entity grouping, saved preferences, configurable table columns and tracking actions.
+
+The rail no longer stays expanded just because a clicked button retains focus. Search and the
+remaining React library destinations appear as disabled entries while their pages are pending.
+Browse mirrors the React drawer's layout tiles and grouped card fields.
+The flat Browse toolbar follows React's header, search and select layout. Poster, banner, logo
+and table settings are independent. Multi-column grids use equal gaps, and single-column cards
+use a bounded width. Posters default to artwork, score and bottom watch status. Initial loading
+uses layout-matched placeholders. The watch reset preserves the category and other refinements.
+The lift overlay accepts artwork and actions without depending on catalog entries; the card can
+open Work or jump to its releases.
+
+The card revision takes the score and release badges from React's visual conventions and
+uses the measured card position and decoded artwork for hold motion. Display controls use
+a Material bottom sheet with two density choices. The 420 dp hover preview adapts Nuvio's artwork
+and pill action treatment, with an 800 ms dwell and a three-line synopsis. Keyboard focus
+does not enlarge the card or request a pointer preview.
+The [pinned Nuvio study](media-tooling-research.md#nuvio-card-interactions) informed the motion,
+not the design tokens or implementation.
 Desktop tests and the disposable-server integration passed. Isolated X11 captures exercised
 the 390×720 compact Browse, the 1100×720 rail, card and menu interactions, and a 1920×1040
-resize of sign-in and Browse. This does not establish a fix for compositor-specific maximize
-behavior on the user's session.
+resize of sign-in and Browse. A follow-up reproduced the clipped sign-in on Shadow's actual
+2× Niri/XWayland session. With non-reparenting AWT mode enabled only for the Niri desktop
+launch, the sign-in surface filled the 1440×868 maximized and 1440×900 fullscreen window and
+adapted back to 390 pixels wide. This is development-launch evidence, not Flatpak acceptance.
 
-**Next implementation:** review Browse and window sizing on Shadow before proceeding to Work,
-then close the remaining Home and navigation gaps. Account-synced progress and Android
-build/playback verification remain separate. Production deployment, the OptiPlex benchmark and
-final installed Flatpak acceptance resume once the local app is further along.
+Use [Shadow's persistent catalog](../../apps/client/README.md#manual-review-with-shadows-persistent-catalog)
+for Ash's hands-on reviews. Keep synthetic fixtures for automated and isolated visual checks.
+
+**Compact navigation and Home:** the small-window bar is a floating, translucent surface
+with a moving selection indicator. The card lift uses a stacked action list, with dismissal
+by backdrop or Escape. Browse can mark a work or selected release watched or unwatched.
+Device-library saving remains unavailable. Home presents the available server feed in
+shelves and opens the exact installment or episode. The resume shelf passes the saved
+position into the existing player path when playback is started; Compose does not yet sync
+new positions to the account.
+
+**Next implementation:** review Home on Shadow, then complete Work and the shared media,
+tracking, and offline actions. Browse still needs advanced filters, entity grouping and saved
+preferences; Home still needs the React directory, awards, planets and activity surfaces.
+Search, the rest of the navigation destinations, and admin workflows remain unmigrated.
+Account-synced progress and Android build/playback verification remain separate. Production
+deployment, OptiPlex benchmarks and installed Flatpak acceptance are not implied by this preview.
+The reported desktop `RootNodeOwner is already disposed` exception is in the Compose/Skiko
+render path; its trigger and packaged impact are not established.
 See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.
 New features remain separate from migration parity.
+
+### Adaptive navigation direction
+
+Compact windows use an icon-first RTL glass bar over Browse and Home. Scroll content extends
+behind it, but the last row can scroll clear above it. Taps and keyboard activation work without
+drag. Horizontal drag previews an enabled page and navigates only when released; it does not
+open account menus or activate unfinished destinations. The bar uses shared Compose motion and
+Haze Glass, with a dark fallback when no captured backdrop is available or full Glass is unsupported.
+
+Keep the desktop sidebar as the default. A future opt-in floating desktop top bar should share
+destinations, selection, and drag behavior with the compact bottom bar, and use readable labels
+where width allows. It should not remove the sidebar, duplicate page state, or cover keyboard
+focus or native playback. Validate RTL, touch safe areas, reduced transparency and motion, D-pad,
+GPU/software rendering and frame cost on real Linux and Android devices before broad rollout.
+See the [Jelly navigation study](media-tooling-research.md#jelly-navigation-and-glass-rendering).
 
 ## Playback ownership
 

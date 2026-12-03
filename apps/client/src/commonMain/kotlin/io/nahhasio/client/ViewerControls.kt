@@ -14,11 +14,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -45,6 +53,7 @@ internal fun ViewerPill(onClick: () -> Unit, modifier: Modifier = Modifier, cont
         modifier.heightIn(min = 38.dp).clip(shape)
             .background(if (hovered || focused) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
             .border(1.dp, if (focused) Color(0xFFA8A1FF) else viewerLine, shape)
+            .pointerHoverIcon(PointerIcon.Hand)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 6.dp),
@@ -54,24 +63,77 @@ internal fun ViewerPill(onClick: () -> Unit, modifier: Modifier = Modifier, cont
 }
 
 @Composable
+internal fun BrowseToolbarButton(
+    label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    leading: ViewerGlyph? = null, trailing: ViewerGlyph? = null,
+) {
+    OutlinedButton(onClick = onClick, modifier = modifier.height(38.dp).pointerHoverIcon(PointerIcon.Hand),
+        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, viewerLine),
+        contentPadding = PaddingValues(horizontal = 11.dp)) {
+        if (leading != null) {
+            ViewerIcon(leading, LocalContentColor.current, Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(label, if (trailing != null) Modifier.weight(1f) else Modifier,
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (trailing != null) {
+            Spacer(Modifier.width(6.dp))
+            ViewerIcon(trailing, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
 internal fun <T> ViewerChoice(
-    selected: T, options: List<T>, label: (T) -> String, modifier: Modifier = Modifier, choose: (T) -> Unit,
+    name: String, selected: T, options: List<T>, label: (T) -> String, modifier: Modifier = Modifier,
+    choose: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        ViewerPill({ open = true }, Modifier.fillMaxWidth()) {
-            Text(label(selected), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ViewerIcon(ViewerGlyph.Chevron, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(17.dp))
-        }
-        ViewerMenu(open, { open = false }) {
-            for (option in options) DropdownMenuItem(
-                modifier = Modifier.semantics { this.selected = option == selected },
-                text = { Text(label(option)) },
-                trailingIcon = if (option == selected) {
-                    { ViewerIcon(ViewerGlyph.Check, Color(0xFF9189FF), Modifier.size(17.dp)) }
-                } else null,
-                onClick = { open = false; choose(option) },
-            )
+    val triggerFocus = remember { FocusRequester() }
+    val selectedFocus = remember { FocusRequester() }
+    val dismiss = {
+        open = false
+        triggerFocus.requestFocus()
+        Unit
+    }
+    BoxWithConstraints(modifier) {
+        BrowseToolbarButton(label(selected), { open = true },
+            Modifier.fillMaxWidth().focusRequester(triggerFocus).semantics {
+                contentDescription = "$name، ${label(selected)}"
+            }, trailing = ViewerGlyph.Chevron)
+        DropdownMenu(expanded = open, onDismissRequest = dismiss,
+            modifier = Modifier.widthIn(min = maxWidth, max = maxOf(maxWidth, 218.dp)).heightIn(max = 350.dp),
+            offset = DpOffset(0.dp, 5.dp), shape = RoundedCornerShape(12.dp),
+            containerColor = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, viewerLine),
+            tonalElevation = 0.dp, shadowElevation = 12.dp) {
+            if (open) LaunchedEffect(Unit) {
+                withFrameNanos { }
+                selectedFocus.requestFocus()
+            }
+            for (option in options) {
+                val checked = option == selected
+                val shape = RoundedCornerShape(8.dp)
+                val interaction = remember { MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
+                val hovered by interaction.collectIsHoveredAsState()
+                DropdownMenuItem(
+                    modifier = Modifier.padding(horizontal = 5.dp).clip(shape)
+                        .background(if (focused || hovered || checked) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .then(if (checked) Modifier.focusRequester(selectedFocus) else Modifier)
+                        .semantics { this.selected = checked },
+                    interactionSource = interaction,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    text = { Text(label(option), style = MaterialTheme.typography.bodyMedium) },
+                    trailingIcon = if (checked) {
+                        { ViewerIcon(ViewerGlyph.Check, MaterialTheme.colorScheme.primary, Modifier.size(16.dp)) }
+                    } else null,
+                    onClick = {
+                        dismiss()
+                        if (!checked) choose(option)
+                    },
+                )
+            }
         }
     }
 }

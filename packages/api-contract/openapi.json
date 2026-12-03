@@ -6436,6 +6436,10 @@
           "title": {
             "type": "string"
           },
+          "summary": {
+            "type": ["string", "null"],
+            "description": "Short installment synopsis when included by catalog Browse."
+          },
           "kind": {
             "type": "string",
             "enum": ["season", "movie", "special"]

@@ -1,0 +1,366 @@
+package io.nahhasio.client
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.nahhasio.client.api.model.CatalogEntry
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+@Composable
+internal fun Browse(
+    state: ViewerState,
+    model: ViewerViewModel,
+    grid: LazyGridState,
+    query: String,
+    changeQuery: (String) -> Unit,
+    decodeImage: (ByteArray) -> ImageBitmap?,
+    layout: ViewerLayout,
+    searchFocus: FocusRequester,
+    returnFocus: String?,
+    focused: () -> Unit,
+    display: BrowseDisplay,
+    changeDisplay: (BrowseDisplay) -> Unit,
+    openWork: (CatalogEntry, Boolean) -> Unit,
+) {
+    val current = state.browse
+    val page = current.page
+    val search = { model.browse(query) }
+    LaunchedEffect(query, current.query) {
+        if (query.trim() != current.query) {
+            delay(220)
+            search()
+        }
+    }
+    val changeOptions: (BrowseOptions) -> Unit = { model.browse(query, options = it) }
+    val entries = page?.items.orEmpty()
+    val columns = if (display.table) 1 else display.columns(layout)
+    val cardGap = layout.posterGap
+    val cellWidth = if (columns == 1) {
+        Modifier.wrapContentWidth(Alignment.Start).width(display.singleColumnWidth(layout))
+    } else Modifier.fillMaxWidth()
+    var showSkeleton by remember { mutableStateOf(false) }
+    LaunchedEffect(state.busy, page == null) {
+        showSkeleton = false
+        if (state.busy && page == null) {
+            delay(160)
+            showSkeleton = true
+        }
+    }
+    val skeletonAlpha = if (showSkeleton) rememberInfiniteTransition(label = "Browse loading").animateFloat(
+        initialValue = .45f, targetValue = .88f,
+        animationSpec = infiniteRepeatable(tween(740), RepeatMode.Reverse), label = "Browse placeholder opacity",
+    ) else null
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        state = grid,
+        contentPadding = PaddingValues(
+            start = layout.gutter, end = layout.gutter,
+            top = if (layout.short) 12.dp else 28.dp,
+            bottom = (if (layout.short) 12.dp else 28.dp) + LocalFloatingBarClearance.current,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(cardGap),
+        verticalArrangement = Arrangement.spacedBy(if (display.table) 4.dp else cardGap),
+    ) {
+        item(key = "browse-header", span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                BrowseHeader(current, query, changeQuery, searchFocus, search, display, changeDisplay, changeOptions)
+                if (page != null) {
+                    Box(Modifier.fillMaxWidth().height(2.dp)) {
+                        if (state.busy) LinearProgressIndicator(Modifier.fillMaxSize())
+                    }
+                }
+                state.error?.let {
+                    Status(it.message, error = true)
+                    TextButton(onClick = search) { Text("إعادة المحاولة") }
+                }
+                if (page?.items?.isEmpty() == true && !state.busy) Status("لا توجد نتائج.")
+            }
+        }
+        if (skeletonAlpha != null) {
+            items(if (display.table) 5 else columns * 2, key = { "loading:$it" }) { index ->
+                val placeholder = if (display.table) Modifier.fillMaxWidth().height(44.dp)
+                else cellWidth.aspectRatio(display.artwork.ratio)
+                Box(placeholder.clip(RoundedCornerShape(if (display.table) 10.dp else 17.dp))
+                    .graphicsLayer { alpha = skeletonAlpha.value }
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .then(if (index == 0) Modifier.semantics {
+                        contentDescription = "جارٍ تحميل النتائج"
+                        liveRegion = LiveRegionMode.Polite
+                    } else Modifier))
+            }
+        }
+        val sections = entries.groupBy { it.groupKey.orEmpty() }
+        val totals = page?.groups.orEmpty().associate { it.key to it.count }
+        for ((key, groupEntries) in sections) {
+            if (current.options.group != BrowseGroup.None) item(key = "group:$key", span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.padding(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(current.options.group.title(key), Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge)
+                    totals[key]?.let { Text("⁦$it⁩", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+            if (display.table) item(key = "heading:$key", span = { GridItemSpan(maxLineSpan) }) {
+                BrowseTableLine(null, display, layout, model, decodeImage)
+            }
+            items(groupEntries, key = { it.browseKey }) { entry ->
+                val work = entry.work
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(returnFocus) {
+                    if (returnFocus == entry.browseKey) {
+                        focus.requestFocus()
+                        focused()
+                    }
+                }
+                if (display.table) {
+                    BrowseTableLine(entry, display, layout, model, decodeImage, Modifier.focusRequester(focus),
+                        enabled = !state.busy, open = { openWork(entry, false) })
+                } else {
+                    CatalogCard(work, model, decodeImage, display,
+                        cellWidth.focusRequester(focus),
+                        entry = entry, enabled = !state.busy,
+                        openReleases = if (work.installmentCount > 0) ({ openWork(entry, true) }) else null,
+                    ) { openWork(entry, false) }
+                }
+            }
+        }
+        if (page != null && (page.page > 1 || page.page.toLong() * browsePageSize < page.total)) {
+            item(key = "browse-pages", span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = { model.browse(current.query, page.page - 1) },
+                        enabled = !state.busy && page.page > 1,
+                    ) { Text("السابق") }
+                    Text("صفحة ⁦${page.page}⁩")
+                    TextButton(
+                        onClick = { model.browse(current.query, page.page + 1) },
+                        enabled = !state.busy && page.page.toLong() * browsePageSize < page.total,
+                    ) { Text("التالي") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowseHeader(
+    state: BrowseState,
+    query: String,
+    editQuery: (String) -> Unit,
+    searchFocus: FocusRequester,
+    submit: () -> Unit,
+    display: BrowseDisplay,
+    changeDisplay: (BrowseDisplay) -> Unit,
+    changeOptions: (BrowseOptions) -> Unit,
+) {
+    val options = state.options
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = maxWidth
+        val compact = width < 600.dp
+        val title: @Composable (Modifier) -> Unit = { modifier ->
+            FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(if (options.library == BrowseLibrary.All) "تصفّح المكتبة" else options.library.label,
+                    Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text("⁦${state.page?.total ?: "…"}⁩ ${options.view.resultLabel}",
+                        Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (compact) {
+                title(Modifier.fillMaxWidth())
+                BrowseSearch(query, editQuery, searchFocus, submit, Modifier.fillMaxWidth())
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    title(Modifier.weight(1f))
+                    BrowseSearch(query, editQuery, searchFocus, submit, Modifier.width(minOf(386.dp, width * .42f)))
+                }
+            }
+            val gap = 8.dp
+            val choiceWidth = if (width < 660.dp) ((width - gap) / 2).coerceAtLeast(0.dp) else 152.dp
+            val actionsInline = width >= 980.dp
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.CenterVertically) {
+                ViewerChoice("فئة المكتبة", options.library, BrowseLibrary.entries, BrowseLibrary::label, Modifier.width(choiceWidth)) {
+                    changeOptions(options.copy(library = it))
+                }
+                ViewerChoice("حالة المشاهدة", options.watch, BrowseWatch.entries, BrowseWatch::label, Modifier.width(choiceWidth)) {
+                    changeOptions(options.copy(watch = it))
+                }
+                ViewerChoice("ترتيب النتائج", options.sort, BrowseSort.entries, BrowseSort::label, Modifier.width(choiceWidth)) {
+                    changeOptions(options.copy(sort = it))
+                }
+                ViewerChoice("تجميع النتائج", options.group, BrowseGroup.entries, BrowseGroup::label, Modifier.width(choiceWidth)) {
+                    changeOptions(options.copy(group = it))
+                }
+                FlowRow(
+                    if (actionsInline) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = {}, enabled = false, shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 11.dp)) {
+                        ViewerIcon(ViewerGlyph.Settings, LocalContentColor.current, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تصفية النتائج")
+                    }
+                    BrowseDisplaySettings(display, changeDisplay)
+                    BrowseViewSelector(options.view) { changeOptions(options.copy(view = it)) }
+                }
+            }
+            if (options.watch != BrowseWatch.All) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Text(options.watch.label, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(onClick = { changeOptions(options.copy(watch = BrowseWatch.All)) },
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+                        ViewerIcon(ViewerGlyph.Reset, LocalContentColor.current, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("مسح التصفية")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowseSearch(
+    query: String, edit: (String) -> Unit, focus: FocusRequester, submit: () -> Unit, modifier: Modifier,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    androidx.compose.foundation.text.BasicTextField(
+        query, edit, modifier.focusRequester(focus).semantics { contentDescription = "ابحث في النتائج" },
+        singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { submit() }),
+        decorationBox = { input ->
+            Row(Modifier.fillMaxWidth().height(44.dp).clip(shape).background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, viewerLine, shape).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ViewerIcon(ViewerGlyph.Search, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(17.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isBlank()) Text("ابحث في النتائج…", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium)
+                    input()
+                }
+                if (query.isNotEmpty()) IconButton(
+                    onClick = { edit(""); focus.requestFocus() },
+                    modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)
+                        .semantics { contentDescription = "مسح البحث" },
+                ) { ViewerIcon(ViewerGlyph.Close, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(16.dp)) }
+            }
+        },
+    )
+}
+
+@Composable
+private fun BrowseViewSelector(selected: BrowseView, change: (BrowseView) -> Unit) {
+    SingleChoiceSegmentedButtonRow {
+        BrowseView.entries.forEachIndexed { index, view ->
+            SegmentedButton(
+                selected = view == selected, onClick = { change(view) },
+                shape = SegmentedButtonDefaults.itemShape(index, BrowseView.entries.size, RoundedCornerShape(10.dp)),
+                modifier = Modifier.width(42.dp).pointerHoverIcon(PointerIcon.Hand)
+                    .semantics { contentDescription = view.label },
+                border = BorderStroke(1.dp, viewerLine),
+                contentPadding = PaddingValues(0.dp),
+                icon = {},
+                label = {
+                    ViewerIcon(if (view == BrowseView.Works) ViewerGlyph.Episodes else ViewerGlyph.Layers,
+                        LocalContentColor.current, Modifier.size(18.dp))
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BrowseTableLine(
+    entry: CatalogEntry?, display: BrowseDisplay, layout: ViewerLayout, model: ViewerViewModel,
+    decodeImage: (ByteArray) -> ImageBitmap?, modifier: Modifier = Modifier,
+    enabled: Boolean = true, open: () -> Unit = {},
+) {
+    val part = entry?.installment
+    val isHeader = entry == null
+    val shape = RoundedCornerShape(10.dp)
+    Row(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
+        .then(if (isHeader) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand)
+            .clickable(enabled = enabled, role = Role.Button, onClick = open))
+        .padding(horizontal = 10.dp, vertical = if (display.tableDensity == CardDensity.Compact) 6.dp else 12.dp)
+        .heightIn(min = if (display.tableDensity == CardDensity.Compact) 32.dp else 42.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (display.tablePosters) {
+            if (entry == null) Spacer(Modifier.width(26.dp))
+            else CatalogArtwork(part?.poster ?: entry.work.poster, 160, Modifier.width(26.dp).height(36.dp),
+                model, decodeImage)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(entry?.let { catalogTitle(it.work, it, display.tableOptions.originalTitle) } ?: "العنوان",
+                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (part != null && part.kind.value == "season") {
+                Text(part.title, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (display.tableOptions.metadata && !layout.narrow) TableCell(
+            entry?.let { catalogYear(it.work, it) ?: "—" } ?: "الإصدار", Modifier.width(58.dp))
+        if (display.tableOptions.score) {
+            val score = (part?.score ?: entry?.work?.score)?.rating?.let { (it * 10).roundToInt() }
+            TableCell(if (isHeader) "التقييم" else score?.toString() ?: "—", Modifier.width(46.dp))
+        }
+        if (display.tableOptions.status && !layout.narrow) TableCell(
+            if (isHeader) "حالة الإصدار" else statusLabel(entry.status) ?: "—", Modifier.width(88.dp))
+        if (display.tableOptions.progress && !layout.narrow) TableCell(
+            if (isHeader) "المشاهدة" else BrowseWatch.entries.firstOrNull { it.value == entry.watchState }?.label ?: "—",
+            Modifier.width(94.dp))
+    }
+}
+
+@Composable
+private fun TableCell(value: String, modifier: Modifier) {
+    Text(value, modifier, style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}

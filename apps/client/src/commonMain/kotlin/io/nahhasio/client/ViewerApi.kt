@@ -22,6 +22,13 @@ import io.nahhasio.client.api.model.TorrentPlaybackLease
 import io.nahhasio.client.api.model.TorrentSourceSelection
 import io.nahhasio.client.api.model.TorrentSources
 import io.nahhasio.client.api.model.WorkDetail
+import io.nahhasio.client.api.model.WatchedRequest
+import io.nahhasio.client.api.model.WorkViewerState
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -83,18 +90,36 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     suspend fun browse(query: String, page: Int, options: BrowseOptions = BrowseOptions()): CatalogPage =
         request(HttpMethod.Get, "/api/v1/catalog/browse", configure = {
-            parameter("view", "works")
+            parameter("view", options.view.value)
+            options.group.value?.let { parameter("group", it) }
             parameter("page", page)
             parameter("pageSize", browsePageSize)
             if (query.isNotBlank()) parameter("q", query)
             parameter("sort", options.sort.value)
-            options.watch.value?.let {
-                parameter("filters", """{"facets":[{"key":"watchStates","include":["$it"]}]}""")
-            }
+            val facets = options.library.facets.toList() +
+                listOfNotNull(options.watch.value?.let { BrowseFacet("watchStates", listOf(it)) })
+            if (facets.isNotEmpty()) parameter("filters", buildJsonObject {
+                putJsonArray("facets") {
+                    facets.forEach { facet ->
+                        addJsonObject {
+                            put("key", facet.key)
+                            putJsonArray("include") { facet.include.forEach { add(it) } }
+                            putJsonArray("exclude") { facet.exclude.forEach { add(it) } }
+                        }
+                    }
+                }
+            }.toString())
         }) {
             val result = decode<CatalogPage>(2 * 1024 * 1024)
             if (result.items.size > browsePageSize || result.page != page ||
-                result.total < 0 || result.items.any { !isServerId(it.work.id) }
+                result.total < 0 || result.items.any { item ->
+                    !isServerId(item.work.id) || when (options.view) {
+                        BrowseView.Works -> item.installment != null
+                        BrowseView.Installments -> item.installment?.let {
+                            !isServerId(it.id) || it.workId != item.work.id
+                        } ?: true
+                    }
+                }
             ) throw ViewerException(ViewerError.InvalidResponse)
             result
         }
@@ -109,6 +134,17 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             val detail = decode<WorkDetail>(8 * 1024 * 1024)
             if (detail.id != id) throw ViewerException(ViewerError.InvalidResponse)
             detail
+        }
+    }
+
+    suspend fun setWatched(id: String, installmentId: String?, watched: Boolean) {
+        require(isServerId(id) && (installmentId == null || isServerId(installmentId)))
+        request(HttpMethod.Patch, "/api/v1/works/$id/watched", configure = {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(WatchedRequest(installmentId = installmentId, episodeId = null, isPlayed = watched)))
+        }) {
+            val result = decode<WorkViewerState>(4 * 1024 * 1024)
+            if (result.workId != id) throw ViewerException(ViewerError.InvalidResponse)
         }
     }
 

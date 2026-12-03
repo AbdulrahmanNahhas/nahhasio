@@ -21,6 +21,11 @@ The [0.2.0 inventory](current-product.md) lists source features, technology and 
 [Features](features.md) tracks page-level work. This roadmap retains the stable implementation,
 storage, deployment and acceptance tasks.
 
+For the in-progress Compose viewer, the next review is Home on Shadow. Follow that with Work
+and shared media, tracking and offline actions. Browse refinements and the remaining navigation
+destinations still need parity. Device and installed release gates remain in the
+[migration checkpoint](compose-migration.md#progress-checkpoint).
+
 ## Status and use
 
 - The inventory contains **280 tasks across 21 areas**, with stable `NH-*` IDs.
