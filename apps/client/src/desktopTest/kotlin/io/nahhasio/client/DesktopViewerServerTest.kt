@@ -623,6 +623,55 @@ class DesktopViewerServerTest {
         assertNull(viewer.idle().viewerName)
     }
 
+    @Test
+    fun signsOutWithoutCarryingPlaybackPositionIntoAnotherAccount() = runBlocking {
+        val library = fixtureLibrary()
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply { openLibrary(library) }
+        }
+        suspend fun signIn(email: String): String {
+            withContext(Dispatchers.Main) { viewer.login(email, "demo12345") }
+            val signedIn = viewer.idle()
+            assertNull(signedIn.error)
+            return assertNotNull(signedIn.viewerAccountId)
+        }
+        val workId = "97100000-0000-4000-8000-000000000001"
+        suspend fun openLinkedEpisode(restart: Boolean): ServerPlayback {
+            withContext(Dispatchers.Main) { viewer.openWork(workId) }
+            val work = assertNotNull(viewer.idle().work?.detail)
+            val part = work.installments.single()
+            val episode = part.episodes.first()
+            withContext(Dispatchers.Main) { viewer.playWork(part.id, episode.id, restart = restart) }
+            val playing = viewer.idle()
+            assertNull(playing.error)
+            return assertNotNull(playing.playback)
+        }
+        try {
+            val first = signIn("admin@demo.local")
+            val previousPlayback = openLinkedEpisode(restart = true)
+            withContext(Dispatchers.Main) {
+                viewer.reportPosition(7.0)
+                viewer.logout()
+            }
+            val signedOut = viewer.idle()
+            assertNull(signedOut.error)
+            assertNull(signedOut.viewerAccountId)
+            val second = signIn("resume@demo.local")
+            assertTrue(first != second)
+            openLinkedEpisode(restart = false)
+            assertEquals(0.0, viewer.state.value.playbackStart)
+            withContext(Dispatchers.Main) {
+                viewer.reportPlayback(previousPlayback, 9.0, 100.0)
+                viewer.back()
+            }
+            openLinkedEpisode(restart = false)
+            assertEquals(0.0, viewer.state.value.playbackStart)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+        }
+    }
+
     private suspend fun ViewerViewModel.idle(): ViewerState = withTimeout(20_000) {
         state.first { !it.busy }
     }

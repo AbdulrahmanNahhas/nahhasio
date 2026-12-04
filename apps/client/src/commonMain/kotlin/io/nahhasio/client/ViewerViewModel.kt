@@ -922,12 +922,9 @@ internal class ViewerViewModel(
     suspend fun artwork(id: String, width: Int): ByteArray? = api?.artwork(id, width)
 
     fun logout() {
-        val transport = api ?: return
+        if (api == null) return
         cancelRequest()
-        finishProgress(flush = false)
-        endPlayback()
-        api = null
-        planetCovers.clear()
+        val transport = checkNotNull(detachSession())
         val library = state.value.library
         mutableState.value = ViewerState(library = library)
         runRequest {
@@ -974,12 +971,15 @@ internal class ViewerViewModel(
     }
 
     private fun clearSession() {
+        detachSession()?.close()
+    }
+
+    private fun detachSession(): ViewerApi? {
         finishProgress(flush = false)
         endPlayback()
         positions.clear()
         planetCovers.clear()
-        api?.close()
-        api = null
+        return api.also { api = null }
     }
 
     override fun onCleared() {

@@ -64,6 +64,15 @@ bash bin/build-compose-player "$root/libnahhasio-compose-player.so"
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v library="$root/library" -v file_size="$file_size" <<'SQL'
 SET default_transaction_read_only = off;
 UPDATE account_content_policies SET audience = 'general' WHERE account_id = '97000000-0000-4000-8000-000000000002';
+INSERT INTO auth_users(id,name,email,role)
+VALUES ('demo-user-resume','Resume fixture','resume@demo.local','member');
+INSERT INTO accounts(id,auth_user_id,kind,status,display_name,avatar_key,slug)
+VALUES ('97000000-0000-4000-8000-000000000003','demo-user-resume','family','active','Resume fixture','anon-2.png','demo-resume');
+INSERT INTO auth_accounts(id,account_id,provider_id,user_id,password)
+SELECT 'demo-user-resume','demo-user-resume','credential','demo-user-resume',password
+FROM auth_accounts WHERE id='demo-user-1';
+INSERT INTO account_content_policies(account_id,audience,age,sexuality_risk,behavioral_risk,theology_risk)
+VALUES ('97000000-0000-4000-8000-000000000003','adult','18+','high','high','high');
 UPDATE titles SET imdb_id = 'tt1234567' WHERE id = '97100000-0000-4000-8000-000000000001';
 INSERT INTO entities(id, kind, name, sort_name) VALUES
   ('97600000-0000-4000-8000-000000000001', 'organization', 'استوديو مدار', 'مدار'),
