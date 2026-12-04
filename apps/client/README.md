@@ -61,8 +61,7 @@ acceptance are separate.
 
 Sign-in verifies the saved library UUID again before sending credentials. The access token lives in
 memory for the open session. Sign-out clears catalog data and revokes that session on the server
-when reachable. Restarting requires sign-in again. Remembered profiles, offline progress replay,
-and admin are later slices; use the GTK app for the complete workflows.
+when reachable. Restarting requires sign-in again. Remembered profiles and offline progress replay are later viewer slices. Administration stays in GTK/React until the separate [admin website](../../docs/project/catalog-admin-plan.md#admin-website-cutover) is accepted.
 
 Home shows featured works, recent releases, personalized viewing and episode shelves,
 recommendations and upcoming releases. Its continuation shelf shows episodes only for now.
@@ -117,6 +116,9 @@ Source listings come from the configured add-on, but playback discovers peers in
 on the server using public DHT. Upstream tracker URLs are not used. If a listing appears but
 playback times out, the server did not obtain torrent metadata within the preparation window;
 this is not a decoder error. DHT lookups retry within that same bounded window.
+Once the server has metadata, the player can still be waiting for verified pieces. Small
+decoder reads return a complete range or a retryable timeout; the player retries that range
+once and reports a piece timeout separately from a lost server connection.
 Choose audio or subtitles from the player's track menus; Back returns to the episode.
 The preview remembers the last position and selected source within the open Work, not across
 client restarts or devices.

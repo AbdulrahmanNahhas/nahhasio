@@ -59,7 +59,7 @@ separate step. UI SDK's installed documentation follows the installed package ve
 | apps/linux/src                             | GTK/WebKit lifecycle, contained assets, native network/session, player/device media                                                   |
 | apps/linux/ui                              | Shared React/Vite viewing and admin UI for GTK and the local browser preview                                                          |
 | [apps/client](../../apps/client/README.md) | Kotlin Multiplatform and Compose replacement client. Use the Compose development profile for the desktop target.                      |
-| apps/website                               | Static public product site and guides, built with its own `build:site` command                                                        |
+| apps/website                               | Current static site (`build:site`); future admin-only dashboard after viewer acceptance                                               |
 | crates/client-core                         | UI-independent client policies/models, shared errors, preferences, byte ranges and storage-layout rules                               |
 | crates/native-player                       | Isolated GTK/libmpv adapter and diagnostic examples                                                                                   |
 | crates/media-transfer                      | UI-independent torrent engine and durable device state                                                                                |

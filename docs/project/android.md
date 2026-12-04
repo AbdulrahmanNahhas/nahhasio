@@ -38,8 +38,7 @@ Start with a phone client for the family server over LAN. Reuse the Arabic RTL C
 viewer and the generated Kotlin OpenAPI contract for sign-in, browsing, search, work and episode details, and
 watch progress. Reuse the account-backed Home and library experience where the supported API
 provides it. Reuse the [family access rules](account-access-plan.md) through the shared API.
-Keep administration on Linux for this milestone and verify private remote access separately from
-LAN acceptance.
+Keep administration out of Compose. GTK/React retains it until the [admin website](catalog-admin-plan.md#admin-website-cutover) is accepted. Verify private remote access separately from LAN acceptance.
 
 - Use an Android Compose host with the shared screen models and navigation. Keep playback,
   credentials, file access and TLS trust in platform adapters. Verify LAN HTTPS trust and keep

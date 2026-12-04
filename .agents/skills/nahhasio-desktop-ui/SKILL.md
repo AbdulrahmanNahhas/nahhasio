@@ -5,6 +5,8 @@ description: Implement or review Nahhasio's shared React viewer and admin UI in 
 
 # Develop the shared client UI
 
+Keep existing React admin workflows and dependencies in place. The [admin-only website](../../../docs/project/catalog-admin-plan.md#admin-website-cutover) is a separate effort after Compose viewer acceptance.
+
 1. Inspect the feature and its nearest reviewed equivalent. Read the applicable
    [design rules](../../../docs/desktop/design-rules.md) and
    [client behavior](../../../docs/desktop/behavior.md). Use [frontend-design](../frontend-design/SKILL.md)

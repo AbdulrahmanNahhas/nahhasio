@@ -165,7 +165,8 @@ builds. Private signing keys remain outside Git and are never included in artifa
 Preparation produces a draft release. Approved publication verifies its signed repository
 archive, retains previous objects on the `flatpak-repository` branch and deploys a static package
 feed using GitHub Pages (Actions source). The [static product site](../../apps/website/README.md)
-has a separate build. Promote the server alpha manifest after package-feed deployment succeeds. Initial client
+has a separate build. Keep the package feed independent when the website becomes the admin dashboard.
+Promote the server alpha manifest after package-feed deployment succeeds. Initial client
 trust can be bootstrapped through the existing independently trusted Ed25519 key; the manifest
 binds the Flatpak public key, repository URL and artifact hashes.
 

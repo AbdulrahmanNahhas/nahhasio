@@ -140,7 +140,7 @@ Tie these to the relevant existing families of tasks under [accounts](#02-authen
 [providers](#08-provider-configuration-and-metadata-imports),
 [desktop](#15-desktop-viewing-and-administration-experience),
 [operations](#16-server-operations-and-backups), and
-[acceptance](#20-consolidated-acceptance-and-website-retirement). Keep implementation detail in
+[acceptance](#20-consolidated-acceptance-and-legacy-viewer-retirement). Keep implementation detail in
 the [delivery plan](0.2x-plan.md) and the linked owning documents.
 
 ## After 0.2.5
@@ -155,7 +155,7 @@ family usage and acceptance results from the first Android release.
 | **Deepen catalog operations**               | More provider-assisted workflows, periodic refresh for enrolled works, reviewed episode refresh and clipping/crop previews, vocabulary and entity merges, revision restore, and durable repair jobs.                                                        | Measure time saved and preserve provenance. Promote sources only when the free shared-server model covers the intended use and the provider fills a demonstrated gap.                  |
 | **Broaden media support**                   | Android device downloads and saved offline metadata, additional subtitle matching, supported add-on catalogs or streams, and optional remote playback.                                                                                                      | Verify device storage, conflicts, format and network behavior separately. Consider transcoding only if supported clients, real files or bandwidth measurements show a need.            |
 | **Evaluate private hosted access**          | A read-only private catalog snapshot with optimized artwork and explicit **Sync now**; later consider tracking synchronization.                                                                                                                             | Start after validating private remote access to the live server. Define freshness, grants, backups and revisions. Keep one canonical catalog and preserve home-server media ownership. |
-| **Evaluate more clients**                   | A dedicated authenticated web viewer, Windows/macOS, or other platforms.                                                                                                                                                                                    | Use real family demand, secure credential/media storage and a supported playback path to decide. The public product site stays independent.                                            |
+| **Evaluate more clients**                   | Windows/macOS or other non-web platforms. The separate web viewer proposal is superseded.                                                                                                                                                                   | Use real family demand, secure credential/media storage and a supported playback path to decide. The website is reserved for administration.                                           |
 
 A few experiments can inform these priorities without expanding the 0.2.5 gate. Measure a long
 Arabic title at large text size, compare small and full poster requests on a slow connection,
@@ -315,7 +315,7 @@ isolated mutation/rollback and final desktop acceptance remain pending. No autom
 - [ ] **NH-07-10** Apply consistent review/save/delete/error/empty/pending behavior.
 - [ ] **NH-07-11** Protect links and show affected records before destructive changes.
 - [ ] **NH-07-12** DECISION: implement statistics and relationship graphs to the agreed v1.0 scope.
-- [ ] **NH-07-13** Replace all existing website catalog workflows needed for retirement.
+- [ ] **NH-07-13** After Compose viewer acceptance, implement and accept the admin website while retaining the existing GTK/React admin workflows.
 
 ### 08. Provider configuration and metadata imports
 
@@ -507,7 +507,7 @@ The historical prototype remains recoverable in Git; no installed acceptance is 
 - [ ] **NH-19-13** Validate portal file selection and minimal filesystem permissions.
 - [ ] **NH-19-14** DECISION: add other Linux architectures only if needed.
 
-### 20. Consolidated acceptance and website retirement
+### 20. Consolidated acceptance and legacy viewer retirement
 
 - [ ] **NH-20-01** Run the meaningful consolidated browser/native/API regression after implementation phases.
 - [ ] **NH-20-02** Use restored disposable databases for mutation, migration and rollback acceptance.
@@ -521,7 +521,7 @@ The historical prototype remains recoverable in Git; no installed acceptance is 
 - [ ] **NH-20-10** Exercise Fedora boot, update, failed-update recovery and independent backup restore.
 - [ ] **NH-20-11** Exercise freshly installed/released Flatpaks and upgrade compatibility.
 - [ ] **NH-20-12** Inspect real GTK layouts/focus/RTL/input behavior; distinguish fixtures from physical input.
-- [ ] **NH-20-13** Compare every existing website workflow against its accepted client replacement.
+- [ ] **NH-20-13** Verify Compose viewer parity, then independently verify admin website parity before retiring GTK/React admin.
 - [x] **NH-20-14** Retire the web dashboard, Hono API and their development/build wiring (2026-10-20).
 - [ ] **NH-20-15** Remove unused legacy API/worker/provider/contract code only after consumer inventory.
 - [ ] **NH-20-16** Update active guides and commands to the final server/Linux-client product.

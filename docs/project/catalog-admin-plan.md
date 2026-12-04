@@ -7,6 +7,25 @@ Make **Add Work** quick enough for everyday cataloging. An administrator should 
 match, check the handful of fields that need judgment, and save one coherent draft. Give advanced
 editing and operational tools predictable homes, with the same UI SDK interactions as the viewer.
 
+## Admin website cutover
+
+The [product decision](overview.md#product-ownership) makes `apps/website` the future admin-only
+dashboard. **Start implementation only after the Compose viewer migration is complete and
+accepted.** Until then, maintain existing admin workflows in GTK/React and retain their dependencies.
+The current static site and loopback React preview are not deployable admin products.
+
+Reuse the reviewed React admin routes and editors, shared RTL primitives, authentication and
+generated API contracts. Extract only the viewer-independent pieces they need. Do not retain a
+regular web viewer, promote the Vite development proxy, or copy the GTK IPC boundary into the web
+build. Plan private same-origin HTTPS, browser trust, session expiry/revocation, cache policy and
+CSRF handling if cookies are used. The Rust server must enforce administrative permissions on
+every operation, including write-time checks; browser routing is not authorization.
+
+Accept the built dashboard with disposable Rust/PostgreSQL data: member denial, admin sign-in and
+revocation, edits and conflicts, artwork/uploads, media jobs, and enabled maintenance operations.
+Move relevant tests first. Keep GTK/React admin and its dependencies until acceptance; preserve
+the server, migration history and user data. Keep signed client distribution independent.
+
 ## 0.2.1 fourth risk dimension
 
 The [Work parental guide](../../apps/linux/ui/src/features/work/parental-guide.tsx) renders

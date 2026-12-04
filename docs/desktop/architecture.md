@@ -2,7 +2,7 @@
 
 This guide records the current GTK/WebKit client and its Rust boundaries. The approved
 [Compose migration](../project/compose-migration.md) owns the replacement architecture and
-cutover. See [product scope](../project/overview.md) and [verification](../development/testing.md).
+viewer cutover. The [admin plan](../project/catalog-admin-plan.md#admin-website-cutover) owns the later website transition. See [product scope](../project/overview.md) and [verification](../development/testing.md).
 
 ## Current boundaries
 

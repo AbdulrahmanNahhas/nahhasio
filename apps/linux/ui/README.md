@@ -12,7 +12,7 @@ operations. Native sessions and selected-server trust persist in private server-
 
 Small `src/routes` entries use hash history and one QueryClient. Never hand-edit the generated
 route tree. Feature queries are bounded/cancellable and caches belong to server/account identity.
-Desktop and the local browser preview use Vite/Router/Query. The [product website](../../website/README.md) builds separately as static HTML.
+Desktop and the local browser preview use Vite/Router/Query. The [website](../../website/README.md) still builds separately as static HTML. Maintain these React admin routes and dependencies until the [admin-only replacement](../../../docs/project/catalog-admin-plan.md#admin-website-cutover) is accepted.
 
 `src/styles/tailwind.css` owns fonts/tokens/global rules; feature layouts use static utilities.
 Official primitives stay generated; CSPProvider disables Base UI injected styles, while the

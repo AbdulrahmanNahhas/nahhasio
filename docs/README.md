@@ -39,7 +39,7 @@ checkpoint is evidence for that run, not proof of today's source, installed vers
 | Choose fixture, native, packaged, or installed checks | [Verification](development/testing.md)                                               |
 | Use or maintain the agent instructions                | [Agent playbook](development/agent-playbook.md) · [Repository rules](../AGENTS.md)   |
 
-The [public-facing product and documentation website](../apps/website/README.md) is a separate static build.
+The [website](../apps/website/README.md) still builds a static product site. Its [admin-only replacement](project/catalog-admin-plan.md#admin-website-cutover) follows Compose viewer acceptance.
 
 ## Catalog and storage
 

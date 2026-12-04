@@ -5,6 +5,19 @@
 This guide owns product decisions. See [Deployment](../operations/deployment.md) for delivery procedure and
 [Operations](../operations/runbook.md) for the latest recorded checkpoint, not live status.
 
+## Product ownership
+
+**Decision (2026-12-04):** Compose owns all regular user-facing workflows on Linux, Android,
+and Android TV. `apps/website` will become the authenticated, admin-only dashboard. The Rust
+server and PostgreSQL are shared by both. There will be no separate web viewer and no admin
+implementation in Compose.
+
+Complete and accept the Compose viewer migration **before implementing the admin website**.
+Until the website is accepted, keep the current GTK/React administration workflows, dependencies,
+authenticated API, fixtures and operating path available. Retire only workflows with an accepted
+replacement; preserve catalog identities, account data, tracking, artwork and device state.
+[Delivery gates](0.2x-plan.md) · [Administration plan](catalog-admin-plan.md#admin-website-cutover)
+
 ## Product and current release
 
 Nahhasio is an Arabic-first private family catalog, artwork and tracking system with a Linux
@@ -15,8 +28,8 @@ The home server targets Fedora Atomic/Silverblue with rootless Podman Quadlets a
 The GTK4/libadwaita/WebKitGTK/libmpv client ships as Flatpak. React/Vite/TypeScript provides its
 interface, with TanStack Router/Query and official shadcn Base UI Maia/Mist components. The
 installed server and operator CLI are Rust-only. Node/pnpm and Nix/devenv are development/build
-tools. The [static website source](../../apps/website/README.md) is for product information and
-documentation. Linux Flatpak remains the viewing and administration client for 0.2.0.
+tools. The [website checkout](../../apps/website/README.md) still contains the static product site;
+it is not an admin deployment. The 0.2.0 Linux Flatpak includes both viewing and administration.
 The [0.2.x delivery plan](0.2x-plan.md) covers viewer and admin improvements.
 The [Compose migration](compose-migration.md) defines the replacement client for Linux and mobile.
 The [Android phone app](android.md) targets 0.2.5 as a signed APK on GitHub Releases. Android TV

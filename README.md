@@ -48,7 +48,8 @@ heavily on LLMs while building it, including **Claude Opus 5** and **GPT 6 Sol**
 
 ## Screenshots
 
-The public gallery is awaiting demo captures. The [website guide](apps/website/README.md)
+The website currently builds a public static site. After Compose viewer acceptance, it will become the
+[admin-only dashboard](docs/project/overview.md#product-ownership); there will be no web viewer. The [website guide](apps/website/README.md)
 documents the current build and screenshot wiring. Phone-width layouts are previews of the
 current shared interface. The [Compose migration](docs/project/compose-migration.md) starts
 with Linux and targets a phone APK in 0.2.5. TV support depends on hardware testing.
@@ -60,7 +61,7 @@ with Linux and targets a phone APK in 0.2.5. TV support depends on hardware test
 - **Watch tracking for each account.** Resume where you left off, mark episodes or whole works as watched, and discuss titles with spoiler tags.
 - **Native playback.** Play server or device files in mpv and switch between available audio and subtitle tracks.
 - **Offline access.** Save catalog entries and artwork to browse offline, or download the actual video files for offline playback.
-- **Desktop administration.** Edit the catalog, manage artwork and credits, and review how video files match titles and episodes before importing them.
+- **Administration in the current GTK/React client.** Edit the catalog, manage artwork and credits, and review how video files match titles and episodes before importing them.
 
 ---
 

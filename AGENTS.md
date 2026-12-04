@@ -35,14 +35,19 @@ to select the relevant workflow and guides.
   while preserving Nahhasio's Arabic RTL identity. Use synthetic data for agent-driven UI tools.
 - Start installed Linux test Flatpak verification early; development proofs are not installed
   acceptance. Follow the [0.5.0 delivery plan](docs/project/0.2x-plan.md) for release and retirement.
-- `apps/linux/ui` is the shared viewer and admin frontend running in GTK/WebKit and the local
-  browser preview. `apps/website` is the separate static product site. See the
+- Follow the [product boundary](docs/project/overview.md#product-ownership): Compose owns regular
+  user workflows, `apps/website` will own administration only, and the Rust server serves both.
+  Do not build a web viewer, port admin to Compose, or begin admin website implementation before
+  Compose viewer acceptance. Keep existing GTK/React admin workflows and dependencies until their
+  replacement is accepted.
+- `apps/linux/ui` still contains the GTK/WebKit viewer and administration UI and a local
+  browser preview. `apps/website` still builds the static product site. See the
   [development map](docs/development/getting-started.md#repository-map) and
   [desktop design rules](docs/desktop/design-rules.md).
 - Keep the typed native bridge, generated OpenAPI boundary and bounded queries. Enforce
   authorization on the server in every new workflow, not in client controls alone. Keep runtime
   secrets and native operations behind their owning boundary.
-  The browser preview owns its development adapter. Keep the product site independent of the API.
+  The browser preview owns its development adapter; it is not a production browser transport.
   Do not hand-edit `routeTree.gen.ts` or `packages/api-contract/src/generated.ts`.
 - Keep GTK, mpv, database and server dependencies out of `crates/client-core`. Follow the
   [client architecture](docs/desktop/architecture.md) before changing build or runtime boundaries.

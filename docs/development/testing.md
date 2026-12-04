@@ -103,9 +103,24 @@ Compare cold and warm runs on the same environment. Inspect representative query
 disposable PostgreSQL and keep HTTP, rendering and database timing distinct. Work measurements
 should include a multi-season title and the cost of opening a single episode or installment.
 
-The [static product site](../../apps/website/README.md) has a separate build and smoke surface.
+The current [static product site](../../apps/website/README.md) has a separate build and smoke surface.
+The [admin website acceptance](../project/catalog-admin-plan.md#admin-website-cutover) will be separate
+from both this static build and the GTK/React preview.
 Open its generated output and exercise navigation, guide deep links, search and screenshot
 controls. Measure the public HTML, CSS, script and images independently of the shared app bundle.
+
+### Compose and server contract gates
+
+Run the [Compose desktop suite and disposable viewer runner](../../apps/client/README.md).
+The runner exercises the Kotlin transport with a synthetic Rust/PostgreSQL server and a loopback
+seeder; it does not prove public-peer availability or installed playback. Check the release
+artifact separately: torrent lease routes depend on the `torrent-playback` build feature and
+the private cache configuration. The current server image recipe does not enable that feature.
+
+TypeScript regeneration and the Compose compatibility comparison test the declared contract,
+not all Rust response behavior. When changing a shared operation, verify statuses, headers and
+response shape against a disposable server as well. Keep Android assembly, Android playback and
+physical TV input as separate verification results.
 
 ## 2. Fresh native application
 

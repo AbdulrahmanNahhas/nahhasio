@@ -1,5 +1,9 @@
 # Nahhasio website
 
+**Current build: static product site. Target: [admin-only dashboard](../../docs/project/catalog-admin-plan.md#admin-website-cutover).**
+Do not start the replacement before Compose viewer acceptance. The loopback React preview is not
+a production web dashboard. Keep the existing GTK/React administration path in the meantime.
+
 Static product site for the landing page, features, gallery, guides, and changelog. React and
 the local shadcn components render at build time. The browser receives HTML, CSS and a small
 script. The viewer and administration UI run separately in [apps/linux/ui](../linux/ui/README.md).

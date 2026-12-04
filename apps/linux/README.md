@@ -2,7 +2,7 @@
 
 Rust GTK4/libadwaita/WebKitGTK shell hosting the independent React/Vite UI, with libmpv and
 native-owned sessions/network/device storage. It supports viewing and administration.
-Linux is the current viewing and administration client. The [Android plan](../../docs/project/android.md)
+GTK remains the current complete Linux viewer and admin client. Preserve administration here until the [admin website](../../docs/project/catalog-admin-plan.md#admin-website-cutover) is accepted. The [Android plan](../../docs/project/android.md)
 targets a phone APK in 0.2.5, with TV support subject to hardware testing.
 
 Read [PROJECT](../../docs/project/overview.md), [DEVELOPMENT](../../docs/development/getting-started.md) and

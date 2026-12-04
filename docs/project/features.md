@@ -925,4 +925,4 @@ for implemented features and technologies.
 - [ ] Review subtitles/audio selection
 - [ ] Review Fedora installation/update/restore
 - [ ] Review fresh Flatpak installation/update
-- [x] Retire the former catalog web dashboard. The separate static product site remains active.
+- [x] Retire the former catalog web dashboard (historical). The current static site remains until the separately planned [admin dashboard](catalog-admin-plan.md#admin-website-cutover).

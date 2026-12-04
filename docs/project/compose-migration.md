@@ -3,16 +3,37 @@
 [Delivery plan](0.2x-plan.md) · [Current client architecture](../desktop/architecture.md) ·
 [Linux playback stability](viewer-plan.md#linux-playback-stability) · [Android](android.md)
 
-The target is a full replacement of the GTK/WebKit and React viewer and admin clients with a
-shared Kotlin Multiplatform and Compose Multiplatform application. Preserve Nahhasio's Arabic
+The target is a replacement of the GTK/WebKit and React **viewer** with a shared Kotlin
+Multiplatform and Compose Multiplatform application. Administration stays in the existing React
+implementation until the [admin-only website](catalog-admin-plan.md#admin-website-cutover) is
+accepted. Its implementation starts after Compose viewer acceptance. Preserve Nahhasio's Arabic
 RTL identity and the existing journeys as each feature moves. React is a functional and visual
 reference, not a pixel-copy requirement. Use Nuvio as a reference for platform architecture,
 native media and useful interactions. Improve and review the Compose UI as features move.
 Build and verify the replacement in
 parallel with the numbered Linux client. The Rust/Axum backend, PostgreSQL, Rust torrent engine,
-and static product website continue through the transition.
+and existing admin UI continue through viewer acceptance.
+
+## Current implementation and verification
+
+Compose has session-local sign-in, Home, Browse with grouped and advanced facet filters, Work
+and episode flows, Calendar, Planets, Studios and People. Some destinations are placeholders:
+standalone Search is not Browse search, and profile, personal library and downloads are not at
+parity. Online playback uses account-scoped, revision-checked progress; offline replay and
+device-state migration are separate. The back stack uses typed in-memory routes, not Navigation 3.
+Android has an opt-in host without Media3 playback. There is no accepted installed Compose Flatpak
+or TV release recorded here. See [viewer verification](../../apps/client/README.md#linux-viewer-preview)
+and the [delivery gates](0.2x-plan.md).
 
 ## Progress checkpoint
+
+The dated notes below record what was known at each milestone, not the current implementation.
+
+**2026-12-04 — disposable playback and account isolation.** The Rust transfer suite verified
+that a missing decoder range times out before a success response and that the same range succeeds
+with a loopback seeder. The Compose viewer runner passed lease and playback checks and verified
+that signing in as a different account does not reuse the previous account's resume position.
+This does not establish public-peer playback or acceptance of a packaged client or server.
 
 **2026-12-02 — Linux development preview, not a cutover.** The current GTK/React client is still
 the complete Linux application. The next public Linux release target is **0.5.0**; the 0.2.x labels
@@ -24,7 +45,7 @@ installed or published artifact.
 | Connection and accounts     | Verified library connections with per-origin CA trust. Inline email sign-in and sign-out use an in-memory session.                                                                | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                  |
 | Viewer and design           | Browse works and releases, card and table layouts, watch marking, Home shelves, Work and episodes. Desktop RTL rail and compact glass bar exercised in isolated X11.              | Home and Work review, remaining viewer and navigation surfaces, advanced filters, saved preferences, entity grouping and accessibility acceptance.                              |
 | Playback and device state   | Local, linked and torrent videos share Compose/libmpv. Online playback uses revision-checked progress writes. Fixtures cover frames, seek, track selection and authorized ranges. | Verify public peers and installed playback. Port provider embeds, offline progress replay, Save Work, downloads, transfers and offline recovery.                                |
-| API, access and admin       | The Compose viewer contract matches 0.2.0 across 17 paths and 57 schemas. Restricted-account denials were verified on the preview path.                                           | Port admin workflows, verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not full family-policy acceptance.        |
+| API, access and admin       | The Compose viewer contract matches 0.2.0 across 17 paths and 57 schemas. Restricted-account denials were verified on the preview path.                                           | Verify viewer permissions and rehearse rolling compatibility; leave the admin UI in place. The existing denial test is not full family-policy acceptance.                       |
 | Cutover and other platforms | Linux is the development target. The opt-in shared Android target and app host are configured; APK assembly still needs the SDK on Shadow.                                        | Verify Android phone and TV independently. Native Wayland, GPU playback, installed Flatpak, signed upgrade and rollback, and device-state migration remain Linux cutover gates. |
 
 **2026-12-03 — torrent source contract.** The authenticated Rust server discovers and validates
@@ -195,15 +216,15 @@ Details, guide and score dialogs use catalog data; Back dismisses a dialog befor
 leaving Work. The score dialog shows the server's overall rating, six criterion averages,
 and expandable scores by release. Wide layouts include a radar chart; compact layouts keep the
 criterion rows. Editing, saving, downloads, favorites and discussion entry points are visible
-where applicable but disabled until their migrations. Watch prefers a linked
+where applicable but not yet supported in this viewer. Watch prefers a linked
 file when available, or opens server-owned torrent source
 selection where the work allows it. Wide windowed playback includes an episode companion;
 theater mode and fullscreen keep the video clear. The development API must be explicitly
 configured with server-side torrent providers; a catalog record alone is not a playable source.
 Compose still needs per-criterion filters, entity grouping, saved preferences, broader Work
 metadata and discussion parity, and offline actions. Search,
-Home's directory and awards data, and the remaining viewer and admin page content still need migration.
-Account-synced progress and Android build/playback verification remain separate. Production
+Home's directory and awards data and the remaining viewer pages still need migration.
+Offline progress replay and Android build/playback verification remain separate. Production
 deployment, OptiPlex benchmarks and installed Flatpak acceptance are not implied by this preview.
 The reported desktop `RootNodeOwner is already disposed` exception is in the Compose/Skiko
 render path; its trigger and packaged impact are not established.
@@ -241,6 +262,14 @@ timed out at 60 seconds before the bounded startup retry and completed in 5–7 
 three fresh sessions after it. No payload files were selected. This verifies public DHT
 metadata discovery on Shadow, not public video playback or connectivity from the family host.
 
+The [Nuvio desktop torrent adapter](https://github.com/NuvioMedia/NuvioDesktop/blob/61ffbf9fe212bd64c37b58e6b60d891076bd3d21/composeApp/src/desktopMain/kotlin/com/nuvio/app/features/p2p/P2pStreamingEngine.desktop.kt)
+uses a device-local engine and tracker-assisted discovery. Its
+[native stream bridge](https://github.com/NuvioMedia/nuvio-engine/blob/371c9fa4f57cd8f025f3fec69d609fb44fee41c6/src/torrent/libtorrent_stream_bridge.cpp)
+distinguishes a selected file from verified bytes and requests startup and seek ranges with
+priority. Nahhasio keeps authorization, discovery and verified range delivery on the server.
+Small decoder reads have a longer client deadline than the server's verification deadline and
+retry a missing range once; metadata availability does not imply the first frame is ready.
+
 Linux is the primary target; Android phone and Android TV are the other current targets.
 The shared playback flow owns source selection, navigation, presentation and recovery. Each
 source keeps its appropriate transport and player: authenticated server media, server-owned native
@@ -275,7 +304,7 @@ establish installed Linux or Android TV acceptance.
 | [apps/client](../../apps/client/README.md)                                                            | One Gradle workspace for shared Kotlin and Compose code. Linux is the first development target. Add Android phone, Android TV and iOS hosts here as the workflows need them. Share the API, features, design system, and tests. |
 | [apps/server](../../apps/server) and [crates](../../crates)                                           | Rust/Axum server, catalog and worker logic, libmpv and Rust torrent responsibilities. Give clients small platform bindings instead of duplicating the native media engine.                                                      |
 | [packages/api-contract](../../packages/api-contract) and [packages/database](../../packages/database) | The canonical OpenAPI source and PostgreSQL migration history, respectively. All clients use the same server contracts.                                                                                                         |
-| [apps/website](../../apps/website) and [packaging](../../packaging)                                   | Product website and platform-specific packaging. Keep platform install/update paths independent while keeping code, docs and fixtures in one repository.                                                                        |
+| [apps/website](../../apps/website) and [packaging](../../packaging)                                   | Future admin-only dashboard and platform-specific packaging. Keep platform install/update paths independent while keeping code, docs and fixtures in one repository.                                                            |
 
 The Nuvio repos show useful platform and engine boundaries. Android TV is a Compose target.
 Samsung Tizen and LG webOS use different runtimes, as NuvioTVSmart's JavaScript implementation
@@ -287,15 +316,15 @@ uses. Prioritize Linux and Android phone first. [Nuvio Desktop](https://github.c
 
 ## Architecture
 
-| Area                    | Target                                                                                                                                                                                                                            |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Application             | Kotlin Multiplatform with shared Compose screens and custom Nahhasio components. Keep screen layout, semantics and public interaction patterns in shared code where they fit.                                                     |
-| Screen state and routes | Navigation 3, typed route keys, ViewModel and StateFlow. Keep durable tracking and settings outside navigation state. Share screen models and let phone/TV/desktop choose suitable layout and input.                              |
-| API                     | Ktor Client, coroutines, kotlinx.serialization and Kotlin generated from the existing OpenAPI file. Network DTOs stay separate from screen state. Sessions, permissions and provider credentials retain their existing ownership. |
-| Artwork and local state | Coil 3 with account/server-scoped caching where content is private. Start with SQLDelight when the first offline or pending-change feature needs SQLite. Keep Rust transfer bookkeeping in its existing store.                    |
-| Linux                   | Compose Desktop/JVM, libmpv, system credential storage and a narrowly scoped native media adapter. Keep JNI types and native pointers out of shared screen code.                                                                  |
-| Android                 | Compose and Media3 for linked files. Use Compose for TV components where D-pad focus and TV interaction benefit. Evaluate mpv only with a specific format or device gap.                                                          |
-| iOS                     | Add a Compose/iOS host after the Android phone release. Start playback evaluation with AVPlayer, and evaluate MPVKit for format gaps and distribution constraints when supported fixtures justify it.                             |
+| Area                    | Target                                                                                                                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Application             | Kotlin Multiplatform with shared Compose screens and custom Nahhasio components. Keep screen layout, semantics and public interaction patterns in shared code where they fit.                                                                    |
+| Screen state and routes | Typed in-memory routes, ViewModel and StateFlow. Evaluate Navigation 3 if it simplifies restoration. Keep durable tracking and settings outside navigation state. Share screen models and let phone/TV/desktop choose suitable layout and input. |
+| API                     | Ktor Client, coroutines, kotlinx.serialization and Kotlin generated from the existing OpenAPI file. Network DTOs stay separate from screen state. Sessions, permissions and provider credentials retain their existing ownership.                |
+| Artwork and local state | Artwork and local data must be scoped by server and account. Evaluate an image cache and persistent offline outbox when their workflows need them. Keep Rust transfer bookkeeping in its existing store.                                         |
+| Linux                   | Compose Desktop/JVM, libmpv, system credential storage and a narrowly scoped native media adapter. Keep JNI types and native pointers out of shared screen code.                                                                                 |
+| Android                 | Compose and Media3 for linked files. Use Compose for TV components where D-pad focus and TV interaction benefit. Evaluate mpv only with a specific format or device gap.                                                                         |
+| iOS                     | Add a Compose/iOS host after the Android phone release. Start playback evaluation with AVPlayer, and evaluate MPVKit for format gaps and distribution constraints when supported fixtures justify it.                                            |
 
 [Navigation 3](https://kotlinlang.org/docs/multiplatform/compose-navigation-3.html) ·
 [OpenAPI Kotlin generator](https://openapi-generator.tech/docs/generators/kotlin/) ·
@@ -315,7 +344,7 @@ Translate the existing semantic tokens into Compose and reuse the fonts and asse
 serve the design. Use screenshots from the same
 catalog fixtures and viewports in React and Compose to check empty, loading, error, and ready
 states as well as the normal page. Compare keyboard focus, motion, and return paths on the
-actual target. Start with server selection and login, then Home, Browse, Work, Watch, and admin.
+actual target. Start with server selection and login, then Home, Browse, Work and Watch.
 Review meaningful design changes during each migration slice, not only after cutover.
 [React design rules](../desktop/design-rules.md) ·
 [Sign-in and profile reference](../desktop/design-references.md#sign-in-and-device-profiles)
@@ -379,17 +408,10 @@ Review meaningful design changes during each migration slice, not only after cut
 The next public Linux release target is [0.5.0](0.2x-plan.md#phases). The original 0.2.x labels
 below identify internal checkpoints. They are not intervening public releases.
 
-| Target    | Client work and acceptance                                                                                                                                                                                                         |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **0.2.1** | Prove Compose Desktop and libmpv, establish the Android target and app host, and validate the shared API, engineering foundations, server access and benchmarks. Keep critical GTK fixes in scope.                                 |
-| **0.2.2** | Preview secure sign-in and an essential read-only Browse → Work → episode journey. Keep provider-assisted catalog features on their own delivery track.                                                                            |
-| **0.2.3** | Port essential viewer, admin, playback, transfer and offline paths. Verify React design parity and entry-point behavior. Widen optional features after these flows are working.                                                    |
-| **0.2.4** | Cut over Linux when essential workflows, target playback, signed update and rollback, credential and device-state adoption, and server compatibility pass. Optional catalog or provider changes ship independently.                |
-| **0.2.5** | Target the signed Android phone APK. Accept and ship TV separately on working hardware, and keep the Linux release independent.                                                                                                    |
-| **Later** | iOS host and player, Android torrent/advanced format work, and additional desktop targets where packaging and device demand justify them. Retire the old native client at verified parity and after an upgrade/rollback rehearsal. |
+See the [delivery plan](0.2x-plan.md#phases) for checkpoint scope, sequencing and acceptance.
 
 Use the [product inventory](current-product.md) to check existing viewer and admin capabilities.
-Ship essential viewer and admin parity before widening product scope. External titles, additional
+Accept essential Compose viewer parity before starting admin website implementation. External titles, additional
 providers, advanced discovery, custom shelves and notifications have separate rollout decisions.
 Limit legacy GTK work to critical playback, usability and data-safety fixes.
 
@@ -427,22 +449,19 @@ New features remain separate from migration parity.
 5. **Finish the device and personal library.** Keep Save Work, device downloads and server
    downloads separate. Prove disconnected use, reconnect conflict handling, storage ownership,
    and account isolation before presenting Library, History and download queues as complete.
-6. **Migrate admin in workflow slices.** Start with a complete read/review/edit/import flow on
-   disposable restored data, followed by media and catalog operations needed to retire GTK.
-   Preserve server-side authorization, auditability, and the existing migration history.
-7. **Rehearse Linux cutover, then retire GTK.** Compare installed behavior, responsiveness, and
+6. **Rehearse Linux viewer cutover.** Compare installed behavior, responsiveness, and
    hardware playback on real targets; prove a signed upgrade, state adoption or reauthentication,
    and rollback with representative restored data. Verify the supported old/new client and server
-   combinations before removing the old client. Publish Linux **0.5.0** only after these gates;
-   phone and TV have their own acceptance and do not hold Linux.
+   combinations before removing the old viewer. Phone and TV have their own acceptance and do not
+   hold Linux. After the viewer passes, follow the separate admin website plan.
 
 ## Cutover and maintenance
 
-Retire the old GTK/WebKit application, React viewer/admin workspace, bridge, build profiles,
-obsolete tests and dependencies before publishing 0.5.0, after Compose passes the relevant Linux viewer,
-admin, playback and device-state scenarios. Move each still-relevant test or fixture to its
-new owner before deleting the old build path. Preserve the old numbered release and installed
-profile through the upgrade and rollback rehearsal. Verify that the previous signed client
+Keep the GTK/WebKit shell, React admin workspace, bridge, build profiles and any dependencies
+required by administration until the admin website passes its own acceptance. Remove legacy
+viewer code only when its Compose equivalent is accepted and the retained admin implementation
+does not depend on it. Move relevant fixtures before deleting an old path. Preserve the old
+numbered release and installed profile through the upgrade and rollback rehearsal. Verify that the previous signed client
 still connects, signs in and reads its supported catalog after the server upgrade. Verify
 that returning to the previous client preserves account data, media and pending progress.
 Adopt credentials only through a compatible secure platform store after checking server and
