@@ -84,7 +84,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
             } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && local != null) {
                 local = null
                 true
-            } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && viewer?.state?.value?.work != null) {
+            } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && viewer?.state?.value?.canGoBack == true) {
                 viewer.back()
                 true
             } else {
@@ -154,7 +154,15 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                             partial = picker?.choices?.partial == true,
                                             load = viewer::loadPlayerSources,
                                             play = viewer::selectPlayerSource,
+                                            playLinked = state.work?.let { route ->
+                                                val part = route.detail?.installments?.firstOrNull { it.id == route.installmentId }
+                                                if (remote.isTorrent && (route.episode?.hasMediaFile ?: part?.hasMediaFile) == true) {
+                                                    viewer::selectLinkedPlayerSource
+                                                } else null
+                                            },
                                         ) else null,
+                                        episodes = playerEpisodes(state.work, viewer, ::decodeDesktopImage),
+                                        progressNotice = state.progressNotice?.message,
                                         nextEpisode = if (state.work?.nextPlaybackEpisode(remote.isTorrent) != null) viewer::nextEpisode else null,
                                     )
                                 }
@@ -173,12 +181,14 @@ private fun PlayerWithFullscreen(
     close: () -> Unit,
     window: WindowState,
     initialPosition: Double = 0.0,
-    reportPosition: (Double) -> Unit = {},
+    reportPosition: (Double, Double) -> Unit = { _, _ -> },
     title: String = "نحاسيو",
     detail: String? = null,
     sourceLabel: String = "ملف محلي",
     sources: PlayerSources? = null,
     nextEpisode: (() -> Unit)? = null,
+    episodes: PlayerEpisodes? = null,
+    progressNotice: String? = null,
 ) {
     val original = remember { window.placement }
     DisposableEffect(window) { onDispose { window.placement = original } }
@@ -186,6 +196,7 @@ private fun PlayerWithFullscreen(
         playback, close, initialPosition, reportPosition, title, detail,
         fullscreen = window.placement == WindowPlacement.Fullscreen,
         sourceLabel = sourceLabel, sources = sources, nextEpisode = nextEpisode,
+        episodes = episodes, progressNotice = progressNotice,
     ) {
         window.placement = when {
             window.placement != WindowPlacement.Fullscreen -> WindowPlacement.Fullscreen

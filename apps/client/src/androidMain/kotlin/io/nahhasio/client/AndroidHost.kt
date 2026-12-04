@@ -39,7 +39,7 @@ fun NahhasioAndroidApp() {
     val family = remember(context) {
         FontFamily(Typeface.createFromAsset(context.assets, "fonts/IBMPlexSansArabic-Regular.ttf"))
     }
-    BackHandler(enabled = state.work != null, onBack = viewer::back)
+    BackHandler(enabled = state.canGoBack, onBack = viewer::back)
     NahhasioTheme(family) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
             if (state.library == null) {

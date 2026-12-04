@@ -1,0 +1,59 @@
+package io.nahhasio.client
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+internal class PlayerEpisodes(
+    val release: String,
+    val selectedIndex: Int,
+    val content: LazyListScope.(dismiss: () -> Unit) -> Unit,
+)
+
+internal fun playerEpisodes(
+    work: WorkRoute?, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+): PlayerEpisodes? {
+    val detail = work?.detail ?: return null
+    val episode = work.episode ?: return null
+    val part = detail.installments.firstOrNull { it.id == work.installmentId } ?: return null
+    val selectedIndex = part.episodes.indexOfFirst { it.id == episode.id }
+    if (selectedIndex < 0) return null
+    val viewing = work.viewing?.units.orEmpty().filter { it.installmentId == part.id }.associateBy { it.episodeId }
+    return PlayerEpisodes(part.title, selectedIndex) { dismiss ->
+        items(part.episodes, key = { it.id }) { item ->
+            val current = item.id == episode.id
+            val selectable = !current && detail.playbackChoice(part.id, item.id) != null
+            val unit = viewing[item.id]
+            val color = if (current) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
+            Surface(onClick = { dismiss(); model.switchWatchEpisode(item.id) }, enabled = selectable,
+                modifier = Modifier.fillMaxWidth().semantics { selected = current },
+                shape = RoundedCornerShape(13.dp), color = color) {
+                Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val still = item.still ?: detail.banner
+                    if (still != null) CatalogArtwork(still, 320, Modifier.width(72.dp).aspectRatio(16f / 9f), model, decodeImage)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val title = item.title?.takeIf(String::isNotBlank)
+                        Text(title ?: episodeLabel(item.number),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        val caption = if (current) "قيد المشاهدة" else title?.let { episodeLabel(item.number) }
+                        caption?.let { Text(it, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    if (current) ViewerIcon(ViewerGlyph.Play, MaterialTheme.colorScheme.primary, Modifier.size(16.dp))
+                    else if (unit?.isPlayed == true) ViewerIcon(ViewerGlyph.Tick, Color(0xFF72D8AA), Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}

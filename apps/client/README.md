@@ -12,12 +12,15 @@ The signed-in view adapts to the available window: narrow Browse stacks search b
 wide Browse keeps them on one row, and short Work windows reduce the hero height. Browse controls
 and results share one scroll region so the toolbar cannot crowd out posters in a short window.
 On desktop, hovering over or using the keyboard to focus the RTL rail reveals destination labels
-without moving the grid. Search and library destinations not yet migrated are shown disabled.
+without moving the grid. The sidebar links to the viewer destinations, and the account menu
+opens the full page directory on compact screens. Unmigrated pages are explicitly labeled
+as coming soon. Search links back to working catalog search in Browse.
 At compact widths the [floating glass bar](../../docs/project/compose-migration.md#adaptive-navigation-direction)
-supports tapping or dragging between Home and Browse.
+supports tapping or dragging between Home, Browse, and Search.
 Browse can show works or seasons and releases, in cards or a table. Its toolbar includes library
-categories, watch state, sorting and grouping; advanced filters are not yet available. Clearing
-the watch-state filter does not reset the library category, search, or sorting.
+categories, watch state, sorting and grouping. The filters dialog adds server-provided facets
+with inclusion and exclusion and an overall rating range. Clearing the watch-state filter does
+not reset the library category, search, sort, or advanced filters.
 **العرض** keeps independent settings for posters, banners, logos, and table rows during the
 current session. Posters default to artwork, score and a bottom watch-progress bar. Rest the
 pointer on a card briefly to see its artwork and a short summary. Use the arrow keys to move between cards without
@@ -58,7 +61,7 @@ acceptance are separate.
 
 Sign-in verifies the saved library UUID again before sending credentials. The access token lives in
 memory for the open session. Sign-out clears catalog data and revokes that session on the server
-when reachable. Restarting requires sign-in again. Remembered profiles, progress synchronization
+when reachable. Restarting requires sign-in again. Remembered profiles, offline progress replay,
 and admin are later slices; use the GTK app for the complete workflows.
 
 Home shows featured works, recent releases, personalized viewing and episode shelves,
@@ -66,8 +69,10 @@ recommendations and upcoming releases. Its continuation shelf shows episodes onl
 Swipe or scroll horizontally over a shelf; Shift-wheel also works on desktop.
 Episode cards use the same hold, right-click and
 Shift+F10 action overlay as posters. Opening a resume item selects the exact episode or release
-and supplies its saved position when you choose Play. Compose does not yet write new playback
-positions back to the server. Planets, awards, studios and people are labeled as coming soon.
+and supplies its saved position when you choose Play. Online catalog playback periodically
+saves its position to the account and submits the latest sample on leaving playback. Concurrent
+server edits are not overwritten. Standalone local files have no catalog target, and offline
+progress replay is not wired. Planets, awards, studios and people are labeled as coming soon.
 
 To try linked-file playback in the Linux development client, launch with the libmpv adapter:
 
@@ -75,26 +80,44 @@ To try linked-file playback in the Linux development client, launch with the lib
 devenv --profile compose shell -- bash bin/nahhasio-compose-playback-proof
 ```
 
-Open a film or episode with a registered server file and choose **تشغيل من المنزل**.
+The playback launcher stages a private desktop JAR for each running preview, so a later
+Gradle build does not replace classes underneath the open window.
+
+Open a film or episode with a registered server file and choose **المشاهدة**. The Work page
+shows a preview of the selected release and has a full episode grid. Choose an episode first to
+open its exact playback target. Watch gives the whole viewport to the video. Open **الحلقات**
+for the current release, with the current episode and watched markers. Back returns to the
+selected episode and then to its release and the previous catalog page.
 To play a local file without signing in, choose **فتح فيديو** on the library picker. Both
 sources use the same libmpv player and Compose controls. The local-file picker hands the
 player a read-only file source; it does not send the file to the server.
 The player consumes authenticated ranges through a private byte callback. Its overlay
-shows elapsed time, verified engine buffering, 10-second skips, source and track selection,
-and the next eligible episode. Controls fade during uninterrupted playback and remain visible
-during focus, scrubbing, pause, or an interruption. Source, audio, and subtitle drawers open
+shows elapsed time, engine-reported buffering, centered transport controls, and the next
+eligible episode. Tap the picture to toggle controls or double-tap its physical left or right
+half to skip ten seconds. Controls fade during uninterrupted playback and remain visible during
+focus, scrubbing, pause, or an interruption. Episode, source, audio, and subtitle drawers open
 over the video; choosing another torrent source releases the old server lease before starting
-one for the selection. Space pauses or resumes, the arrow keys
-seek when the controls aren't focused, F11 toggles fullscreen, and Escape leaves fullscreen first.
+one for the selection. Space pauses or resumes, the arrow keys seek when the controls aren't
+focused, F11 toggles fullscreen, and Escape dismisses an open drawer before leaving fullscreen.
 The Compose preview does not install a native player when
 started with plain Gradle `run`. Hardware decoding, provider embeds and release packaging remain
 separate work.
 
-On an eligible film or episode, choose **مصادر التورنت** and then **تشغيل المصدر** to
+On an eligible film or episode, choose **اختر مصدرًا للمشاهدة** (or **مصادر أخرى** if a linked
+file is available), then **تشغيل المصدر** to
 play through a server built with `--features torrent-playback` and configured with
 `NAHHASIO_SERVER_TORRENT_ADDONS` plus a private `NAHHASIO_TORRENT_CACHE_ROOT`.
+The development API builds that feature when its own `NAHHASIO_SERVER_TORRENT_ADDONS` is set
+and uses a private playback cache under the ignored development media root. This is opt-in:
+it does not read the GTK add-on configuration or configure providers on a family server.
 The server must remain available. The player decodes verified bytes without saving a managed
-download. Choose audio or subtitles from the player's track menus; Back returns to the episode.
+download. The source's reported seed count is not a live connected-peer count. The current
+playback API exposes preparation status and failure, not live peer or transfer-rate telemetry.
+Source listings come from the configured add-on, but playback discovers peers independently
+on the server using public DHT. Upstream tracker URLs are not used. If a listing appears but
+playback times out, the server did not obtain torrent metadata within the preparation window;
+this is not a decoder error. DHT lookups retry within that same bounded window.
+Choose audio or subtitles from the player's track menus; Back returns to the episode.
 The preview remembers the last position and selected source within the open Work, not across
 client restarts or devices.
 
@@ -124,9 +147,17 @@ devenv --profile compose shell -- bash bin/test-compose-viewer --preview
 
 The runner starts Compose and prints a React preview URL backed by the same disposable catalog
 and synthetic landscape artwork. The review clip is generated from that artwork.
+The fixture also has studio and person credits, entries with and without artwork, two planets,
+and enough released episodes to exercise **عرض المزيد**. Try the person alias `Reem Salim`
+in **الصنّاع** or search **الكواكب** for `Orbit World`.
+In **تقويم المكتبة**, choose January 2024 to see releases grouped by day, or open **القادم**
+to see one dated announcement and one without a date.
 Sign in to either window with `admin@demo.local` / `demo12345`. For the player, open **رحلة القمر**,
 episode 2, then choose **تشغيل من المنزل** or **مصادر التورنت**. This mode binds the React
 development ports 23103 and 23110, which must be free, and never opens a family catalog.
+For Compose-only review, pass `--compose-preview` instead. It uses a free loopback port and the
+same synthetic artwork, registered video, and test torrent without starting React or altering
+the running development server.
 Closing Compose stops the temporary React, server and fixture processes.
 
 Run the read-only journey and restricted-account check against a fresh synthetic catalog:
@@ -137,7 +168,10 @@ devenv --profile compose shell -- bash bin/test-compose-viewer
 
 The test uses the real Rust server and a disposable socket-only PostgreSQL database. It covers
 sign-in, Browse and search, authorized artwork, Work → episode → Back, sign-out, and denial for a
-restricted account. It does not use a configured family server.
+restricted account. Discovery checks cover directory filters and credited works, episode
+pagination and search, opening an episode or a film, planet links and empty planets, and
+administrator-only hidden results.
+It does not use a configured family server.
 The same runner verifies the linked-media transport: exact episode matching, bounded authenticated
 byte ranges, response size checks, and denial after sign-out or under a restricted account.
 The same runner starts the Rust server's torrent route against a private loopback add-on and seeder.

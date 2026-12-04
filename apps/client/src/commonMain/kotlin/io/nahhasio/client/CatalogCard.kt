@@ -86,26 +86,29 @@ internal fun statusLabel(status: String?) = when (status) {
     "cancelled" -> "ملغى"
     else -> null
 }
-internal fun catalogTitle(work: WorkSummary, entry: CatalogEntry?, original: Boolean): String {
+internal fun catalogTitle(work: WorkSummary, entry: CatalogEntry?, original: Boolean): String =
+    catalogCardTitle(work, entry?.installment, original)
+
+private fun catalogCardTitle(work: WorkSummary, part: io.nahhasio.client.api.model.UpcomingInstallment?, original: Boolean): String {
     val parent = if (original) work.canonicalTitle else work.titleAr?.takeIf(String::isNotBlank) ?: work.canonicalTitle
-    val part = entry?.installment ?: return parent
+    if (part == null) return parent
     return if (part.kind.value == "season") parent else part.title.ifBlank { parent }
 }
 
 internal fun catalogYear(work: WorkSummary, entry: CatalogEntry?) =
     entry?.installment?.releaseDate?.take(4) ?: work.releaseYear?.toString()
 
-private fun cardFacts(work: WorkSummary, entry: CatalogEntry?) = listOfNotNull(
-    catalogYear(work, entry)?.let { "⁦$it⁩" },
-    entry?.installment?.let { part ->
+private fun cardFacts(work: WorkSummary, installment: io.nahhasio.client.api.model.UpcomingInstallment?) = listOfNotNull(
+    (installment?.releaseDate?.take(4) ?: work.releaseYear?.toString())?.let { "⁦$it⁩" },
+    installment?.let { part ->
         if (part.kind.value == "season") part.title.takeIf(String::isNotBlank)?.let { "⁨$it⁩" } else when (part.kind.value) {
             "movie" -> "فيلم"
             else -> "إصدار خاص"
         }
     },
-    (entry?.installment?.episodeCount ?: work.episodeCount).takeIf { it > 0 }?.let { "⁦$it⁩ حلقة" }
-        ?: entry?.installment?.runtimeMinutes?.let { "⁦$it⁩ دقيقة" }
-        ?: if (entry?.installment == null) {
+    (installment?.episodeCount ?: work.episodeCount).takeIf { it > 0 }?.let { "⁦$it⁩ حلقة" }
+        ?: installment?.runtimeMinutes?.let { "⁦$it⁩ دقيقة" }
+        ?: if (installment == null) {
             if (work.format.value == "animated") "رسوم متحركة" else "تمثيل حي"
         } else null,
 ).joinToString(" · ")
@@ -182,12 +185,13 @@ internal fun CatalogCard(
     entry: CatalogEntry? = null,
     enabled: Boolean = true,
     openReleases: (() -> Unit)? = null,
+    installment: io.nahhasio.client.api.model.UpcomingInstallment? = entry?.installment,
     open: () -> Unit,
 ) {
     val appearance = display.card
-    val part = entry?.installment
-    val title = catalogTitle(work, entry, appearance.originalTitle)
-    val facts = cardFacts(work, entry)
+    val part = installment
+    val title = catalogCardTitle(work, part, appearance.originalTitle)
+    val facts = cardFacts(work, part)
     val poster = part?.poster ?: work.poster
     val banner = part?.banner ?: work.banner
     val summary = part?.summary?.takeIf(String::isNotBlank) ?: work.summary
@@ -356,14 +360,8 @@ private fun CardArt(face: CardFace, modifier: Modifier = Modifier, emphasized: B
                     maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
             if (face.score != null) {
-                val tone = when (face.score) {
-                    in 90..100 -> Color(0xFF6FC4FF)
-                    in 75..89 -> Color(0xFF46BF78)
-                    in 60..74 -> Color(0xFFED9746)
-                    else -> Color(0xFFF7857D)
-                }
                 Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(34.dp)
-                    .clip(CircleShape).background(tone).semantics { contentDescription = "التقييم ${face.score} من 100" },
+                    .clip(CircleShape).background(catalogScoreTone(face.score)).semantics { contentDescription = "التقييم ${face.score} من 100" },
                     contentAlignment = Alignment.Center) {
                     Text("${face.score}", color = Color(0xFF140E06), fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.labelLarge)

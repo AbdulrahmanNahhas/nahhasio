@@ -55,28 +55,32 @@ internal fun nearestNavDestination(position: Float, enabled: List<Int>): Int? =
 
 @Composable
 internal fun FloatingViewerBar(
-    selected: ViewerDestination?, home: () -> Unit, browse: () -> Unit,
+    selected: ViewerDestination?, home: () -> Unit, browse: () -> Unit, search: () -> Unit,
+    openPage: (ViewerDestination) -> Unit,
     viewer: String, accountOpen: Boolean, toggleAccount: () -> Unit, dismissAccount: () -> Unit, logout: () -> Unit,
     haze: HazeState? = null,
     keyboardNavigation: Boolean = false,
 ) {
     val homeSlot = 0
     val browseSlot = 1
+    val searchSlot = 2
     val accountSlot = 3
     val slotCount = 4
     val selectedSlot = if (accountOpen) accountSlot else when (selected) {
         ViewerDestination.Home -> homeSlot
         ViewerDestination.Browse -> browseSlot
-        null -> -1
+        ViewerDestination.Search -> searchSlot
+        else -> -1
     }
-    val enabledDestinations = remember { listOf(homeSlot, browseSlot) }
+    val enabledDestinations = remember { listOf(homeSlot, browseSlot, searchSlot) }
     val onHome by rememberUpdatedState(home)
     val onBrowse by rememberUpdatedState(browse)
+    val onSearch by rememberUpdatedState(search)
     val currentSelected by rememberUpdatedState(selectedSlot)
     val currentAccountOpen by rememberUpdatedState(accountOpen)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     var dragPosition by remember { mutableStateOf<Float?>(null) }
-    val center = dragPosition?.coerceIn(homeSlot.toFloat(), browseSlot.toFloat()) ?: selectedSlot.coerceAtLeast(0).toFloat()
+    val center = dragPosition?.coerceIn(homeSlot.toFloat(), searchSlot.toFloat()) ?: selectedSlot.coerceAtLeast(0).toFloat()
     val position = animateFloatAsState(center,
         if (dragPosition != null) snap() else spring(dampingRatio = .72f, stiffness = 520f),
         label = "Navigation indicator center")
@@ -123,8 +127,11 @@ internal fun FloatingViewerBar(
                     val destination = dragPosition?.let { nearestNavDestination(it, enabledDestinations) }
                     dragPosition = null
                     tracking = false
-                    if (destination != null && destination != currentSelected) {
-                        if (destination == homeSlot) onHome() else onBrowse()
+                    if (destination != currentSelected) when (destination) {
+                        homeSlot -> onHome()
+                        browseSlot -> onBrowse()
+                        searchSlot -> onSearch()
+                        else -> Unit
                     }
                 },
             )
@@ -140,15 +147,16 @@ internal fun FloatingViewerBar(
                 .border(1.dp, Color.White.copy(alpha = .29f), CircleShape))
             val shownSlot = dragPosition?.let { nearestNavDestination(it, enabledDestinations) } ?: selectedSlot
             Row(Modifier.fillMaxSize()) {
-                BarDestination("الرئيسية", ViewerGlyph.Home, selectedSlot == homeSlot, home, Modifier.weight(1f),
+                BarDestination(ViewerDestination.Home.label, ViewerGlyph.Home, selectedSlot == homeSlot, home, Modifier.weight(1f),
                     showFocus = keyboardNavigation, highlighted = shownSlot == homeSlot)
-                BarDestination("تصفّح المكتبة", ViewerGlyph.Browse, selectedSlot == browseSlot, browse, Modifier.weight(1f),
+                BarDestination(ViewerDestination.Browse.label, ViewerGlyph.Browse, selectedSlot == browseSlot, browse, Modifier.weight(1f),
                     showFocus = keyboardNavigation, highlighted = shownSlot == browseSlot)
-                BarDestination("البحث", ViewerGlyph.Search, false, null, Modifier.weight(1f), showFocus = false)
+                BarDestination(ViewerDestination.Search.label, ViewerGlyph.Search, selectedSlot == searchSlot, search, Modifier.weight(1f),
+                    showFocus = keyboardNavigation, highlighted = shownSlot == searchSlot)
                 Box(Modifier.weight(1f)) {
                     BarDestination("الحساب", ViewerGlyph.Account, accountOpen, toggleAccount, Modifier.fillMaxWidth(),
                         showFocus = keyboardNavigation)
-                    ViewerAccountMenu(accountOpen, viewer, dismissAccount, logout)
+                    ViewerAccountMenu(accountOpen, viewer, dismissAccount, openPage, logout)
                 }
             }
         }

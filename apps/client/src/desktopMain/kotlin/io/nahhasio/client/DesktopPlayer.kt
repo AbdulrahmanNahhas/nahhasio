@@ -152,13 +152,15 @@ internal fun DesktopPlayer(
     playback: DesktopPlayback,
     close: () -> Unit,
     initialPosition: Double = 0.0,
-    reportPosition: (Double) -> Unit = {},
+    reportPosition: (Double, Double) -> Unit = { _, _ -> },
     title: String = "فيديو محلي",
     detail: String? = null,
     fullscreen: Boolean = false,
     sourceLabel: String = "ملف محلي",
     sources: PlayerSources? = null,
     nextEpisode: (() -> Unit)? = null,
+    episodes: PlayerEpisodes? = null,
+    progressNotice: String? = null,
     toggleFullscreen: () -> Unit,
 ) {
     var bitmap by remember(playback) { mutableStateOf<ImageBitmap?>(null) }
@@ -196,7 +198,7 @@ internal fun DesktopPlayer(
                             resumePosition = 0.0
                             if (lastReported.isNaN() || kotlin.math.abs(lastReported - sample.position) >= 1.0) {
                                 lastReported = sample.position
-                                reportPosition(sample.position)
+                                reportPosition(sample.position, sample.duration)
                             }
                         }
                         if (next != null) bitmap = next
@@ -221,6 +223,7 @@ internal fun DesktopPlayer(
         selectTrack = { subtitle, id -> if (handle != 0L) NativeProof.selectTrack(handle, subtitle, id) },
         sources = sources,
         nextEpisode = nextEpisode,
+        episodes = episodes, progressNotice = progressNotice,
         controlsVisible = { if (handle != 0L) NativeProof.raiseSubtitles(handle, it) },
     ) {
         bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }

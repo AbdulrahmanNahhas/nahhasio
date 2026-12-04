@@ -60,6 +60,12 @@ internal fun Browse(
         }
     }
     val changeOptions: (BrowseOptions) -> Unit = { model.browse(query, options = it) }
+    var showFilters by remember { mutableStateOf(false) }
+    if (showFilters) {
+        BrowseFiltersDialog(current.options, !state.busy, model::browseFacets, { showFilters = false }) {
+            changeOptions(current.options.copy(filters = it))
+        }
+    }
     val entries = page?.items.orEmpty()
     val columns = if (display.table) 1 else display.columns(layout)
     val cardGap = layout.posterGap
@@ -91,7 +97,8 @@ internal fun Browse(
     ) {
         item(key = "browse-header", span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                BrowseHeader(current, query, changeQuery, searchFocus, search, display, changeDisplay, changeOptions)
+                BrowseHeader(current, query, changeQuery, searchFocus, search, display, changeDisplay, changeOptions,
+                    openFilters = { showFilters = true })
                 if (page != null) {
                     Box(Modifier.fillMaxWidth().height(2.dp)) {
                         if (state.busy) LinearProgressIndicator(Modifier.fillMaxSize())
@@ -184,6 +191,7 @@ private fun BrowseHeader(
     display: BrowseDisplay,
     changeDisplay: (BrowseDisplay) -> Unit,
     changeOptions: (BrowseOptions) -> Unit,
+    openFilters: () -> Unit,
 ) {
     val options = state.options
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -205,12 +213,12 @@ private fun BrowseHeader(
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (compact) {
                 title(Modifier.fillMaxWidth())
-                BrowseSearch(query, editQuery, searchFocus, submit, Modifier.fillMaxWidth())
+                ViewerCatalogSearch(query, editQuery, searchFocus, submit, Modifier.fillMaxWidth())
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     title(Modifier.weight(1f))
-                    BrowseSearch(query, editQuery, searchFocus, submit, Modifier.width(minOf(386.dp, width * .42f)))
+                    ViewerCatalogSearch(query, editQuery, searchFocus, submit, Modifier.width(minOf(386.dp, width * .42f)))
                 }
             }
             val gap = 8.dp
@@ -236,26 +244,25 @@ private fun BrowseHeader(
                     verticalArrangement = Arrangement.spacedBy(gap),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(onClick = {}, enabled = false, shape = CircleShape,
-                        modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 11.dp)) {
-                        ViewerIcon(ViewerGlyph.Settings, LocalContentColor.current, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("تصفية النتائج")
-                    }
+                    BrowseToolbarButton(
+                        if (options.filters.count == 0) "تصفية النتائج" else "تصفية النتائج · ⁦${options.filters.count}⁩",
+                        openFilters, leading = ViewerGlyph.Settings,
+                    )
                     BrowseDisplaySettings(display, changeDisplay)
                     BrowseViewSelector(options.view) { changeOptions(options.copy(view = it)) }
                 }
             }
-            if (options.watch != BrowseWatch.All || options.releasedOnly) {
+            if (options.watch != BrowseWatch.All || options.releasedOnly || options.publicOnly) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                         Text(listOfNotNull(options.watch.label.takeIf { options.watch != BrowseWatch.All },
-                            "صدر بالفعل".takeIf { options.releasedOnly }).joinToString(" · "),
+                            "صدر بالفعل".takeIf { options.releasedOnly },
+                            "الأعمال العامة".takeIf { options.publicOnly }).joinToString(" · "),
                             Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium)
                     }
-                    TextButton(onClick = { changeOptions(options.copy(watch = BrowseWatch.All, releasedOnly = false)) },
+                    TextButton(onClick = { changeOptions(options.copy(watch = BrowseWatch.All, releasedOnly = false, publicOnly = false)) },
                         modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                         ViewerIcon(ViewerGlyph.Reset, LocalContentColor.current, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -268,12 +275,13 @@ private fun BrowseHeader(
 }
 
 @Composable
-private fun BrowseSearch(
+internal fun ViewerCatalogSearch(
     query: String, edit: (String) -> Unit, focus: FocusRequester, submit: () -> Unit, modifier: Modifier,
+    hint: String = "ابحث في النتائج…",
 ) {
     val shape = CircleShape
     androidx.compose.foundation.text.BasicTextField(
-        query, edit, modifier.focusRequester(focus).semantics { contentDescription = "ابحث في النتائج" },
+        query, edit, modifier.focusRequester(focus).semantics { contentDescription = hint },
         singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -284,8 +292,8 @@ private fun BrowseSearch(
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ViewerIcon(ViewerGlyph.Search, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(17.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isBlank()) Text("ابحث في النتائج…", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium)
+                    if (query.isBlank()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     input()
                 }
                 if (query.isNotEmpty()) IconButton(

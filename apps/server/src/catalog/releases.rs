@@ -99,7 +99,7 @@ fn query() -> String {
     );
     format!(
         r#"{ENTRIES}
-select jsonb_build_object('items',coalesce((select jsonb_agg(({item}) || jsonb_build_object('work',({summary}),'installment',({installment}),'viewing',case when p.kind='episode' and $7::integer is not null then ({viewing}) else null end)
+select jsonb_build_object('items',coalesce((select jsonb_agg(({item}) || jsonb_build_object('work',({summary}),'installment',({installment}),'viewing',case when p.kind='episode' then ({viewing}) else null end)
 order by p.release_date asc nulls last,p.sort_title,p.installment_position,p.episode_position,p.kind,p.id)
 from page_entries p join titles t on t.id=p.work_id join installments i on i.id=p.installment_id
 left join episodes e on e.id=p.id and p.kind='episode'

@@ -15,7 +15,11 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.utils.io.readBuffer
 import io.nahhasio.client.api.model.CatalogPage
+import io.nahhasio.client.api.model.CatalogFilters
+import io.nahhasio.client.api.model.CatalogPlanet
 import io.nahhasio.client.api.model.EmailLogin
+import io.nahhasio.client.api.model.EpisodesPage
+import io.nahhasio.client.api.model.ReleasesPage
 import io.nahhasio.client.api.model.HomeFeed
 import io.nahhasio.client.api.model.LoginResponse
 import io.nahhasio.client.api.model.TorrentPlaybackLease
@@ -46,21 +50,29 @@ internal enum class ViewerError(val message: String) {
     Forbidden("لا يملك حسابك صلاحية الوصول هنا."),
     RateLimited("كثرت محاولات تسجيل الدخول. انتظر قليلًا ثم أعد المحاولة."),
     NotFound("لم يعد هذا العمل متاحًا في المكتبة."),
+    PlanetNotFound("لم يعد هذا الكوكب متاحًا في المكتبة."),
     NoLinkedFile("لا يوجد ملف متاح لهذا الإصدار في مكتبة المنزل."),
     NoTorrentSource("لم يجد المزوّد مصدر تورنت متاحًا لهذا الإصدار."),
-    TorrentUnavailable("تعذّر الوصول إلى مصادر التورنت. أعد البحث بعد قليل."),
+    TorrentUnavailable("مصادر التورنت غير متاحة من خادم المنزل الآن. تحقّق من إعداد المزوّدين أو جرّب ملفًا من المنزل."),
     SourceChanged("لم يعد هذا المصدر صالحًا. أعد البحث عن المصادر."),
     NoSourceMapping("لا يحمل هذا الإصدار معرّفًا صالحًا للبحث. جرّب التشغيل من المنزل."),
     PlaybackBusy("يشغّل الخادم فيديو آخر أو ينهي تشغيله. أعد المحاولة بعد قليل."),
     PlaybackExpired("انتهت صلاحية التشغيل. اختر المصدر مجددًا."),
     PeersUnavailable("لم يستجب أقران التورنت في الوقت المحدد. جرّب مصدرًا آخر."),
+    TorrentPreparationTimedOut("لم يُكمل الخادم تجهيز التورنت في الوقت المحدد. أعد المحاولة أو جرّب مصدرًا آخر."),
+    TorrentFileUnavailable("لم يجد الخادم ملف فيديو مطابقًا لهذا المصدر. جرّب مصدرًا آخر."),
+    TorrentStorageUnavailable("مساحة التشغيل المؤقتة غير متاحة أو غير كافية على خادم المنزل."),
     TransferUnavailable("تعذّر فتح فيديو التورنت. جرّب مصدرًا آخر."),
     InvalidInput("تحقّق من البريد الإلكتروني وكلمة المرور."),
     InvalidResponse("أعاد الخادم بيانات غير متوافقة مع هذا الإصدار."),
     LogoutFailed("انتهت الجلسة على هذا الجهاز، وتعذّر تأكيد إنهائها على الخادم."),
+    ProgressConflict("تغيّر تقدّم المشاهدة على جهاز آخر. لم يُستبدل تقدّم الخادم."),
+    ProgressUnsaved("تعذّر حفظ تقدّم المشاهدة على الخادم."),
 }
 
 internal class ViewerException(val reason: ViewerError) : Exception()
+
+internal data class ViewerIdentity(val name: String, val accountId: String?, val isAdmin: Boolean)
 
 internal class ViewerApi(private val library: SavedLibrary, private val client: HttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -68,7 +80,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
     private var accessToken: String? = null
     private var artworkVariants = false
 
-    suspend fun login(email: String, password: String): String {
+    suspend fun login(email: String, password: String): ViewerIdentity {
         val expected = library.serverId ?: throw ViewerException(ViewerError.Identity)
         val result = transport { ServerProbe(client).check(library.origin) }
         if (result == ProbeResult.Unavailable) throw ViewerException(ViewerError.Connection)
@@ -85,36 +97,53 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             throw ViewerException(ViewerError.InvalidResponse)
         }
         accessToken = reply.token
-        return reply.user.name
+        return ViewerIdentity(reply.user.name, reply.user.accountId.takeIf(::isServerId), reply.user.isAdmin)
     }
 
-    suspend fun browse(query: String, page: Int, options: BrowseOptions = BrowseOptions()): CatalogPage =
+    suspend fun browse(
+        query: String, page: Int, options: BrowseOptions = BrowseOptions(), includeHidden: Boolean = false,
+        pageSize: Int = browsePageSize, includeInstallmentBanner: Boolean = false,
+    ): CatalogPage =
         request(HttpMethod.Get, "/api/v1/catalog/browse", configure = {
             parameter("view", options.view.value)
             options.group.value?.let { parameter("group", it) }
             parameter("page", page)
-            parameter("pageSize", browsePageSize)
+            parameter("pageSize", pageSize)
+            if (includeInstallmentBanner) header("Prefer", "include=installment-banner")
             if (query.isNotBlank()) parameter("q", query)
             parameter("sort", options.sort.value)
-            val facets = options.library.facets.toList() +
+            if (includeHidden) parameter("privacy", "all")
+            else if (options.publicOnly) parameter("privacy", "public")
+            val fixed = options.library.facets.toList() +
                 listOfNotNull(
                     options.watch.value?.let { BrowseFacet("watchStates", listOf(it)) },
                     BrowseFacet("releaseStates", listOf("released")).takeIf { options.releasedOnly },
                 )
-            if (facets.isNotEmpty()) parameter("filters", buildJsonObject {
+            val filters = options.filters
+            val keys = (fixed + filters.facets).map { it.key }.distinct()
+            if (keys.isNotEmpty() || filters.count > 0) parameter("filters", buildJsonObject {
+                put("minimumRating", filters.minimumRating)
+                put("maximumRating", filters.maximumRating)
                 putJsonArray("facets") {
-                    facets.forEach { facet ->
+                    keys.forEach { key ->
+                        val base = fixed.filter { it.key == key }
+                        val user = filters.facets.firstOrNull { it.key == key }
                         addJsonObject {
-                            put("key", facet.key)
-                            putJsonArray("include") { facet.include.forEach { add(it) } }
-                            putJsonArray("exclude") { facet.exclude.forEach { add(it) } }
+                            put("key", key)
+                            val include = user?.include.orEmpty()
+                            val required = base.flatMap { it.include }.distinct()
+                            putJsonArray("include") { (if (include.isEmpty()) required else include).forEach { add(it) } }
+                            if (include.isNotEmpty() && required.isNotEmpty()) {
+                                putJsonArray("required") { required.forEach { add(it) } }
+                            }
+                            putJsonArray("exclude") { (base.flatMap { it.exclude } + user?.exclude.orEmpty()).distinct().forEach { add(it) } }
                         }
                     }
                 }
             }.toString())
         }) {
             val result = decode<CatalogPage>(2 * 1024 * 1024)
-            if (result.items.size > browsePageSize || result.page != page ||
+            if (result.items.size > pageSize || result.page != page || result.pageSize != pageSize ||
                 result.total < 0 || result.items.any { item ->
                     !isServerId(item.work.id) || when (options.view) {
                         BrowseView.Works -> item.installment != null
@@ -127,9 +156,75 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             result
         }
 
+    suspend fun planets(): List<CatalogPlanet> = request(HttpMethod.Get, "/api/v1/catalog/filters") {
+        decode<CatalogFilters>(1024 * 1024).planets.also { planets ->
+            if (planets.any { !isServerId(it.id) || it.slug.isBlank() || it.count < 0 } ||
+                planets.distinctBy { it.id }.size != planets.size) throw ViewerException(ViewerError.InvalidResponse)
+        }
+    }
+
     suspend fun home(): HomeFeed = request(HttpMethod.Get, "/api/v1/catalog/home") {
         decode<HomeFeed>(2 * 1024 * 1024)
     }
+
+    suspend fun calendar(query: CalendarQuery, page: Int = 1, pageSize: Int = calendarPageSize): ReleasesPage =
+        request(HttpMethod.Get, "/api/v1/releases", configure = {
+            parameter("scope", query.scope.value)
+            parameter("kind", query.kind.value)
+            query.year?.let { parameter("year", it) }
+            query.month?.let { parameter("month", it) }
+            query.day?.let { parameter("day", it) }
+            query.season?.let { parameter("season", it) }
+            parameter("page", page)
+            parameter("pageSize", pageSize)
+        }) {
+            decode<ReleasesPage>(4 * 1024 * 1024).also { result ->
+                if (result.page != page || result.pageSize != pageSize || result.total < 0 ||
+                    result.items.size > pageSize || calendarDate(result.asOf) == null ||
+                    result.years.any { it !in 1..9999 } ||
+                    result.days.any { calendarDate(it.date) == null || it.count < 1 } ||
+                    result.items.any { !isServerId(it.id) || !isServerId(it.workId) || !isServerId(it.installmentId) ||
+                        (!it.isEpisode && it.id != it.installmentId) ||
+                        (if (query.scope == CalendarScope.Undated) it.releaseDate != null else calendarDate(it.releaseDate) == null) }
+                ) throw ViewerException(ViewerError.InvalidResponse)
+            }
+        }
+
+    suspend fun episodes(query: EpisodeQuery, page: Int): EpisodesPage =
+        request(HttpMethod.Get, "/api/v1/catalog/episodes", configure = {
+            parameter("kind", query.kind.value)
+            parameter("visibility", query.visibility.value)
+            query.watch.value?.let { parameter("watchState", it) }
+            query.text.trim().takeIf(String::isNotEmpty)?.let { parameter("q", it) }
+            parameter("page", page)
+            parameter("pageSize", episodesPageSize)
+        }) {
+            decode<EpisodesPage>(2 * 1024 * 1024).also { result ->
+                if (result.items.size > episodesPageSize || result.page != page ||
+                    result.pageSize != episodesPageSize || result.total < 0 ||
+                    result.items.any { item ->
+                        !isServerId(item.work.id) || !isServerId(item.installmentId) ||
+                            item.episodeId?.let { !isServerId(it) } == true ||
+                            (query.kind == EpisodeKind.Episodes && item.episodeId == null) ||
+                            (query.kind == EpisodeKind.Movies && item.episodeId != null)
+                    }
+                ) throw ViewerException(ViewerError.InvalidResponse)
+            }
+        }
+
+    suspend fun recommendations(id: String): io.nahhasio.client.api.model.RecommendationPage {
+        require(isServerId(id))
+        return request(HttpMethod.Get, "/api/v1/catalog/recommendations", configure = {
+            parameter("workId", id)
+        }) { decode(2 * 1024 * 1024) }
+    }
+
+    suspend fun facets(options: BrowseOptions, includeHidden: Boolean = false): io.nahhasio.client.api.model.FacetCatalog =
+        request(HttpMethod.Get, "/api/v1/catalog/facets", configure = {
+            parameter("view", options.view.value)
+            if (includeHidden) parameter("privacy", "all")
+            else if (options.publicOnly) parameter("privacy", "public")
+        }) { decode(4 * 1024 * 1024) }
 
     suspend fun work(id: String): WorkDetail {
         require(isServerId(id))
@@ -140,17 +235,40 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
     }
 
-    suspend fun setWatched(id: String, installmentId: String?, watched: Boolean, episodeId: String? = null) {
+    suspend fun workViewerState(id: String): WorkViewerState {
+        require(isServerId(id))
+        return request(HttpMethod.Get, "/api/v1/works/$id/state") { verifiedWorkViewerState(id) }
+    }
+
+    suspend fun setWatched(id: String, installmentId: String?, watched: Boolean, episodeId: String? = null): WorkViewerState {
         require(isServerId(id) && (installmentId == null || isServerId(installmentId)))
         require(episodeId == null || (installmentId != null && isServerId(episodeId)))
-        request(HttpMethod.Patch, "/api/v1/works/$id/watched", configure = {
+        return request(HttpMethod.Patch, "/api/v1/works/$id/watched", configure = {
             contentType(ContentType.Application.Json)
             setBody(json.encodeToString(WatchedRequest(installmentId = installmentId, episodeId = episodeId, isPlayed = watched)))
         }) {
-            val result = decode<WorkViewerState>(4 * 1024 * 1024)
-            if (result.workId != id) throw ViewerException(ViewerError.InvalidResponse)
+            verifiedWorkViewerState(id)
         }
     }
+
+    private suspend fun io.ktor.client.statement.HttpResponse.verifiedWorkViewerState(id: String): WorkViewerState =
+        decode<WorkViewerState>(4 * 1024 * 1024).also {
+            if (it.workId != id) throw ViewerException(ViewerError.InvalidResponse)
+        }
+
+    suspend fun savePlaybackProgress(
+        target: LinkedTarget, baseline: io.nahhasio.client.api.model.ViewerUnitState, sample: PlaybackProgress,
+    ): WorkViewerState = request(HttpMethod.Patch, "/api/v1/works/${target.workId}/tracking", tracking = true, configure = {
+        contentType(ContentType.Application.Json)
+        setBody(buildJsonObject {
+            put("installmentId", target.installmentId)
+            target.episodeId?.let { put("episodeId", it) }
+            baseline.revision?.let { put("expectedRevision", it) }
+                ?: baseline.updatedAt?.let { put("expectedUpdatedAt", it) }
+            put("positionSeconds", sample.position)
+            put("durationSeconds", sample.duration)
+        }.toString())
+    }) { verifiedWorkViewerState(target.workId) }
 
     suspend fun linkedFiles(target: LinkedTarget): List<LinkedFile> =
         request(HttpMethod.Get, "/api/v1/works/${target.workId}/media") {
@@ -241,7 +359,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             artworkRequests.withPermit {
                 request(HttpMethod.Get, "/api/v1/artwork/$id", configure = {
                     if (artworkVariants) parameter("width", width)
-                }) { boundedBytes(2 * 1024 * 1024) }
+                }) { boundedBytes((if (width == 0) 4 else 2) * 1024 * 1024) }
             }
         } catch (_: ViewerException) {
             null
@@ -270,6 +388,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         authenticated: Boolean = true,
         expectedStatus: Int = 200,
         torrent: Boolean = false,
+        tracking: Boolean = false,
         configure: HttpRequestBuilder.() -> Unit = {},
         consume: suspend HttpResponse.() -> T,
     ): T = transport {
@@ -306,7 +425,12 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     }
                     422 -> if (torrent) ViewerError.NoSourceMapping else ViewerError.InvalidResponse
                     429 -> ViewerError.RateLimited
-                    200, 409, 416 -> if (expectedStatus == 206) ViewerError.InvalidResponse else ViewerError.Connection
+                    409 -> when {
+                        tracking -> ViewerError.ProgressConflict
+                        expectedStatus == 206 -> ViewerError.InvalidResponse
+                        else -> ViewerError.Connection
+                    }
+                    200, 416 -> if (expectedStatus == 206) ViewerError.InvalidResponse else ViewerError.Connection
                     in 300..399 -> ViewerError.Identity
                     else -> ViewerError.Connection
                 })

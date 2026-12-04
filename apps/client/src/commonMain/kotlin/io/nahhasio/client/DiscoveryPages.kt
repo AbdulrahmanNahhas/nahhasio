@@ -1,0 +1,417 @@
+package io.nahhasio.client
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.nahhasio.client.api.model.CatalogPlanet
+import io.nahhasio.client.api.model.HomeViewingItem
+
+@Composable
+internal fun DiscoveryPage(
+    state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, grid: LazyGridState,
+    decodeImage: (ByteArray) -> ImageBitmap?,
+) {
+    val directory = EntityDirectory.forPage(state.destination)
+    val detail = state.route as? ViewerRoute.Detail
+    when {
+        detail != null -> EntityWorksPage(directory, detail, state, model, layout, grid, decodeImage)
+        state.destination == ViewerDestination.Planets -> PlanetsPage(state, model, layout, grid, decodeImage)
+        directory == null -> EpisodeDirectoryPage(state, model, layout, grid, decodeImage)
+        else -> EntityDirectoryPage(directory, state, model, layout, grid, decodeImage)
+    }
+}
+
+@Composable
+private fun EntityDirectoryPage(
+    directory: EntityDirectory, state: ViewerState, model: ViewerViewModel, layout: ViewerLayout,
+    grid: LazyGridState, decodeImage: (ByteArray) -> ImageBitmap?,
+) {
+    val options = state.directory(directory)
+    val entities = state.entities(directory, options.includeHidden)
+    val ready = options.includeHidden in state.entityFacets
+    val matches = remember(entities, options.copy(limit = directoryBatchSize)) { entities.matchingEntities(options) }
+    val roles = remember(entities, directory, options.role) {
+        buildMap<String?, String> {
+            put(null, "جميع الأدوار")
+            directory.defaultRole?.let { put(it, "استوديو رسوم متحركة") }
+            entities.flatMap { it.roles.orEmpty() }.distinctBy { it.value }.sortedBy { it.label }
+                .forEach { put(it.value, it.label) }
+            options.role?.let { if (it !in keys) put(it, it) }
+        }
+    }
+    val languages = remember(entities, options.language) {
+        (entities.flatMap { it.languages.orEmpty() } + listOfNotNull(options.language)).distinct().sortedBy(::workLanguage)
+    }
+    val studio = directory == EntityDirectory.Studios
+    val change: (DirectoryOptions) -> Unit = { model.updateDirectory(directory, it.copy(limit = directoryBatchSize)) }
+
+    DiscoveryGrid(layout, grid, directoryColumns(layout, if (studio) options.columns else 5)) {
+        fullWidth("header") {
+            DiscoveryHeader(state.destination.label, if (ready) "${matches.size} ${directory.itemLabel}" else null,
+                layout, options.query, if (studio) "ابحث باسم الاستوديو…" else "ابحث باسم الصانع…") {
+                change(options.copy(query = it))
+            }
+        }
+        fullWidth("filters") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ViewerChoice("الدور", options.role, roles.keys.toList(), { roles[it] ?: it.orEmpty() },
+                    Modifier.width(layout.discoveryFilterWidth(166.dp))) { change(options.copy(role = it)) }
+                if (languages.isNotEmpty()) {
+                    ViewerChoice("لغة المساهمة", options.language, listOf(null) + languages,
+                        { it?.let(::workLanguage) ?: "جميع لغات المساهمة" }, Modifier.width(layout.discoveryFilterWidth(180.dp))) {
+                        change(options.copy(language = it))
+                    }
+                }
+                ViewerChoice(if (studio) "توفر الشعار" else "توفر الصورة", options.artwork,
+                    EntityArtworkFilter.entries, { image ->
+                        if (!studio) image.label else when (image) {
+                            EntityArtworkFilter.All -> "كل الشعارات"
+                            EntityArtworkFilter.With -> "بشعار"
+                            EntityArtworkFilter.Without -> "بدون شعار"
+                        }
+                    }, Modifier.width(layout.discoveryFilterWidth(146.dp))) { change(options.copy(artwork = it)) }
+                ViewerChoice("ترتيب النتائج", options.sortByName, listOf(false, true),
+                    { if (it) "الاسم أبجديًا" else "الأكثر أعمالًا" }, Modifier.width(layout.discoveryFilterWidth(148.dp))) {
+                    change(options.copy(sortByName = it))
+                }
+                if (studio) {
+                    ViewerChoice("عدد البطاقات في الصف الواسع", options.columns, listOf(5, 4, 3),
+                        { "العرض: $it" }, Modifier.width(114.dp)) { change(options.copy(columns = it)) }
+                    ViewerChoice("شكل البطاقات", options.alternateShape, listOf(false, true),
+                        { if (it) "لافتة" else "مربّع" }, Modifier.width(112.dp)) { change(options.copy(alternateShape = it)) }
+                }
+                if (state.viewerIsAdmin) {
+                    HiddenWorksChoice(options.includeHidden) { change(options.copy(includeHidden = it)) }
+                }
+                if (options.query.isNotBlank() || options.role != directory.defaultRole || options.language != null ||
+                    options.artwork != EntityArtworkFilter.All
+                ) TextButton(onClick = {
+                    change(options.copy(query = "", role = directory.defaultRole, language = null, artwork = EntityArtworkFilter.All))
+                }) { Text("مسح التصفية") }
+            }
+        }
+        val visible = matches.take(options.limit)
+        items(visible, key = { it.value }) { entity ->
+            val bitmap by rememberCatalogBitmapId(entity.artworkId, entityArtworkWidth, model, decodeImage)
+            val target = ViewerRoute.Detail.of(directory.detail, entity.value, entity.label)
+            EntityCard(entity.label, directory.kind, bitmap, target?.let { { model.navigate(it) } },
+                details = "${entity.count} عمل",
+                aspectRatio = (16f / 9).takeIf { studio && options.alternateShape },
+            ) {
+                val labels = entity.roles.orEmpty().joinToString(" · ") { it.label }
+                if (labels.isNotBlank()) DiscoveryCaption(labels)
+                DiscoveryCaption("${entity.count} عمل")
+            }
+        }
+        fullWidth("status") {
+            DiscoveryFooter(
+                busy = state.busy, error = state.error, empty = ready && matches.isEmpty(),
+                emptyLabel = if (studio) "لا توجد استوديوهات مطابقة" else "لا توجد أسماء مطابقة",
+                total = matches.size.takeIf { ready }, shown = visible.size, itemLabel = directory.itemLabel,
+                more = if (visible.size < matches.size) ({
+                    model.updateDirectory(directory, options.copy(limit = options.limit + directoryBatchSize))
+                }) else null,
+                retry = model::retryDiscovery,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlanetsPage(
+    state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, grid: LazyGridState, decodeImage: (ByteArray) -> ImageBitmap?,
+) {
+    val planets = state.planets
+    val matches = remember(planets, state.planetQuery) { planets.orEmpty().matchingPlanets(state.planetQuery) }
+    val columns = when {
+        layout.width < 345.dp -> 1
+        layout.width < 740.dp -> 2
+        layout.width < 1100.dp -> 3
+        else -> 4
+    }
+    DiscoveryGrid(layout, grid, columns) {
+        fullWidth("header") {
+            DiscoveryHeader(state.destination.label, planets?.let { "${matches.size} كوكب" }, layout,
+                state.planetQuery, "اسم العالم…", model::searchPlanets)
+        }
+        items(matches, key = { it.id }) { planet ->
+            val bitmap = planetBitmap(planet, model, decodeImage)
+            PlanetCard(planet.nameAr, planet.icon, planet.primaryColor, planet.secondaryColor, bitmap, workCount = planet.count) {
+                ViewerRoute.Detail.of(ViewerDetail.Planet, planet.id, planet.nameAr)?.let(model::navigate)
+            }
+        }
+        if (state.busy || state.error != null || matches.isEmpty()) fullWidth("status") {
+            DiscoveryFooter(state.busy, state.error, planets != null && matches.isEmpty(),
+                if (state.planetQuery.isBlank()) "لم تُضف كواكب بعد" else "لا توجد كواكب مطابقة",
+                null, matches.size, "كوكب", null, model::retryDiscovery)
+        }
+    }
+}
+
+@Composable
+private fun planetBitmap(planet: CatalogPlanet, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?): ImageBitmap? {
+    val coverId by produceState<String?>(null, planet.id, planet.count, model) {
+        value = null
+        value = model.planetCover(planet)
+    }
+    return rememberCatalogBitmapId(coverId, 640, model, decodeImage).value
+}
+
+@Composable
+private fun EntityWorksPage(
+    directory: EntityDirectory?, route: ViewerRoute.Detail, state: ViewerState, model: ViewerViewModel, layout: ViewerLayout,
+    grid: LazyGridState, decodeImage: (ByteArray) -> ImageBitmap?,
+) {
+    val works = state.entityWorks?.takeIf { it.id == route.id && it.kind == route.kind }
+    val includeHidden = works?.includeHidden == true
+    val entity = directory?.let { state.entities(it, includeHidden).firstOrNull { item -> item.value == route.id } }
+    val planet = if (route.kind == ViewerDetail.Planet) state.planets?.firstOrNull { it.id == route.id } else null
+    val name = planet?.nameAr ?: entity?.label ?: route.title ?: route.kind.label
+    val results = works?.results
+    val sort = works?.sort ?: BrowseSort.Latest
+    val display = remember { BrowseDisplay().editCard { copy(title = true, metadata = true, status = false) } }
+    DiscoveryGrid(layout, grid, directoryColumns(layout, 5)) {
+        fullWidth("header") {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                val previous = state.history.lastOrNull()
+                WorkBack(model::back, if (previous?.route == ViewerRoute.Page(route.destination) && previous.work == null)
+                    "العودة إلى ${route.destination.label}" else "رجوع")
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val artworkSize = if (layout.narrow) 78.dp else 128.dp
+                    if (directory != null) {
+                        val bitmap by rememberCatalogBitmapId(entity?.artworkId, entityArtworkWidth, model, decodeImage)
+                        EntityPortrait(name, directory.kind, bitmap,
+                            Modifier.width(artworkSize).aspectRatio(if (directory.kind == EntityCardKind.Person) .8f else 1f))
+                    } else {
+                        PlanetEmblem(planet?.icon.orEmpty(), planet?.primaryColor.orEmpty(), planet?.secondaryColor.orEmpty(),
+                            planet?.let { planetBitmap(it, model, decodeImage) }, Modifier.size(artworkSize))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(name, Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.headlineLarge)
+                        DiscoveryBadges(entity?.roles.orEmpty().map { it.label })
+                        results?.let { DiscoveryCaption("${it.total} عمل في المكتبة") }
+                    }
+                }
+            }
+        }
+        fullWidth("filters") {
+            HorizontalDivider()
+            FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text("الأعمال", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                ViewerChoice("ترتيب الأعمال", sort, BrowseSort.entries, BrowseSort::label, Modifier.width(170.dp)) {
+                    model.updateEntityWorks(it, includeHidden)
+                }
+                if (state.viewerIsAdmin) {
+                    HiddenWorksChoice(includeHidden) { model.updateEntityWorks(sort, it) }
+                }
+            }
+        }
+        items(results?.items.orEmpty(), key = { it.work.id }) { entry ->
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                CatalogCard(entry.work, model, decodeImage, display, entry = entry, enabled = !state.busy,
+                    openReleases = if (entry.work.installmentCount > 0) ({ model.openWork(entry.work.id, showReleases = true) }) else null) {
+                    model.openWork(entry.work.id)
+                }
+                DiscoveryBadges(entry.contributionRoles.orEmpty().filter { it.entityId == route.id }.map { it.label })
+            }
+        }
+        fullWidth("status") {
+            val more = if (results?.nextPage != null) model::loadMoreEntityWorks else null
+            DiscoveryFooter(state.busy, state.error, results?.items?.isEmpty() == true,
+                "لا توجد أعمال في هذا العرض", results?.total, results?.items?.size ?: 0, "عمل",
+                more, more ?: model::retryDiscovery)
+        }
+    }
+}
+
+@Composable
+private fun EpisodeDirectoryPage(
+    state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, grid: LazyGridState,
+    decodeImage: (ByteArray) -> ImageBitmap?,
+) {
+    val page = state.episodes
+    val query = page.query
+    val results = page.results
+    val columns = when {
+        layout.width < 540.dp -> 1
+        layout.width < 800.dp -> 2
+        layout.width < 980.dp -> 3
+        else -> 4
+    }
+    DiscoveryGrid(layout, grid, columns) {
+        fullWidth("header") {
+            DiscoveryHeader("الحلقات", results?.let { "${it.total} ${query.kind.itemLabel}" }, layout,
+                query.text, "اسم العمل أو الحلقة أو الفيلم…") { model.updateEpisodes(query.copy(text = it)) }
+        }
+        fullWidth("filters") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ViewerChoice("حالة المشاهدة", query.watch, episodeWatchOptions, BrowseWatch::label,
+                    Modifier.width(layout.discoveryFilterWidth(164.dp))) {
+                    model.updateEpisodes(query.copy(watch = it))
+                }
+                ViewerChoice("نوع الإصدار", query.kind, EpisodeKind.entries, EpisodeKind::label,
+                    Modifier.width(layout.discoveryFilterWidth(158.dp))) {
+                    model.updateEpisodes(query.copy(kind = it))
+                }
+                if (state.viewerIsAdmin) {
+                    ViewerChoice("ظهور الأعمال", query.visibility, EpisodeVisibility.entries, EpisodeVisibility::label,
+                        Modifier.width(162.dp)) { model.updateEpisodes(query.copy(visibility = it)) }
+                }
+                BrowseToolbarButton("تقويم المكتبة", { model.navigate(ViewerDestination.Calendar) }, leading = ViewerGlyph.Calendar)
+            }
+        }
+        items(results?.items.orEmpty(), key = { it.unitId }) { item ->
+            EpisodeDirectoryCard(item, state.busy, model, decodeImage)
+        }
+        fullWidth("status") {
+            val more = if (results?.nextPage != null) model::loadMoreEpisodes else null
+            DiscoveryFooter(state.busy, state.error, results?.items?.isEmpty() == true,
+                "لا توجد إصدارات مطابقة", results?.total, results?.items?.size ?: 0, query.kind.itemLabel,
+                more, more ?: model::refreshEpisodes)
+        }
+    }
+}
+
+@Composable
+private fun EpisodeDirectoryCard(
+    item: HomeViewingItem, busy: Boolean, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+) {
+    val open = { model.openViewingItem(item, resume = !item.isPlayed) }
+    val number = item.episodeNumber?.takeIf(String::isNotBlank)?.let(::episodeLabel)
+    val title = item.episodeTitle?.takeIf(String::isNotBlank) ?: number ?: item.installmentTitle
+    val progress = item.durationSeconds?.takeIf { it > 0 && item.positionSeconds > 0 && !item.isPlayed }
+        ?.let { (item.positionSeconds.toFloat() / it).coerceIn(0f, 1f) }
+    EpisodeCard(
+        EpisodeCardDetails(catalogTitle(item.work, null, false), title,
+            listOfNotNull(number?.takeUnless { it == title }, item.releaseDate?.let { "⁦$it⁩" }).joinToString(" · "),
+            item.artwork ?: item.work.banner ?: item.work.poster, progress = progress, banner = item.work.banner,
+            context = item.installmentTitle.takeUnless { item.episodeId == null }, watched = item.isPlayed),
+        model, decodeImage, listOf(
+            CardLiftAction("عرض الإصدار", ViewerGlyph.Episodes, open),
+            CardLiftAction("فتح العمل", ViewerGlyph.Browse) { model.openWork(item.work.id) },
+            CardLiftAction(if (item.isPlayed) "إلغاء علامة المشاهدة" else "تعيين كمُشاهد", ViewerGlyph.Check) {
+                model.setEpisodeDirectoryWatched(item)
+            },
+        ), enabled = !busy, directoryCard = true, open = open,
+    )
+}
+
+private fun directoryColumns(layout: ViewerLayout, preferred: Int) = when {
+    layout.width < 640.dp -> 2
+    layout.width < 1000.dp -> 3
+    else -> preferred
+}
+
+private fun ViewerLayout.discoveryFilterWidth(preferred: Dp) =
+    if (narrow) minOf(preferred, ((width - gutter * 2 - 8.dp) / 2).coerceAtLeast(0.dp)) else preferred
+
+@Composable
+internal fun DiscoveryGrid(layout: ViewerLayout, grid: LazyGridState, columns: Int, content: LazyGridScope.() -> Unit) {
+    LazyVerticalGrid(
+        GridCells.Fixed(columns), Modifier.fillMaxSize(), state = grid,
+        contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, top = 24.dp,
+            bottom = 28.dp + LocalFloatingBarClearance.current),
+        horizontalArrangement = Arrangement.spacedBy(if (layout.narrow) 12.dp else 18.dp),
+        verticalArrangement = Arrangement.spacedBy(if (layout.narrow) 14.dp else 20.dp),
+        content = content,
+    )
+}
+
+internal fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit) {
+    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+}
+
+@Composable
+private fun DiscoveryHeader(
+    title: String, count: String?, layout: ViewerLayout, query: String, hint: String, edit: (String) -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val heading: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+            if (count != null) DiscoveryBadge(count)
+        }
+    }
+    val search: @Composable (Modifier) -> Unit = {
+        ViewerCatalogSearch(query, edit, focus, { focusManager.clearFocus() }, it, hint)
+    }
+    if (layout.narrow) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        heading()
+        search(Modifier.fillMaxWidth())
+    } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        heading()
+        search(Modifier.width(minOf(360.dp, layout.width * .42f)))
+    }
+}
+
+@Composable
+private fun HiddenWorksChoice(includeHidden: Boolean, change: (Boolean) -> Unit) {
+    ViewerChoice("ظهور الأعمال", includeHidden, listOf(false, true),
+        { if (it) "تشمل المخفية" else "الأعمال الظاهرة" }, Modifier.width(156.dp), choose = change)
+}
+
+@Composable
+private fun DiscoveryBadge(label: String) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
+        Text(label, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun DiscoveryBadges(labels: List<String>) {
+    if (labels.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        labels.distinct().forEach { DiscoveryBadge(it) }
+    }
+}
+
+@Composable
+private fun DiscoveryCaption(label: String) {
+    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+        maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun DiscoveryFooter(
+    busy: Boolean, error: ViewerError?, empty: Boolean, emptyLabel: String,
+    total: Int?, shown: Int, itemLabel: String, more: (() -> Unit)?, retry: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            busy -> Status("جارٍ تحميل النتائج…")
+            error != null -> {
+                Status(error.message, error = true)
+                OutlinedButton(onClick = retry) { Text("إعادة المحاولة") }
+            }
+            empty -> {
+                Text(emptyLabel, style = MaterialTheme.typography.titleMedium)
+                DiscoveryCaption("جرّب تغيير البحث أو التصفية.")
+            }
+        }
+        if (total != null && shown > 0) DiscoveryCaption("$shown من $total $itemLabel")
+        if (more != null && error == null) OutlinedButton(onClick = more, enabled = !busy) { Text("عرض المزيد") }
+    }
+}

@@ -43,6 +43,26 @@ internal enum class BrowseGroup(val value: String?, val label: String) {
 
 internal data class BrowseFacet(val key: String, val include: List<String> = emptyList(), val exclude: List<String> = emptyList())
 
+internal data class BrowseFilters(
+    val facets: List<BrowseFacet> = emptyList(), val minimumRating: Int = 0, val maximumRating: Int = 10,
+) {
+    val count get() = facets.sumOf { it.include.size + it.exclude.size } +
+        if (minimumRating > 0 || maximumRating < 10) 1 else 0
+
+    fun withFacet(key: String, value: String, excluded: Boolean): BrowseFilters {
+        val current = facets.find { it.key == key } ?: BrowseFacet(key)
+        val include = current.include - value
+        val exclude = current.exclude - value
+        val next = when {
+            excluded && value !in current.exclude -> BrowseFacet(key, include, exclude + value)
+            !excluded && value !in current.include -> BrowseFacet(key, include + value, exclude)
+            else -> BrowseFacet(key, include, exclude)
+        }
+        return copy(facets = (facets.filterNot { it.key == key } + next)
+            .filter { it.include.isNotEmpty() || it.exclude.isNotEmpty() })
+    }
+}
+
 internal enum class BrowseLibrary(val label: String, vararg val facets: BrowseFacet) {
     All("كل المكتبة"),
     Anime("كرتون حديث", BrowseFacet("kinds", listOf("animated-series")), BrowseFacet("tags", exclude = listOf("childhood-classic"))),
@@ -61,6 +81,8 @@ internal data class BrowseOptions(
     val group: BrowseGroup = BrowseGroup.None,
     val library: BrowseLibrary = BrowseLibrary.All,
     val releasedOnly: Boolean = false,
+    val publicOnly: Boolean = false,
+    val filters: BrowseFilters = BrowseFilters(),
 )
 
 internal data class BrowseState(

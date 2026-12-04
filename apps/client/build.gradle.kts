@@ -25,11 +25,15 @@ openApiGenerate {
         "ServerInfo_capabilities" to "ServerInfoCapabilities",
         "CatalogEntry_watchProgress" to "CatalogEntryWatchProgress",
         "CatalogPage_groups_inner" to "CatalogPageGroup",
+        "FacetOption_roles_inner" to "FacetOptionRolesInner",
+        "ReleasesPage_days_inner" to "ReleaseDay",
     ))
     globalProperties.set(mapOf(
         "models" to listOf(
             "ServerInfo", "ServerInfoCapabilities", "EmailLogin", "LoginResponse", "User",
             "CatalogPage", "CatalogPageGroup", "CatalogEntry", "CatalogEntryWatchProgress", "CatalogCriteria",
+            "FacetCatalog", "FacetGroup", "FacetOption", "FacetOptionRolesInner", "CatalogFilters", "CatalogPlanet",
+            "ReleasesPage", "ReleaseEntry", "ReleaseDay",
             "WorkSummary", "WorkDetail", "UpcomingInstallment", "Installment", "Episode", "Artwork",
             "Alias", "ArtworkAssignment", "AwardCategory", "AwardCeremony", "AwardOrganization", "AwardRecognition",
             "Classification", "ClassificationOverrides", "Contribution", "EntityAlias", "EntityContributionRole",
@@ -37,7 +41,7 @@ openApiGenerate {
             "Scores", "Trailer", "Vocabulary", "WatchedRequest", "WorkViewerState",
             "WatchSummary", "ViewerUnitState", "InstallmentViewerState",
             "TorrentSourceChoice", "TorrentSources", "TorrentSourceSelection", "TorrentPlaybackLease",
-            "HomeFeed", "HomeViewingItem", "RecommendationPage", "WorkMatch", "RecommendationReason", "FamilyActivity",
+            "HomeFeed", "HomeViewingItem", "EpisodesPage", "RecommendationPage", "WorkMatch", "RecommendationReason", "FamilyActivity",
         ).joinToString(","),
         "modelDocs" to "false",
         "modelTests" to "false",
@@ -69,6 +73,7 @@ kotlin {
                 implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
                 implementation("io.ktor:ktor-client-core:$ktorVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1")
             }
         }
         val jvmHostMain = create("jvmHostMain") { dependsOn(commonMain.get()) }
@@ -116,8 +121,24 @@ compose.desktop {
 val niriDesktop = providers.environmentVariable("XDG_CURRENT_DESKTOP").map {
     it.split(':').any { name -> name.equals("niri", ignoreCase = true) }
 }
+val reviewRuntime = providers.environmentVariable("NAHHASIO_COMPOSE_REVIEW_RUNTIME")
+val desktopArchive = tasks.named<Jar>("desktopJar").flatMap { it.archiveFile }
+val buildRoot = layout.buildDirectory
 tasks.withType<JavaExec>().configureEach {
-    if (name == "run" && niriDesktop.orNull == true && "_JAVA_AWT_WM_NONREPARENTING" !in environment) {
+    if (name != "run") return@configureEach
+    if (niriDesktop.orNull == true && "_JAVA_AWT_WM_NONREPARENTING" !in environment) {
         environment("_JAVA_AWT_WM_NONREPARENTING", "1")
+    }
+    if (reviewRuntime.isPresent) {
+        dependsOn("desktopJar")
+        val snapshot = file(reviewRuntime.get()).resolve("nahhasio-desktop.jar")
+        doFirst {
+            // Java can load classes long after startup. Do not serve them from outputs
+            // that a subsequent desktop compilation or test may overwrite.
+            desktopArchive.get().asFile.copyTo(snapshot, overwrite = true)
+            val mutableRoot = buildRoot.get().asFile.toPath().toAbsolutePath().normalize()
+            val dependencies = classpath.files.filter { !it.toPath().toAbsolutePath().normalize().startsWith(mutableRoot) }
+            classpath = files(snapshot, dependencies)
+        }
     }
 }

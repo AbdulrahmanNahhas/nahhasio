@@ -1,0 +1,82 @@
+package io.nahhasio.client
+
+import io.nahhasio.client.api.model.ViewerUnitState
+import io.nahhasio.client.api.model.WorkViewerState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
+
+@ConsistentCopyVisibility
+internal data class PlaybackProgress private constructor(val position: Int, val duration: Int) {
+    companion object {
+        fun from(position: Double, duration: Double): PlaybackProgress? {
+            if (!position.isFinite() || !duration.isFinite() || position < 0 || duration !in 1.0..31_536_000.0) return null
+            return PlaybackProgress(position.coerceAtMost(duration).toInt(), duration.toInt())
+        }
+    }
+}
+
+/** Only sends the latest sample; retries after conflicts never overwrite another device's changes. */
+internal class PlaybackProgressWriter(
+    private val api: ViewerApi,
+    val target: LinkedTarget,
+    initial: ViewerUnitState?,
+    scope: CoroutineScope,
+    publish: (WorkViewerState) -> Unit,
+    error: (ViewerError?) -> Unit,
+) {
+    private val samples = Channel<PlaybackProgress>(Channel.CONFLATED)
+    private var latest: PlaybackProgress? = null
+    private var queuedAt = TimeSource.Monotonic.markNow()
+    private var reachedCompletion = false
+    private val writer = scope.launch {
+        var baseline = initial
+        var sent: PlaybackProgress? = null
+        for (sample in samples) {
+            if (sample == sent) continue
+            try {
+                val expected = baseline ?: api.workViewerState(target.workId).unit(target) ?: break
+                if (!expected.isReleased) break
+                val result = api.savePlaybackProgress(target, expected, sample)
+                baseline = result.unit(target) ?: break
+                sent = sample
+                publish(result)
+                error(null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: ViewerException) {
+                val conflict = failure.reason == ViewerError.ProgressConflict
+                error(if (conflict) failure.reason else ViewerError.ProgressUnsaved)
+                if (conflict || failure.reason in setOf(ViewerError.Expired, ViewerError.Forbidden, ViewerError.NotFound)) break
+            }
+        }
+        samples.cancel()
+    }
+
+    fun report(sample: PlaybackProgress) {
+        if (sample.position == 0 && latest == null) return
+        latest = sample
+        val completed = sample.position.toLong() * 10 >= sample.duration.toLong() * 9
+        if ((!reachedCompletion && completed) || queuedAt.elapsedNow().inWholeSeconds >= 12) {
+            reachedCompletion = reachedCompletion || completed
+            queuedAt = TimeSource.Monotonic.markNow()
+            samples.trySend(sample)
+        }
+    }
+
+    fun close(flush: Boolean) {
+        if (flush) {
+            latest?.let { samples.trySend(it) }
+            samples.close()
+        } else {
+            samples.cancel()
+            writer.cancel()
+        }
+    }
+}
+
+internal fun WorkViewerState.unit(target: LinkedTarget): ViewerUnitState? = units.firstOrNull {
+    it.installmentId == target.installmentId && it.episodeId == target.episodeId
+}

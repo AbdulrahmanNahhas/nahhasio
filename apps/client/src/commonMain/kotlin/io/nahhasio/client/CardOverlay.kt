@@ -8,6 +8,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +41,11 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal data class CardLiftAction(val label: String, val glyph: ViewerGlyph, val invoke: (() -> Unit)?)
+internal data class CardLiftAction(
+    val label: String, val glyph: ViewerGlyph, val watched: Boolean, val invoke: (() -> Unit)?,
+) {
+    constructor(label: String, glyph: ViewerGlyph, invoke: (() -> Unit)?) : this(label, glyph, false, invoke)
+}
 
 internal data class CardLift(
     val token: Any,
@@ -163,7 +169,8 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
         }
     }, contentAlignment = Alignment.Center) {
         val rowHeight = if (maxHeight < 570.dp) 40.dp else 48.dp
-        val cardWidth = ((maxHeight - rowHeight * lift.actions.size - 116.dp).coerceAtLeast(70.dp) * lift.aspectRatio)
+        val visibleActions = lift.actions.size.coerceAtMost(if (maxHeight < 500.dp) 3 else 4)
+        val cardWidth = ((maxHeight - rowHeight * visibleActions - 116.dp).coerceAtLeast(70.dp) * lift.aspectRatio)
             .coerceAtMost(lift.maxWidth)
             .coerceAtMost((maxWidth - 36.dp).coerceAtLeast(70.dp))
         Box(Modifier.matchParentSize().graphicsLayer { alpha = travel.value.coerceIn(0f, 1f) }
@@ -191,7 +198,8 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(lift.details, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val shape = RoundedCornerShape(20.dp)
-                Column(Modifier.widthIn(max = 320.dp).fillMaxWidth().clip(shape).background(Color(0xFF1B1B1D))) {
+                Column(Modifier.widthIn(max = 320.dp).fillMaxWidth().heightIn(max = rowHeight * visibleActions)
+                    .clip(shape).background(Color(0xFF1B1B1D)).verticalScroll(rememberScrollState())) {
                     lift.actions.forEachIndexed { index, item ->
                         val action = item.invoke
                         val interaction = remember { MutableInteractionSource() }
@@ -217,8 +225,10 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
                                     enabled = action != null) { close(action) }.padding(horizontal = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(item.label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyMedium)
-                            ViewerIcon(item.glyph, color, Modifier.size(19.dp))
+                            Text(item.label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            ViewerIcon(if (item.watched) ViewerGlyph.Tick else item.glyph,
+                                if (item.watched) Color(0xFF85DDB6) else color, Modifier.size(19.dp))
                         }
                     }
                 }

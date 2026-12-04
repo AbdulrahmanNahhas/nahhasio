@@ -19,13 +19,13 @@ the complete Linux application. The next public Linux release target is **0.5.0*
 below are internal checkpoints. The evidence here is from development fixtures, not a new
 installed or published artifact.
 
-| Area                        | Working or verified in development                                                                                                                                                          | Still needed                                                                                                                                                                    |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connection and accounts     | Verified library connections with per-origin CA trust. Inline email sign-in and sign-out use an in-memory session.                                                                          | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                  |
-| Viewer and design           | Browse works and releases, card and table layouts, watch marking, Home shelves, Work and episodes. Desktop RTL rail and compact glass bar exercised in isolated X11.                        | Home and Work review, remaining viewer and navigation surfaces, advanced filters, saved preferences, entity grouping and accessibility acceptance.                              |
-| Playback and device state   | Local, linked and catalog-selected torrent videos share the Compose/libmpv player. Disposable runs check moving frames, seek, track selection, return to the episode and authorized ranges. | Verify public peers and installed playback. Port provider embeds, write-side progress sync, Save Work, downloads, transfers and offline recovery.                               |
-| API, access and admin       | Generated OpenAPI checks match the 0.2.0 candidate across 11 paths and 49 schemas. Restricted-account denials were verified on the preview path.                                            | Port admin workflows, verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not full family-policy acceptance.        |
-| Cutover and other platforms | Linux is the development target. The opt-in shared Android target and app host are configured; APK assembly still needs the SDK on Shadow.                                                  | Verify Android phone and TV independently. Native Wayland, GPU playback, installed Flatpak, signed upgrade and rollback, and device-state migration remain Linux cutover gates. |
+| Area                        | Working or verified in development                                                                                                                                                | Still needed                                                                                                                                                                    |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connection and accounts     | Verified library connections with per-origin CA trust. Inline email sign-in and sign-out use an in-memory session.                                                                | LAN acceptance, remembered profiles, renewal, secure platform storage and legacy adoption or reauthentication.                                                                  |
+| Viewer and design           | Browse works and releases, card and table layouts, watch marking, Home shelves, Work and episodes. Desktop RTL rail and compact glass bar exercised in isolated X11.              | Home and Work review, remaining viewer and navigation surfaces, advanced filters, saved preferences, entity grouping and accessibility acceptance.                              |
+| Playback and device state   | Local, linked and torrent videos share Compose/libmpv. Online playback uses revision-checked progress writes. Fixtures cover frames, seek, track selection and authorized ranges. | Verify public peers and installed playback. Port provider embeds, offline progress replay, Save Work, downloads, transfers and offline recovery.                                |
+| API, access and admin       | The Compose viewer contract matches 0.2.0 across 17 paths and 57 schemas. Restricted-account denials were verified on the preview path.                                           | Port admin workflows, verify permissions across all migrated surfaces and rehearse rolling compatibility. The existing denial test is not full family-policy acceptance.        |
+| Cutover and other platforms | Linux is the development target. The opt-in shared Android target and app host are configured; APK assembly still needs the SDK on Shadow.                                        | Verify Android phone and TV independently. Native Wayland, GPU playback, installed Flatpak, signed upgrade and rollback, and device-state migration remain Linux cutover gates. |
 
 **2026-12-03 — torrent source contract.** The authenticated Rust server discovers and validates
 opaque torrent choices for an exact catalog target using the [shared Rust add-on adapter](../../crates/torrent-sources).
@@ -137,24 +137,84 @@ source if available and otherwise leaves the work open for source selection. Epi
 have separate captions, card action lists support Up/Down navigation, and the desktop rail shows
 focus rings for keyboard navigation without leaving them behind after a pointer click.
 
-**Next implementation:** review Home on Shadow, then wire the remaining non-admin destinations
-with linked placeholders. Work and the shared media, tracking, and offline actions remain
-incomplete. Browse still needs advanced filters, entity grouping and saved
-preferences; Home still needs its directory and awards data and destination pages.
-Search, the rest of the navigation destinations, and admin workflows remain unmigrated.
+**Viewer route checkpoint:** the sidebar, compact Search tab, account menu and compact page
+directory open real destinations. Home and Work links use the same routes. The recent-release
+and library-picks headings open filtered Browse. Upcoming releases now open the library calendar.
+Unmigrated routes render labeled placeholders,
+not mock catalog data. Work and episodes retain their existing reader and playback paths.
+Back restores the previous page or exact work/episode, and sign-out discards navigation history.
+Routes are in-app only; this does not add OS-level deep links, account switching or API reads
+for the placeholders. Admin and the React-only Card Lab are outside this checkpoint.
+
+**Discovery slice:** Episodes, Studios, and People now use the same RTL catalog structure as
+the React reference: a heading and count, search, wrapping controls, and a responsive card grid.
+Studios and People reuse Work's entity cards, search names and aliases, and filter by role,
+contribution language, and artwork. Their detail pages use the existing facet-filtered Browse
+endpoint to list credited works. Episodes uses the bounded, paginated catalog endpoint, with
+episode/movie, watched, and administrator visibility filters. Its cards open the selected release
+or episode without starting playback, and Back from an episode returns to the catalog.
+The disposable desktop fixture checks entity artwork and credited works, episode pagination and
+search, exact episode and film routes, and both administrator and restricted-account visibility.
+Planets uses the same catalog grid and paginated works view. The directory includes active
+planets without public works, and its cards use recent public release art when available.
+The People directory keeps a fixed portrait shape instead of offering square cards.
+The library calendar is now a single destination: Seasons, Month, List and Upcoming. It uses
+public recorded dates from the releases API, with exact day counts and paginated day details.
+Undated announcements stay separate. Calendar entries open their exact release or episode
+without autoplay. The standalone Releases and Upcoming pages are gone; Browse still switches
+between works and installments, and Home's Upcoming link opens the calendar's Upcoming view.
+Disposable fixtures cover month counts, exact episode and installment links, returning to a
+selected day, agenda pagination, and separate dated and undated announcements.
+Calendar events share the viewer card lift and show individual episode actions. The compact
+month view scrolls to the chosen day's agenda on selection and offers a return to the grid.
+The Episodes directory uses a green watched marker and reveals its card outline on hover or
+keyboard focus. The navigation rail and dock share the grouped account dialog.
+Home's data-driven entity shelves are separate work.
+
+**Work and Watch slice:** Browse uses server-provided facets with an overall rating range.
+Work has an artwork-led overview, release selection, and a full episode grid with filters
+separate from release actions. Episode images open the episode; the centered hover or
+keyboard-focus action plays or replays it. The episode view puts the still above its synopsis
+and playback actions, with angled neighbor previews on wide screens. Navigate via arrow
+controls, physical Left/Right keys or a compact-screen swipe that snaps to the next card.
+It shows a thumbnail while loading a bounded original
+or a larger variant. A tall banner fades into a single blurred backdrop behind Work. A
+standalone film uses one poster-led overview and a cast shelf; collections keep distinct
+release cards, and series put episode previews by the parental guide
+before the credits. Reusable person and studio cards retain portrait framing or place logos
+on a sampled or neutral background, and use the same hold-to-lift interaction as episode
+and catalog cards. Credits and recommendations share Home's horizontal scroll and edge fades.
+The Work sidebar contains section links and the related catalog links. It stays in view while
+scrolling the wide overview where space permits, and stacks on compact screens. Its planet
+cards share the viewer's card-lift interaction. Changing watched status from Work asks for
+confirmation for an episode, release or the entire work. Completed works use a compact
+hero status panel without shortening the hero. Work detail facet chips open filtered Browse.
+Download entry points explain that transfers still require GTK;
+Compose does not start device or server downloads. Recommendations use the existing server endpoint.
+Details, guide and score dialogs use catalog data; Back dismisses a dialog before
+leaving Work. The score dialog shows the server's overall rating, six criterion averages,
+and expandable scores by release. Wide layouts include a radar chart; compact layouts keep the
+criterion rows. Editing, saving, downloads, favorites and discussion entry points are visible
+where applicable but disabled until their migrations. Watch prefers a linked
+file when available, or opens server-owned torrent source
+selection where the work allows it. Wide windowed playback includes an episode companion;
+theater mode and fullscreen keep the video clear. The development API must be explicitly
+configured with server-side torrent providers; a catalog record alone is not a playable source.
+Compose still needs per-criterion filters, entity grouping, saved preferences, broader Work
+metadata and discussion parity, and offline actions. Search,
+Home's directory and awards data, and the remaining viewer and admin page content still need migration.
 Account-synced progress and Android build/playback verification remain separate. Production
 deployment, OptiPlex benchmarks and installed Flatpak acceptance are not implied by this preview.
 The reported desktop `RootNodeOwner is already disposed` exception is in the Compose/Skiko
 render path; its trigger and packaged impact are not established.
 See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.
-New features remain separate from migration parity.
 
 ### Adaptive navigation direction
 
-Compact windows use an icon-first RTL glass bar over Browse and Home. Scroll content extends
+Compact windows use an icon-first RTL glass bar over the viewer pages. Scroll content extends
 behind it, but the last row can scroll clear above it. Taps and keyboard activation work without
-drag. Horizontal drag previews an enabled page and navigates only when released; it does not
-open account menus or activate unfinished destinations. The bar uses shared Compose motion and
+drag. Horizontal drag previews Home, Browse or Search and navigates only when released; it
+does not open the account menu. The bar uses shared Compose motion and
 Haze Glass, with a dark fallback when no captured backdrop is available or full Glass is unsupported.
 
 Keep the desktop sidebar as the default. A future opt-in floating desktop top bar should share
@@ -165,6 +225,21 @@ GPU/software rendering and frame cost on real Linux and Android devices before b
 See the [Jelly navigation study](media-tooling-research.md#jelly-navigation-and-glass-rendering).
 
 ## Playback ownership
+
+The shared Compose chrome uses a video-first viewport, centered transport, an animated RTL
+drawer, and physical left/right double-tap skipping. The drawer retains Nahhasio's episode
+artwork and watched markers, registered home file, and separate audio and subtitle selection.
+The [NuvioDesktop player](https://github.com/NuvioMedia/NuvioDesktop/tree/61ffbf9fe212bd64c37b58e6b60d891076bd3d21/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player)
+and [P2P overlays](https://github.com/NuvioMedia/NuvioDesktop/tree/61ffbf9fe212bd64c37b58e6b60d891076bd3d21/composeApp/src/commonMain/kotlin/com/nuvio/app/features/p2p)
+were interaction references, not source or asset imports from the GPL-3.0 project. Linux wires
+this chrome to libmpv. Android has the shared source but no player adapter wired yet. Server
+lease status supports preparation and failure reporting; live torrent rates and peer counts
+remain out of scope until the server can report them.
+
+On Shadow, a cold public DHT metadata probe for the official Ubuntu 24.04.4 desktop torrent
+timed out at 60 seconds before the bounded startup retry and completed in 5–7 seconds in
+three fresh sessions after it. No payload files were selected. This verifies public DHT
+metadata discovery on Shadow, not public video playback or connectivity from the family host.
 
 Linux is the primary target; Android phone and Android TV are the other current targets.
 The shared playback flow owns source selection, navigation, presentation and recovery. Each
@@ -317,6 +392,49 @@ Use the [product inventory](current-product.md) to check existing viewer and adm
 Ship essential viewer and admin parity before widening product scope. External titles, additional
 providers, advanced discovery, custom shelves and notifications have separate rollout decisions.
 Limit legacy GTK work to critical playback, usability and data-safety fixes.
+
+### From the viewer route checkpoint
+
+This is the engineering order within the [0.5.0 delivery checkpoints](0.2x-plan.md), not a change
+to release labels or acceptance. A linked placeholder proves reachability, not feature parity.
+New features remain separate from migration parity.
+
+1. **Start the artifact checks now.** Build a side-by-side Linux test Flatpak as soon as possible
+   and establish repeatable install, launch, sign-in and linked playback checks. Record GTK
+   behavior and performance before replacing it. Separately assemble the Android host with
+   the declared SDK. Early packaging and compile checks should uncover host assumptions while
+   changes are still small; neither establishes release acceptance. Use the same clip and
+   catalog on both Linux clients, recording first-frame time, seek recovery, frame pacing and
+   resource use. Distinguish XWayland from native Wayland and reproduce rendering lifecycle
+   failures during resize, fullscreen and return from playback.
+2. **Finish the core viewer journey.** Complete Work, installment and episode selection, sources
+   and exact-target Back behavior first. Follow with Search and the missing Browse filters,
+   preferences and entity grouping. Exercise the same Arabic RTL journey with a mouse,
+   keyboard and touch, and verify results and authorization through the server. Make
+   Browse → Work → episode → Play → Back the first complete, reviewable slice; avoid filling
+   page shells in isolation. Port the existing Work overview, classification and credits
+   alongside that journey; port discussion and reviews with their ownership and moderation checks.
+3. **Finish playback and online tracking.** Verify linked and server-owned torrent playback
+   end to end on installed Linux, then port supported embed paths. Add account-scoped playback
+   progress and restart/resume using a tested server contract and explicit write/retry rules.
+   In parallel, prove the shared Android player boundary with Media3 on linked video before
+   adapting the torrent lease. Complete phone and remote-driven TV acceptance independently.
+4. **Fill the discovery and account destinations.** Episodes, the library calendar, Planets,
+   Studios, and People now use the verified work and episode links. Continue with Awards and
+   trailers, then let Home reuse their real data and routes. Fill Profile, Settings and
+   About with supported account and device preferences. Keep nonessential discovery and social
+   improvements out of the parity gate.
+5. **Finish the device and personal library.** Keep Save Work, device downloads and server
+   downloads separate. Prove disconnected use, reconnect conflict handling, storage ownership,
+   and account isolation before presenting Library, History and download queues as complete.
+6. **Migrate admin in workflow slices.** Start with a complete read/review/edit/import flow on
+   disposable restored data, followed by media and catalog operations needed to retire GTK.
+   Preserve server-side authorization, auditability, and the existing migration history.
+7. **Rehearse Linux cutover, then retire GTK.** Compare installed behavior, responsiveness, and
+   hardware playback on real targets; prove a signed upgrade, state adoption or reauthentication,
+   and rollback with representative restored data. Verify the supported old/new client and server
+   combinations before removing the old client. Publish Linux **0.5.0** only after these gates;
+   phone and TV have their own acceptance and do not hold Linux.
 
 ## Cutover and maintenance
 

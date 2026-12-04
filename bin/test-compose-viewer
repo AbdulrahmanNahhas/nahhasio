@@ -3,8 +3,8 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# -gt 1 || -n "$mode" && "$mode" != --preview ]]; then
-  echo "Usage: bash bin/test-compose-viewer [--preview]" >&2
+if [[ $# -gt 1 || -n "$mode" && "$mode" != --preview && "$mode" != --compose-preview ]]; then
+  echo "Usage: bash bin/test-compose-viewer [--preview | --compose-preview]" >&2
   exit 2
 fi
 root="$(mktemp -d "${TMPDIR:-/tmp}/nahhasio-compose-viewer.XXXXXXXX")"
@@ -40,7 +40,7 @@ export DATABASE_URL="postgresql://nahhasio_fixture@localhost:25487/nahhasio_comp
 bin_dir="${CARGO_TARGET_DIR:-target}/debug"
 "$bin_dir/nahhasio" migrate apply --write >/dev/null
 fixture_options=()
-if [[ "$mode" == --preview ]]; then fixture_options+=(--visual-review); fi
+if [[ -n "$mode" ]]; then fixture_options+=(--visual-review); fi
 python3 bin/development-fixtures.py "$root" "${fixture_options[@]}"
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f "$root/seed.sql"
 mkdir "$root/library"
@@ -48,7 +48,7 @@ printf '0123456789' > "$root/library/range.mp4"
 printf '1\n00:00:00,000 --> 00:00:10,000\nترجمة اختبار نحاسيو\n' >"$root/fixture.srt"
 video_input=(-f lavfi -i testsrc2=size=480x270:rate=30)
 video_filter=()
-if [[ "$mode" == --preview ]]; then
+if [[ -n "$mode" ]]; then
   video_input=(-loop 1 -framerate 30 -i "$root/artwork/moon-landscape.png")
   video_filter=(-vf "zoompan=z='1.02+on*0.00024':x='iw*0.38-iw/zoom*0.38':y='ih*0.45-ih/zoom*0.45':d=1:s=960x540:fps=30")
 fi
@@ -65,6 +65,49 @@ psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v library="$root/library" -v file_s
 SET default_transaction_read_only = off;
 UPDATE account_content_policies SET audience = 'general' WHERE account_id = '97000000-0000-4000-8000-000000000002';
 UPDATE titles SET imdb_id = 'tt1234567' WHERE id = '97100000-0000-4000-8000-000000000001';
+INSERT INTO entities(id, kind, name, sort_name) VALUES
+  ('97600000-0000-4000-8000-000000000001', 'organization', 'استوديو مدار', 'مدار'),
+  ('97600000-0000-4000-8000-000000000002', 'person', 'ريم سليم', 'ريم سليم'),
+  ('97600000-0000-4000-8000-000000000003', 'person', 'سامي نجم', 'سامي نجم'),
+  ('97600000-0000-4000-8000-000000000004', 'organization', 'استوديو الظل التجريبي', 'الظل');
+INSERT INTO titles(id, canonical_title, sort_title, title_ar, is_private)
+VALUES ('97100000-0000-4000-8000-000000000004', 'Hidden Film', 'Hidden Film', 'الفيلم المخفي', true);
+INSERT INTO planets(id, slug, name_ar, name_en, icon, primary_color, secondary_color) VALUES
+  ('97700000-0000-4000-8000-000000000001', 'fixture-orbit', 'عالم المدار', 'Orbit World', '🪐', '#5969B8', '#372667'),
+  ('97700000-0000-4000-8000-000000000002', 'fixture-empty', 'عالم صامت', 'Silent World', '🌙', '#655C79', '#2D2338');
+INSERT INTO title_planets(title_id, planet_id) VALUES
+  ('97100000-0000-4000-8000-000000000001', '97700000-0000-4000-8000-000000000001'),
+  ('97100000-0000-4000-8000-000000000004', '97700000-0000-4000-8000-000000000001');
+INSERT INTO contributions(title_id, entity_id, role_id)
+SELECT '97100000-0000-4000-8000-000000000004', '97600000-0000-4000-8000-000000000004', id
+FROM roles WHERE slug = 'animation_studio';
+INSERT INTO entity_aliases(entity_id, alias, language)
+VALUES ('97600000-0000-4000-8000-000000000002', 'Reem Salim', 'en');
+INSERT INTO contributions(title_id, entity_id, role_id, languages)
+SELECT '97100000-0000-4000-8000-000000000001'::uuid, '97600000-0000-4000-8000-000000000001'::uuid, id, ARRAY[]::text[]
+FROM roles WHERE slug = 'animation_studio'
+UNION ALL
+SELECT '97100000-0000-4000-8000-000000000001'::uuid, '97600000-0000-4000-8000-000000000002'::uuid, id, ARRAY['ar']
+FROM roles WHERE slug = 'director'
+UNION ALL
+SELECT '97100000-0000-4000-8000-000000000002'::uuid, '97600000-0000-4000-8000-000000000003'::uuid, id, ARRAY['ar']
+FROM roles WHERE slug = 'writer';
+INSERT INTO media_asset_assignments(asset_id, entity_id, role, is_primary) VALUES
+  ('97300000-0000-4000-8000-000000000001', '97600000-0000-4000-8000-000000000001', 'logo', true),
+  ('97300000-0000-4000-8000-000000000002', '97600000-0000-4000-8000-000000000002', 'profile', true);
+INSERT INTO installments(id, title_id, kind, position, title, status, release_date)
+VALUES ('97200000-0000-4000-8000-000000000004', '97100000-0000-4000-8000-000000000002',
+        'movie', 2, 'فيلم رسائل الغابة', 'completed', '2023-12-20'),
+       ('97200000-0000-4000-8000-000000000005', '97100000-0000-4000-8000-000000000004',
+        'movie', 1, 'الفيلم المخفي', 'completed', '2023-12-21');
+INSERT INTO installments(id, title_id, kind, position, title, status, release_date) VALUES
+  ('97200000-0000-4000-8000-000000000006', '97100000-0000-4000-8000-000000000002',
+   'season', 3, 'موسم الربيع التجريبي', 'announced', current_date + 14),
+  ('97200000-0000-4000-8000-000000000007', '97100000-0000-4000-8000-000000000002',
+   'movie', 4, 'فيلم بلا موعد تجريبي', 'announced', NULL);
+INSERT INTO episodes(installment_id, number, position, title, release_date)
+SELECT '97200000-0000-4000-8000-000000000003', n, n, 'يوميات الكهرمان ' || n, date '2023-10-01' + n
+FROM generate_series(4, 35) AS n;
 INSERT INTO library_roots(id, name, path)
 VALUES ('97400000-0000-4000-8000-000000000001', 'Compose range fixture', :'library');
 INSERT INTO media_files(id, episode_id, path, library_root_id, relative_path, byte_size, availability)
@@ -143,10 +186,14 @@ for _ in {1..50}; do
         exit 1
       fi
       echo "React review: http://127.0.0.1:$react_port/#/browse"
+    fi
+    if [[ -n "$mode" ]]; then
+      echo "Compose review: $origin (disposable loopback server and torrent seeder)"
       echo "Disposable demo account: admin@demo.local / demo12345 (both clients)"
       env -u LC_ALL LC_NUMERIC=C XDG_CONFIG_HOME="$root/preview-config" \
         NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
         NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
+        NAHHASIO_COMPOSE_REVIEW_RUNTIME="$root" \
         gradle -p apps/client run --args=--review-catalog
       exit
     fi

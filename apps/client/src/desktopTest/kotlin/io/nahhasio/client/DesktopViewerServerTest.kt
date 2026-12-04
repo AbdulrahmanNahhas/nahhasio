@@ -16,6 +16,219 @@ import kotlin.test.assertTrue
 
 class DesktopViewerServerTest {
     @Test
+    fun switchesCalendarViewsAndRestoresTheSelectedDayAfterOpeningAnEpisode() = runBlocking {
+        val library = fixtureLibrary()
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(library)
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Calendar) }
+            val initial = viewer.idle()
+            val today = assertNotNull(initial.calendar.asOf)
+            assertEquals(CalendarView.Seasons, initial.calendar.selection.view)
+            assertEquals(today.year, initial.calendar.selection.year)
+            assertNotNull(initial.calendar.feed)
+            val month = CalendarSelection(view = CalendarView.Month, year = 2024, month = 1, day = 2)
+            withContext(Dispatchers.Main) { viewer.changeCalendar(month) }
+            val selected = viewer.idle()
+            assertNull(selected.error)
+            assertEquals(listOf(6, 3, 3), assertNotNull(selected.calendar.overview).days.map { it.count })
+            val episode = assertNotNull(selected.calendar.feed).items.first { it.workTitle == "Moon Journey" }
+            assertTrue(episode.isEpisode)
+            assertNotNull(episode.viewing)
+            withContext(Dispatchers.Main) { viewer.openCalendarEntry(episode) }
+            assertEquals(episode.id, viewer.idle().work?.episode?.id)
+            withContext(Dispatchers.Main) { viewer.back() }
+            assertEquals(month, viewer.idle().calendar.selection)
+            assertEquals(episode.id, viewer.state.value.calendar.feed?.items?.first { it.id == episode.id }?.id)
+            withContext(Dispatchers.Main) {
+                viewer.changeCalendar(month.copy(view = CalendarView.Agenda, year = 2023, day = null, kind = CalendarKind.Episodes))
+            }
+            val agenda = assertNotNull(viewer.idle().calendar.feed)
+            assertEquals(32, agenda.total)
+            assertEquals(24, agenda.items.size)
+            assertTrue(agenda.items.all { it.viewing?.episodeId == it.id })
+            withContext(Dispatchers.Main) { viewer.moreCalendar() }
+            assertEquals(32, viewer.idle().calendar.feed?.items?.size)
+            withContext(Dispatchers.Main) { viewer.openUpcomingCalendar() }
+            val upcoming = viewer.idle()
+            assertNull(upcoming.error)
+            assertEquals(CalendarView.Upcoming, upcoming.calendar.selection.view)
+            val release = assertNotNull(upcoming.calendar.feed).items.single()
+            assertNotNull(release.releaseDate)
+            assertNotNull(release.work)
+            assertNotNull(release.installment)
+            assertNull(assertNotNull(upcoming.calendar.undated).items.single().releaseDate)
+            withContext(Dispatchers.Main) { viewer.openCalendarEntry(release) }
+            assertEquals(release.installmentId, viewer.idle().work?.installmentId)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+        }
+    }
+
+    @Test
+    fun opensPlanetsAndReadsOnlyTheirCreditedWorks() = runBlocking {
+        val library = fixtureLibrary()
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(library)
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            // Work cards can enter a planet before its directory has been visited.
+            withContext(Dispatchers.Main) { viewer.openWork("97100000-0000-4000-8000-000000000001") }
+            val work = assertNotNull(viewer.idle().work?.detail)
+            val reference = work.planets.single { it.slug == "fixture-orbit" }
+            val route = assertNotNull(ViewerRoute.Detail.of(ViewerDetail.Planet, reference.id, reference.nameAr))
+            withContext(Dispatchers.Main) { viewer.navigate(route) }
+            val detail = viewer.idle()
+            assertNull(detail.error)
+            val planet = assertNotNull(detail.planets).matchingPlanets("Orbit المدار").single()
+            assertEquals(1, planet.count)
+            assertEquals(work.id, detail.entityWorks?.results?.items?.single()?.work?.id)
+            assertNotNull(withContext(Dispatchers.Main) { viewer.planetCover(planet) })
+            withContext(Dispatchers.Main) { viewer.updateEntityWorks(BrowseSort.Title, includeHidden = true) }
+            assertEquals(2, viewer.idle().entityWorks?.results?.total)
+            withContext(Dispatchers.Main) { viewer.back() }
+            assertEquals(work.id, viewer.idle().work?.detail?.id)
+            withContext(Dispatchers.Main) {
+                viewer.navigate(ViewerDestination.Planets)
+                viewer.searchPlanets("Silent")
+            }
+            val index = viewer.idle()
+            val empty = index.planets.orEmpty().matchingPlanets(index.planetQuery).single()
+            assertEquals(0, empty.count)
+            assertNull(withContext(Dispatchers.Main) { viewer.planetCover(empty) })
+            withContext(Dispatchers.Main) {
+                viewer.navigate(assertNotNull(ViewerRoute.Detail.of(ViewerDetail.Planet, empty.id, empty.nameAr)))
+            }
+            assertEquals(0, viewer.idle().entityWorks?.results?.total)
+            withContext(Dispatchers.Main) { viewer.back() }
+            assertEquals("Silent", viewer.idle().planetQuery)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+        }
+    }
+
+    @Test
+    fun opensDiscoveryDirectoriesAndPreservesFiltersOnBack() = runBlocking {
+        val library = fixtureLibrary()
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(library)
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            for (directory in EntityDirectory.entries) {
+                withContext(Dispatchers.Main) { viewer.navigate(directory.destination) }
+                val index = viewer.idle()
+                assertNull(index.error)
+                val options = index.directory(directory).copy(query = if (directory == EntityDirectory.People) "salim reem" else "مدار")
+                val entity = index.entities(directory, false).matchingEntities(options).single()
+                assertTrue(entity.hasDirectoryArtwork())
+                val artwork = assertNotNull(entity.artworkId)
+                assertNotNull(withContext(Dispatchers.Main) { viewer.artwork(artwork, entityArtworkWidth) })
+                val destination = assertNotNull(ViewerRoute.Detail.of(directory.detail, entity.value, entity.label))
+                withContext(Dispatchers.Main) {
+                    viewer.updateDirectory(directory, options)
+                    viewer.navigate(destination)
+                }
+                val detail = viewer.idle()
+                assertNull(detail.error)
+                val entry = assertNotNull(detail.entityWorks?.results).items.single()
+                assertTrue(entry.contributionRoles.orEmpty().any { it.entityId == entity.value })
+                withContext(Dispatchers.Main) { viewer.openWork(entry.work.id) }
+                assertEquals(entry.work.id, viewer.idle().work?.detail?.id)
+                withContext(Dispatchers.Main) { viewer.back() }
+                assertEquals(destination, viewer.idle().route)
+                withContext(Dispatchers.Main) { viewer.back() }
+                assertEquals(options, viewer.idle().directory(directory))
+            }
+
+            val studios = EntityDirectory.Studios
+            withContext(Dispatchers.Main) {
+                viewer.navigate(studios.destination)
+                viewer.updateDirectory(studios, studios.options().copy(includeHidden = true))
+            }
+            val hiddenStudio = viewer.idle().entities(studios, true).single { it.value.endsWith("0004") }
+            assertTrue(viewer.state.value.entities(studios, false).none { it.value == hiddenStudio.value })
+            withContext(Dispatchers.Main) {
+                viewer.navigate(assertNotNull(ViewerRoute.Detail.of(studios.detail, hiddenStudio.value, hiddenStudio.label)))
+            }
+            assertEquals(1, viewer.idle().entityWorks?.results?.total)
+            withContext(Dispatchers.Main) { viewer.updateEntityWorks(BrowseSort.Latest, includeHidden = false) }
+            assertEquals(0, viewer.idle().entityWorks?.results?.total)
+
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Episodes) }
+            val first = assertNotNull(viewer.idle().episodes.results)
+            assertEquals(36, first.items.size)
+            assertEquals(2, first.nextPage)
+            withContext(Dispatchers.Main) { viewer.loadMoreEpisodes() }
+            val all = assertNotNull(viewer.idle().episodes.results)
+            assertEquals(41, all.items.map { it.unitId }.distinct().size)
+            assertNull(all.nextPage)
+            withContext(Dispatchers.Main) {
+                viewer.updateEpisodes(EpisodeQuery(text = "يوميات الكهرمان"))
+                viewer.updateEpisodes(EpisodeQuery(text = "رحلة القمر"))
+            }
+            val selected = viewer.idle().episodes
+            assertEquals(3, assertNotNull(selected.results).total)
+            val item = selected.results.items.first()
+            withContext(Dispatchers.Main) { viewer.openViewingItem(item, resume = false) }
+            assertEquals(item.episodeId, viewer.idle().work?.episode?.id)
+            withContext(Dispatchers.Main) { viewer.back() }
+            val returned = viewer.idle()
+            assertNull(returned.work)
+            assertEquals(selected, returned.episodes)
+            withContext(Dispatchers.Main) { viewer.setEpisodeDirectoryWatched(item) }
+            val changed = assertNotNull(viewer.idle().episodes.results).items.single { it.unitId == item.unitId }
+            assertEquals(!item.isPlayed, changed.isPlayed)
+            withContext(Dispatchers.Main) { viewer.setEpisodeDirectoryWatched(changed) }
+            assertNull(viewer.idle().error)
+            withContext(Dispatchers.Main) { viewer.updateEpisodes(EpisodeQuery(kind = EpisodeKind.Movies)) }
+            val film = assertNotNull(viewer.idle().episodes.results).items.single()
+            assertNull(film.episodeId)
+            withContext(Dispatchers.Main) { viewer.openViewingItem(film, resume = false) }
+            assertEquals(film.installmentId, viewer.idle().work?.installmentId)
+            withContext(Dispatchers.Main) {
+                viewer.back()
+                viewer.updateEpisodes(EpisodeQuery(kind = EpisodeKind.Movies, visibility = EpisodeVisibility.Private))
+            }
+            assertEquals("الفيلم المخفي", viewer.idle().episodes.results?.items?.single()?.installmentTitle)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+        }
+    }
+
+    @Test
+    fun serverDeniesHiddenDiscoveryToNonAdmins() = runBlocking {
+        val api = ViewerApi(fixtureLibrary(), desktopHttpClient())
+        try {
+            assertTrue(!api.login("friend@demo.local", "demo12345").isAdmin)
+            assertEquals(ViewerError.Forbidden, assertFailsWith<ViewerException> {
+                api.episodes(EpisodeQuery(visibility = EpisodeVisibility.All), 1)
+            }.reason)
+            assertEquals(ViewerError.Forbidden, assertFailsWith<ViewerException> {
+                api.facets(BrowseOptions(), includeHidden = true)
+            }.reason)
+            api.logout()
+        } finally {
+            api.close()
+        }
+    }
+
+    @Test
     fun playsCatalogTorrentAndPreservesEpisodeChoiceAndPosition() = runBlocking {
         val library = fixtureLibrary()
         assertTrue(desktopPlayerAvailable)
@@ -32,7 +245,7 @@ class DesktopViewerServerTest {
             val episode = part.episodes[1]
             withContext(Dispatchers.Main) {
                 viewer.openEpisode(episode.id)
-                viewer.openTorrentSources(part.id)
+                viewer.selectWorkPlaybackSources(part.id, episode.id)
             }
             val (choice, alternate) = assertNotNull(viewer.idle().torrent?.choices).sources
             withContext(Dispatchers.Main) { viewer.playTorrent(choice.id) }
@@ -130,7 +343,32 @@ class DesktopViewerServerTest {
         assertEquals(part.episodes.first().id, started.work?.episode?.id)
         assertNotNull(started.playback)
         val episode = part.episodes[1]
-        withContext(Dispatchers.Main) { viewer.nextEpisode() }
+        withContext(Dispatchers.Main) {
+            repeat(3) { viewer.back() }
+            viewer.navigate(ViewerDestination.Browse)
+            viewer.browse("رحلة القمر")
+        }
+        val browse = viewer.idle().browse
+        val work = assertNotNull(browse.page).items.single().work
+        withContext(Dispatchers.Main) { viewer.openWork(work.id) }
+        assertNull(viewer.idle().error)
+        withContext(Dispatchers.Main) { viewer.loadWorkViewing(work.id) }
+        val viewing = assertNotNull(viewer.state.value.work?.viewing)
+        assertEquals(work.id, viewing.workId)
+        assertTrue(viewing.summary.releasedUnits >= 2)
+        withContext(Dispatchers.Main) {
+            viewer.showWorkInfo(WorkInfoSheet.Guide)
+            assertEquals(WorkInfoSheet.Guide, viewer.state.value.workInfo)
+            viewer.back()
+            assertNull(viewer.state.value.workInfo)
+            assertEquals(work.id, viewer.state.value.work?.id)
+        }
+        withContext(Dispatchers.Main) {
+            viewer.showWorkReleases()
+            viewer.selectWorkRelease(part.id)
+            viewer.openEpisode(episode.id)
+            viewer.playWork(part.id, episode.id)
+        }
         assertEquals(episode.id, viewer.idle().work?.episode?.id)
         val playback = kotlin.test.assertIs<LinkedPlayback>(viewer.idle().playback)
         assertEquals("97500000-0000-4000-8000-000000000002", playback.file.id)
@@ -159,10 +397,28 @@ class DesktopViewerServerTest {
             awaitStatus { it.position in 11.9..12.2 && it.paused }
             NativeProof.control(native, 0)
             awaitStatus { it.position > 12.2 && !it.paused }
+            val sample = playerStatus(native)
+            withContext(Dispatchers.Main) { viewer.reportPlayback(playback, sample.position, sample.duration) }
         }
         withContext(Dispatchers.Main) { viewer.back() }
         assertNull(viewer.state.value.playback)
         assertEquals(episode.id, viewer.state.value.work?.episode?.id)
+        withTimeout(5_000) {
+            viewer.state.first { state ->
+                state.work?.viewing?.units?.any { it.episodeId == episode.id && it.positionSeconds >= 12 } == true
+            }
+        }
+        withContext(Dispatchers.Main) { viewer.back() }
+        assertTrue(viewer.state.value.work?.showReleases == true)
+        assertEquals(part.id, viewer.state.value.work?.installmentId)
+        withContext(Dispatchers.Main) { viewer.back() }
+        assertEquals(false, viewer.state.value.work?.showReleases)
+        withContext(Dispatchers.Main) { viewer.back() }
+        assertNull(viewer.state.value.work)
+        val refreshed = viewer.idle().browse
+        assertEquals(browse.query, refreshed.query)
+        assertEquals(browse.options, refreshed.options)
+        assertEquals(work.id, refreshed.page?.items?.single()?.work?.id)
         withContext(Dispatchers.Main) { viewer.logout() }
         assertNull(viewer.idle().error)
     }
@@ -209,6 +465,31 @@ class DesktopViewerServerTest {
     }
 
     @Test
+    fun savesLinkedEpisodeProgressWithoutOverwritingAnotherRevision() = runBlocking {
+        val api = ViewerApi(fixtureLibrary(), desktopHttpClient())
+        try {
+            api.login("admin@demo.local", "demo12345")
+            val work = api.work("97100000-0000-4000-8000-000000000001")
+            val part = work.installments.single()
+            val target = assertNotNull(LinkedTarget.from(work, part.id, part.episodes[2].id))
+            val original = assertNotNull(api.workViewerState(work.id).unit(target))
+            val position = if (original.positionSeconds == 11) 12 else 11
+            val sample = assertNotNull(PlaybackProgress.from(position.toDouble(), 300.0))
+            val saved = assertNotNull(api.savePlaybackProgress(target, original, sample).unit(target))
+            assertEquals(position, saved.positionSeconds)
+            assertEquals(300, saved.durationSeconds)
+            assertEquals(original.isPlayed, saved.isPlayed)
+            assertEquals(ViewerError.ProgressConflict, assertFailsWith<ViewerException> {
+                api.savePlaybackProgress(target, original, assertNotNull(PlaybackProgress.from(24.0, 300.0)))
+            }.reason)
+            assertEquals(position, api.workViewerState(work.id).unit(target)?.positionSeconds)
+            api.logout()
+        } finally {
+            api.close()
+        }
+    }
+
+    @Test
     fun opensTheCatalogAndAnEpisodeThenSignsOut() = runBlocking {
         val library = fixtureLibrary()
         val viewer = withContext(Dispatchers.Main) {
@@ -221,6 +502,13 @@ class DesktopViewerServerTest {
         assertNull(signedIn.error, "Sign-in or first Browse request failed")
         assertEquals("المشرف التجريبي", signedIn.viewerName)
         assertEquals(3, signedIn.browse.page?.total)
+        val facets = assertNotNull(withContext(Dispatchers.Main) { viewer.browseFacets(BrowseOptions()) })
+        assertTrue(facets.groups.any { it.key == "playableStates" && it.options.any { option -> option.value == "available" } })
+        val hasFile = BrowseFilters().withFacet("playableStates", "available", excluded = false)
+        withContext(Dispatchers.Main) { viewer.browse("", options = BrowseOptions(filters = hasFile)) }
+        val withFiles = viewer.idle()
+        assertNull(withFiles.error)
+        assertEquals(1, assertNotNull(withFiles.browse.page).total)
         withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Home) }
         val home = viewer.idle()
         assertNull(home.error)
@@ -233,6 +521,17 @@ class DesktopViewerServerTest {
         val opened = viewer.idle()
         assertNull(opened.error)
         assertEquals(episodeCard.episodeId, opened.work?.episode?.id)
+        val award = assertNotNull(ViewerRoute.Detail.of(ViewerDetail.Award, "test-award", "جائزة اختبار"))
+        withContext(Dispatchers.Main) {
+            viewer.navigate(award)
+            viewer.navigate(ViewerDestination.Awards)
+        }
+        assertEquals(ViewerRoute.Page(ViewerDestination.Awards), viewer.idle().route)
+        assertNull(viewer.state.value.work)
+        withContext(Dispatchers.Main) { viewer.back() }
+        assertEquals(award, viewer.idle().route)
+        withContext(Dispatchers.Main) { viewer.back() }
+        assertEquals(opened.work, viewer.idle().work)
         withContext(Dispatchers.Main) {
             viewer.back()
             viewer.back()
@@ -243,6 +542,21 @@ class DesktopViewerServerTest {
         assertEquals(ViewerDestination.Browse, released.destination)
         assertEquals(BrowseView.Installments, released.browse.options.view)
         assertTrue(released.browse.options.releasedOnly)
+        withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Calendar) }
+        assertEquals(ViewerDestination.Calendar, viewer.idle().destination)
+        withContext(Dispatchers.Main) { viewer.back() }
+        assertEquals(released.browse, viewer.idle().browse)
+        withContext(Dispatchers.Main) {
+            viewer.back()
+            viewer.browseHomePicks()
+        }
+        val picks = viewer.idle()
+        assertNull(picks.error)
+        assertNotNull(picks.browse.page)
+        assertEquals(
+            BrowseOptions(sort = BrowseSort.TopRated, watch = BrowseWatch.Unwatched, releasedOnly = true, publicOnly = true),
+            picks.browse.options,
+        )
         withContext(Dispatchers.Main) {
             viewer.browse("", options = BrowseOptions(BrowseSort.Title, BrowseWatch.Watched))
         }
@@ -290,12 +604,15 @@ class DesktopViewerServerTest {
         withContext(Dispatchers.Main) { viewer.setBrowseWatched(markedEntry) }
         val unmarked = viewer.idle()
         assertNull(unmarked.error)
-        assertEquals("unwatched", assertNotNull(unmarked.browse.page).items.single().watchState)
+        // Marking watched and undoing it must not erase the position saved by another playback test.
+        assertEquals(entry.watchState, assertNotNull(unmarked.browse.page).items.single().watchState)
         withContext(Dispatchers.Main) { viewer.logout() }
         val signedOut = viewer.idle()
         assertNull(signedOut.error)
         assertNull(signedOut.viewerName)
         assertNull(signedOut.browse.page)
+        assertTrue(signedOut.history.isEmpty())
+        assertNull(signedOut.viewerAccountId)
         assertNull(withContext(Dispatchers.Main) { viewer.artwork(poster.id, 320) })
 
         withContext(Dispatchers.Main) { viewer.login("friend@demo.local", "demo12345") }

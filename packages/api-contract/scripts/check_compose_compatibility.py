@@ -16,8 +16,14 @@ VIEWER_PATHS = (
     "/api/v1/auth/session",
     "/api/v1/auth/logout",
     "/api/v1/catalog/browse",
+    "/api/v1/catalog/facets",
+    "/api/v1/catalog/filters",
     "/api/v1/catalog/home",
+    "/api/v1/catalog/episodes",
+    "/api/v1/releases",
+    "/api/v1/catalog/recommendations",
     "/api/v1/works/{id}",
+    "/api/v1/works/{id}/state",
     "/api/v1/works/{id}/watched",
     "/api/v1/artwork/{id}",
     "/api/v1/works/{id}/media",
@@ -86,6 +92,19 @@ def viewer_contract(document):
     }
     if reviewed_header in parameters:
         parameters.remove(reviewed_header)
+    # Compose requests facet counts/labels, not the opt-in directory timestamps.
+    facet_parameters = paths["/api/v1/catalog/facets"]["get"]["parameters"]
+    directory_sort = {
+        "name": "sort",
+        "in": "query",
+        "description": "Request entity creation timestamps for clients that display recently added directory entries.",
+        "schema": {"type": "string", "enum": ["added-desc"]},
+    }
+    if directory_sort in facet_parameters:
+        facet_parameters.remove(directory_sort)
+    facet_option = schemas["FacetOption"]
+    if "entityCreatedAt" not in facet_option["required"]:
+        facet_option["properties"].pop("entityCreatedAt", None)
     installment = schemas["UpcomingInstallment"]
     for optional_addition in ("banner", "summary"):
         if optional_addition not in installment["required"]:

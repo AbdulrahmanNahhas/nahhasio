@@ -1,0 +1,137 @@
+package io.nahhasio.client
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+
+@Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+internal fun ViewerShelf(
+    title: String, layout: ViewerLayout, open: (() -> Unit)? = null,
+    inset: androidx.compose.ui.unit.Dp = layout.gutter,
+    gap: androidx.compose.ui.unit.Dp = layout.posterGap,
+    controls: @Composable RowScope.() -> Unit = {},
+    content: LazyListScope.() -> Unit,
+) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val distance = with(LocalDensity.current) { (if (layout.narrow) 218.dp else 390.dp).toPx() }
+    val wheelStep = with(LocalDensity.current) { 48.dp.toPx() }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val overlay = LocalCardOverlay.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = inset),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.weight(1f)) { ViewerShelfTitle(title, open, Modifier) }
+            controls()
+            if (!layout.narrow && (list.canScrollBackward || list.canScrollForward)) {
+                ViewerShelfArrow(false, list.canScrollBackward) { scope.launch { list.animateScrollBy(-distance) } }
+                ViewerShelfArrow(true, list.canScrollForward) { scope.launch { list.animateScrollBy(distance) } }
+            }
+        }
+        LazyRow(
+            state = list,
+            contentPadding = PaddingValues(start = inset, end = inset, top = 6.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            modifier = Modifier.fillMaxWidth().onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { event ->
+                val shift = event.keyboardModifiers.isShiftPressed
+                val change = event.changes.firstOrNull() ?: return@onPointerEvent
+                val delta = horizontalShelfDelta(change.scrollDelta.x, change.scrollDelta.y, shift, rtl)
+                if (delta != 0f && list.dispatchRawDelta(delta * wheelStep) != 0f) {
+                    event.changes.forEach { it.consume() }
+                }
+            }.platformShelfWheel { step ->
+                overlay?.active != true &&
+                    list.dispatchRawDelta(horizontalShelfDelta(step, 0f, shift = false, rtl = rtl) * wheelStep) != 0f
+            }.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+                drawContent()
+                val fade = (if (layout.narrow) 19.dp else 34.dp).toPx().coerceAtMost(size.width / 2)
+                if (fade > 0f) {
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    val left = if (rtl) list.canScrollForward else list.canScrollBackward
+                    val right = if (rtl) list.canScrollBackward else list.canScrollForward
+                    if (left) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), endX = fade),
+                        size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+                    if (right) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent),
+                        startX = size.width - fade, endX = size.width), Offset(size.width - fade, 0f), Size(fade, size.height), blendMode = BlendMode.DstIn)
+                }
+            }, content = content,
+        )
+    }
+}
+
+internal fun horizontalShelfDelta(x: Float, y: Float, shift: Boolean, rtl: Boolean): Float {
+    // Shift-wheel represents logical next/previous, not a physical horizontal swipe.
+    if (shift) return if (y != 0f) y else x
+    if (x == 0f || abs(x) <= abs(y)) return 0f
+    return if (rtl) -x else x
+}
+
+@Composable
+internal fun ViewerShelfTitle(title: String, open: (() -> Unit)?, modifier: Modifier) {
+    if (open == null) {
+        Text(title, modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+        return
+    }
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val focused by source.collectIsFocusedAsState()
+    val tint = MaterialTheme.colorScheme
+    Row(modifier.clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand)
+        .hoverable(source).clickable(interactionSource = source, indication = null, role = Role.Button, onClick = open)
+        .semantics { heading() }, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineSmall,
+            color = if (hovered || focused) tint.primary else tint.onSurface)
+        ViewerIcon(ViewerGlyph.Forward, if (hovered || focused) tint.primary else tint.onSurfaceVariant)
+    }
+}
+@Composable
+private fun ViewerShelfArrow(forward: Boolean, enabled: Boolean, step: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    FilledTonalIconButton(onClick = step, enabled = enabled, interactionSource = source,
+        modifier = Modifier.size(36.dp).viewerButtonMotion(source, enabled).semantics {
+        contentDescription = if (forward) "المزيد في الرف" else "العودة في الرف"
+    }) {
+        ViewerIcon(ViewerGlyph.Back, LocalContentColor.current, Modifier.size(16.dp).graphicsLayer {
+            scaleX = if (forward) -1f else 1f
+        })
+    }
+}

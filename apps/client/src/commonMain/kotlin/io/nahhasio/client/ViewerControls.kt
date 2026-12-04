@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.DpOffset
@@ -36,14 +37,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun ViewerMenu(expanded: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ViewerMenu(
+    expanded: Boolean, dismiss: () -> Unit, modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     DropdownMenu(
-        expanded = expanded, onDismissRequest = dismiss, shape = RoundedCornerShape(16.dp),
+        expanded = expanded, onDismissRequest = dismiss, modifier = modifier, shape = RoundedCornerShape(22.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, viewerLine), tonalElevation = 0.dp, content = content,
     )
@@ -85,7 +90,7 @@ internal fun Modifier.viewerButtonMotion(source: MutableInteractionSource, enabl
 @Composable
 internal fun BrowseToolbarButton(
     label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-    leading: ViewerGlyph? = null, trailing: ViewerGlyph? = null,
+    leading: ViewerGlyph? = null, trailing: ViewerGlyph? = null, expanded: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val hover by source.collectIsHoveredAsState()
@@ -104,7 +109,7 @@ internal fun BrowseToolbarButton(
             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (trailing != null) {
             Spacer(Modifier.width(6.dp))
-            ViewerIcon(trailing, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(16.dp))
+            ViewerIcon(trailing, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(16.dp).rotate(if (expanded) 180f else 0f))
         }
     }
 }
@@ -112,7 +117,7 @@ internal fun BrowseToolbarButton(
 @Composable
 internal fun <T> ViewerChoice(
     name: String, selected: T, options: List<T>, label: (T) -> String, modifier: Modifier = Modifier,
-    choose: (T) -> Unit,
+    leading: ViewerGlyph? = null, choose: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val triggerFocus = remember { FocusRequester() }
@@ -126,10 +131,11 @@ internal fun <T> ViewerChoice(
         BrowseToolbarButton(label(selected), { open = true },
             Modifier.fillMaxWidth().focusRequester(triggerFocus).semantics {
                 contentDescription = "$name، ${label(selected)}"
-            }, trailing = ViewerGlyph.Chevron)
+                stateDescription = if (open) "موسّع" else "مطوي"
+            }, leading = leading, trailing = ViewerGlyph.Chevron, expanded = open)
         DropdownMenu(expanded = open, onDismissRequest = dismiss,
             modifier = Modifier.widthIn(min = maxWidth, max = maxOf(maxWidth, 218.dp)).heightIn(max = 350.dp),
-            offset = DpOffset(0.dp, 3.dp), shape = RoundedCornerShape(18.dp),
+            offset = DpOffset(0.dp, 6.dp), shape = RoundedCornerShape(16.dp),
             containerColor = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, viewerLine),
             tonalElevation = 0.dp, shadowElevation = 12.dp) {
             if (open) LaunchedEffect(Unit) {
@@ -138,21 +144,25 @@ internal fun <T> ViewerChoice(
             }
             for (option in options) {
                 val checked = option == selected
-                val shape = CircleShape
+                val shape = RoundedCornerShape(10.dp)
                 val interaction = remember { MutableInteractionSource() }
                 val focused by interaction.collectIsFocusedAsState()
                 val hovered by interaction.collectIsHoveredAsState()
                 DropdownMenuItem(
-                    modifier = Modifier.padding(horizontal = 5.dp).viewerButtonMotion(interaction).clip(shape)
-                        .background(if (focused || hovered || checked) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp).heightIn(min = 40.dp).clip(shape)
+                        .background(when {
+                            focused || hovered -> MaterialTheme.colorScheme.surfaceVariant
+                            checked -> MaterialTheme.colorScheme.primary.copy(alpha = .13f)
+                            else -> Color.Transparent
+                        })
                         .pointerHoverIcon(PointerIcon.Hand)
                         .then(if (checked) Modifier.focusRequester(selectedFocus) else Modifier)
                         .semantics { this.selected = checked },
                     interactionSource = interaction,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                     text = { Text(label(option), style = MaterialTheme.typography.bodyMedium) },
                     trailingIcon = if (checked) {
-                        { ViewerIcon(ViewerGlyph.Check, MaterialTheme.colorScheme.primary, Modifier.size(16.dp)) }
+                        { ViewerIcon(ViewerGlyph.Tick, MaterialTheme.colorScheme.primary, Modifier.size(17.dp)) }
                     } else null,
                     onClick = {
                         dismiss()

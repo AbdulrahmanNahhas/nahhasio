@@ -1,53 +1,22 @@
 package io.nahhasio.client
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.isShiftPressed
-import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.nahhasio.client.api.model.CatalogEntry
 import io.nahhasio.client.api.model.HomeViewingItem
 import io.nahhasio.client.api.model.WorkSummary
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 internal data class HomeContinuation(val item: HomeViewingItem, val resume: Boolean)
 
@@ -59,7 +28,7 @@ internal fun homeContinuation(resume: List<HomeViewingItem>, next: List<HomeView
 @Composable
 internal fun Home(
     state: ViewerState, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
-    layout: ViewerLayout, listState: LazyListState, canPlay: Boolean, openReleases: () -> Unit,
+    layout: ViewerLayout, listState: LazyListState, canPlay: Boolean, openReleases: () -> Unit, openPicks: () -> Unit,
 ) {
     val feed = state.home
     val continuing = homeContinuation(feed?.resume.orEmpty(), feed?.nextUp.orEmpty())
@@ -91,14 +60,14 @@ internal fun Home(
             }
         }
         if (continuing.isNotEmpty()) item(key = "home-continue") {
-            HomeShelf("تابع مشاهدتك", layout) {
+            ViewerShelf("تابع مشاهدتك", layout, open = { model.navigate(ViewerDestination.History) }) {
                 items(continuing, key = { it.item.work.id }) {
                     HomeEpisode(it.item, it.resume, episodeWidth, state.busy, model, decodeImage)
                 }
             }
         }
         if (state.homeReleases.isNotEmpty()) item(key = "home-latest-releases") {
-            HomeShelf("صدر حديثًا", layout, open = openReleases.takeUnless { state.busy }) {
+            ViewerShelf("صدر حديثًا", layout, open = openReleases.takeUnless { state.busy }) {
                 items(state.homeReleases, key = { it.browseKey }) {
                     HomePoster(it.work, it, posterWidth, state.busy, model, decodeImage)
                 }
@@ -107,7 +76,7 @@ internal fun Home(
         if (recent.isNotEmpty() || following.isNotEmpty()) item(key = "home-episodes") {
             var showAll by remember { mutableStateOf(false) }
             val entries = if (showAll || following.isEmpty()) recent else following
-            HomeShelf("أحدث الحلقات", layout, controls = {
+            ViewerShelf("أحدث الحلقات", layout, open = { model.navigate(ViewerDestination.Episodes) }, controls = {
                 if (following.isNotEmpty() && recent.isNotEmpty()) HomeScopePicker("متابعتي", "كل المكتبة", showAll) { showAll = it }
             }) {
                 items(entries.distinctBy { it.episodeId ?: it.installmentId }, key = { it.episodeId ?: it.installmentId }) {
@@ -116,14 +85,14 @@ internal fun Home(
             }
         }
         if (recommended.isNotEmpty()) item(key = "home-recommendations") {
-            HomeShelf("مختارات المكتبة", layout) {
+            ViewerShelf("مختارات المكتبة", layout, open = openPicks.takeUnless { state.busy }) {
                 items(recommended.distinctBy { it.id }, key = { it.id }) {
                     HomePoster(it, null, posterWidth, state.busy, model, decodeImage)
                 }
             }
         }
         if (upcoming.isNotEmpty()) item(key = "home-upcoming") {
-            HomeShelf("قريبًا", layout) {
+            ViewerShelf("قريبًا", layout, open = model::openUpcomingCalendar) {
                 items(upcoming.distinctBy { it.id }, key = { it.id }) { part ->
                     val title = part.workTitleAr?.takeIf(String::isNotBlank) ?: part.workTitle
                     val open = { model.openWork(part.workId, part.id) }
@@ -135,108 +104,14 @@ internal fun Home(
             }
         }
         if (feed != null) {
-            item(key = "home-planets") { HomeComingSoon("الكواكب", ViewerGlyph.Orbit, layout) }
-            item(key = "home-awards") { HomeComingSoon("الجوائز", ViewerGlyph.Award, layout) }
-            item(key = "home-studios") { HomeComingSoon("الاستوديوهات", ViewerGlyph.Studio, layout) }
-            item(key = "home-people") { HomeComingSoon("الصنّاع", ViewerGlyph.People, layout) }
+            item(key = "home-planets") { HomeDirectoryLink(ViewerDestination.Planets, layout, model, "تصفّح عوالم المكتبة وأعمالها") }
+            item(key = "home-awards") { HomeComingSoon(ViewerDestination.Awards, layout, model) }
+            item(key = "home-studios") { HomeDirectoryLink(ViewerDestination.Studios, layout, model, "تصفّح الاستوديوهات وأعمالها") }
+            item(key = "home-people") { HomeDirectoryLink(ViewerDestination.People, layout, model, "تصفّح الصنّاع والأعمال التي شاركوا فيها") }
         }
         if (state.busy && feed == null) item(key = "home-loading") {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = layout.gutter))
         }
-    }
-}
-
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-private fun HomeShelf(
-    title: String, layout: ViewerLayout, open: (() -> Unit)? = null,
-    controls: @Composable RowScope.() -> Unit = {},
-    content: LazyListScope.() -> Unit,
-) {
-    val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val bg = MaterialTheme.colorScheme.background
-    val distance = with(LocalDensity.current) { (if (layout.narrow) 218.dp else 390.dp).toPx() }
-    val wheelStep = with(LocalDensity.current) { 48.dp.toPx() }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val overlay = LocalCardOverlay.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = layout.gutter),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.weight(1f)) { HomeShelfTitle(title, open, Modifier) }
-            controls()
-            if (!layout.narrow && (list.canScrollBackward || list.canScrollForward)) {
-                HomeShelfArrow(false, list.canScrollBackward) { scope.launch { list.animateScrollBy(-distance) } }
-                HomeShelfArrow(true, list.canScrollForward) { scope.launch { list.animateScrollBy(distance) } }
-            }
-        }
-        LazyRow(
-            state = list,
-            contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, top = 6.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(layout.posterGap),
-            modifier = Modifier.fillMaxWidth().onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { event ->
-                val shift = event.keyboardModifiers.isShiftPressed
-                val change = event.changes.firstOrNull() ?: return@onPointerEvent
-                val delta = horizontalShelfDelta(change.scrollDelta.x, change.scrollDelta.y, shift, rtl)
-                if (delta != 0f && list.dispatchRawDelta(delta * wheelStep) != 0f) {
-                    event.changes.forEach { it.consume() }
-                }
-            }.platformShelfWheel { step ->
-                overlay?.active != true &&
-                    list.dispatchRawDelta(horizontalShelfDelta(step, 0f, shift = false, rtl = rtl) * wheelStep) != 0f
-            }.drawWithContent {
-                drawContent()
-                val fade = (if (layout.narrow) 19.dp else 34.dp).toPx().coerceAtMost(size.width / 2)
-                if (fade > 0f) {
-                    val rtl = layoutDirection == LayoutDirection.Rtl
-                    val left = if (rtl) list.canScrollForward else list.canScrollBackward
-                    val right = if (rtl) list.canScrollBackward else list.canScrollForward
-                    if (left) drawRect(Brush.horizontalGradient(listOf(bg, Color.Transparent), endX = fade),
-                        size = Size(fade, size.height))
-                    if (right) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, bg),
-                        startX = size.width - fade, endX = size.width), Offset(size.width - fade, 0f), Size(fade, size.height))
-                }
-            }, content = content,
-        )
-    }
-}
-
-internal fun horizontalShelfDelta(x: Float, y: Float, shift: Boolean, rtl: Boolean): Float {
-    // Shift-wheel represents logical next/previous, not a physical horizontal swipe.
-    if (shift) return if (y != 0f) y else x
-    if (x == 0f || abs(x) <= abs(y)) return 0f
-    return if (rtl) -x else x
-}
-
-@Composable
-private fun HomeShelfTitle(title: String, open: (() -> Unit)?, modifier: Modifier) {
-    if (open == null) {
-        Text(title, modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-        return
-    }
-    val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    val focused by source.collectIsFocusedAsState()
-    val tint = MaterialTheme.colorScheme
-    Row(modifier.clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand)
-        .hoverable(source).clickable(interactionSource = source, indication = null, role = Role.Button, onClick = open)
-        .semantics { heading() }, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall,
-            color = if (hovered || focused) tint.primary else tint.onSurface)
-        ViewerIcon(ViewerGlyph.Forward, if (hovered || focused) tint.primary else tint.onSurfaceVariant)
-    }
-}
-@Composable
-private fun HomeShelfArrow(forward: Boolean, enabled: Boolean, step: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    FilledTonalIconButton(onClick = step, enabled = enabled, interactionSource = source,
-        modifier = Modifier.size(36.dp).viewerButtonMotion(source, enabled).semantics {
-        contentDescription = if (forward) "المزيد في الرف" else "العودة في الرف"
-    }) {
-        ViewerIcon(ViewerGlyph.Back, LocalContentColor.current, Modifier.size(16.dp).graphicsLayer {
-            scaleX = if (forward) -1f else 1f
-        })
     }
 }
 
@@ -294,15 +169,20 @@ private fun homeDate(date: String?): String =
     date?.takeIf(String::isNotBlank)?.let { "⁦$it⁩" }.orEmpty()
 
 @Composable
-private fun HomeComingSoon(title: String, glyph: ViewerGlyph, layout: ViewerLayout) {
+private fun HomeComingSoon(destination: ViewerDestination, layout: ViewerLayout, model: ViewerViewModel) =
+    HomeDirectoryLink(destination, layout, model, "قريبًا في تطبيق نحّاسيو")
+
+@Composable
+private fun HomeDirectoryLink(destination: ViewerDestination, layout: ViewerLayout, model: ViewerViewModel, caption: String) {
+    val open = { model.navigate(destination) }
     Column(Modifier.fillMaxWidth().padding(horizontal = layout.gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth()) {
+        ViewerShelfTitle(destination.label, open, Modifier)
+        Surface(onClick = open, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand)) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ViewerIcon(glyph, MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("قريبًا في تطبيق نحّاسيو", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ViewerIcon(destination.glyph, MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(caption, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium)
             }
         }

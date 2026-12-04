@@ -35,4 +35,11 @@ if test "$seed" = 1; then
 else
   echo 'Using the existing development catalog; edits, passwords and watch history preserved.'
 fi
+if [[ -n ${NAHHASIO_SERVER_TORRENT_ADDONS:-} ]]; then
+  # Never reuse the GTK transfer store or a cache from another server.
+  export NAHHASIO_TORRENT_CACHE_ROOT="$fixture_root/playback-cache"
+  (umask 077; mkdir -p "$NAHHASIO_TORRENT_CACHE_ROOT")
+  exec cargo run --locked -p nahhasio-server --features torrent-playback
+fi
+unset NAHHASIO_TORRENT_CACHE_ROOT
 exec cargo run --locked -p nahhasio-server

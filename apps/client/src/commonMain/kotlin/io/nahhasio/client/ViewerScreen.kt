@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -31,13 +30,12 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -61,9 +59,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.Key
@@ -75,7 +71,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -90,9 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import androidx.compose.ui.unit.sp
 import io.nahhasio.client.api.model.Artwork
-import io.nahhasio.client.api.model.WorkDetail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -102,13 +95,13 @@ internal fun ViewerScreen(
     model: ViewerViewModel,
     brand: ImageBitmap?,
     decodeImage: (ByteArray) -> ImageBitmap?,
-    player: (@Composable (ServerPlayback, Double, (Double) -> Unit, () -> Unit) -> Unit)?,
+    player: (@Composable (ServerPlayback, Double, (Double, Double) -> Unit, () -> Unit) -> Unit)?,
 ) {
     val library = state.library ?: return
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val layout = ViewerLayout(maxWidth, maxHeight)
         if (state.viewerName == null) SignIn(state, library, brand, model, layout)
-        else ViewerContents(state, model, brand, decodeImage, player)
+        else ViewerContents(state, model, decodeImage, player)
     }
 }
 
@@ -116,17 +109,42 @@ internal fun ViewerScreen(
 private fun ViewerContents(
     state: ViewerState,
     model: ViewerViewModel,
-    brand: ImageBitmap?,
     decodeImage: (ByteArray) -> ImageBitmap?,
-    player: (@Composable (ServerPlayback, Double, (Double) -> Unit, () -> Unit) -> Unit)?,
+    player: (@Composable (ServerPlayback, Double, (Double, Double) -> Unit, () -> Unit) -> Unit)?,
 ) {
     val grid = rememberLazyGridState()
+    // Keep discovery scroll outside the route's content so opening a card doesn't discard it.
+    val studiosGrid = rememberLazyGridState()
+    val peopleGrid = rememberLazyGridState()
+    val episodesGrid = rememberLazyGridState()
+    val calendarGrid = rememberLazyGridState()
+    var calendarDisplay by remember { mutableStateOf(CalendarDisplay()) }
+    val planetsGrid = rememberLazyGridState()
+    val entityWorksGrid = rememberLazyGridState()
+    LaunchedEffect(state.directory(EntityDirectory.Studios).copy(limit = directoryBatchSize)) { studiosGrid.requestScrollToItem(0) }
+    LaunchedEffect(state.directory(EntityDirectory.People).copy(limit = directoryBatchSize)) { peopleGrid.requestScrollToItem(0) }
+    LaunchedEffect(state.episodes.query) { episodesGrid.requestScrollToItem(0) }
+    val calendarSelection = state.calendar.selection
+    LaunchedEffect(calendarSelection.view, calendarSelection.query()) { calendarGrid.requestScrollToItem(0) }
+    LaunchedEffect(state.planetQuery) { planetsGrid.requestScrollToItem(0) }
+    LaunchedEffect(state.entityWorks?.id, state.entityWorks?.kind, state.entityWorks?.sort, state.entityWorks?.includeHidden) {
+        entityWorksGrid.requestScrollToItem(0)
+    }
+    val discoveryGrid = when {
+        state.destination == ViewerDestination.Episodes -> episodesGrid
+        state.destination == ViewerDestination.Planets -> if (state.route is ViewerRoute.Detail) entityWorksGrid else planetsGrid
+        EntityDirectory.forPage(state.destination) == null -> null
+        state.route is ViewerRoute.Detail -> entityWorksGrid
+        state.destination == ViewerDestination.Studios -> studiosGrid
+        else -> peopleGrid
+    }
     val homeList = rememberLazyListState()
     var query by remember { mutableStateOf(state.browse.query) }
     var returnFocus by remember { mutableStateOf<String?>(null) }
     var display by remember { mutableStateOf(BrowseDisplay()) }
     val searchFocus = remember { FocusRequester() }
     val workList = androidx.compose.runtime.key(state.work?.id) { rememberLazyListState() }
+    val releaseList = androidx.compose.runtime.key(state.work?.id) { rememberLazyListState() }
     val episodeList = androidx.compose.runtime.key(state.work?.episode?.id) { rememberLazyListState() }
     var searchRequest by remember { mutableStateOf(0) }
     var handledSearch by remember { mutableStateOf(0) }
@@ -138,7 +156,8 @@ private fun ViewerContents(
         grid.requestScrollToItem(0)
     }
     if (state.playback != null && player != null) {
-        player(state.playback, state.playbackStart, model::reportPosition, model::back)
+        val playback = state.playback
+        player(playback, state.playbackStart, { position, duration -> model.reportPlayback(playback, position, duration) }, model::back)
         return
     }
     var keyboardNavigation by remember { mutableStateOf(false) }
@@ -180,13 +199,15 @@ private fun ViewerContents(
                     LocalFloatingBarClearance provides if (overlayBar) floatingBarClearance else 0.dp,
                 ) {
                     Catalog(state, model, decodeImage, layout, player != null,
-                        grid, homeList, workList, episodeList, query, { query = it.take(100) }, searchFocus,
+                        grid, discoveryGrid, calendarGrid, calendarDisplay, { calendarDisplay = it },
+                        homeList, if (state.work?.showReleases == true) releaseList else workList, episodeList,
+                        query, { query = it.take(100) }, searchFocus,
                         returnFocus, { returnFocus = it }, searchRequest != handledSearch, { handledSearch = searchRequest },
-                        display, { display = it })
+                        display, { display = it }, search)
                 }
             }
             Box(Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.CenterStart)) {
-                ViewerNavigation(state, model, brand, bottom, keyboardNavigation, haze)
+                ViewerNavigation(state, model, bottom, keyboardNavigation, haze)
             }
         }
     }
@@ -200,6 +221,10 @@ private fun Catalog(
     layout: ViewerLayout,
     canPlay: Boolean,
     grid: LazyGridState,
+    discoveryGrid: LazyGridState?,
+    calendarGrid: LazyGridState,
+    calendarDisplay: CalendarDisplay,
+    changeCalendarDisplay: (CalendarDisplay) -> Unit,
     homeList: LazyListState,
     workList: LazyListState,
     episodeList: LazyListState,
@@ -212,20 +237,27 @@ private fun Catalog(
     consumeSearch: () -> Unit,
     display: BrowseDisplay,
     changeDisplay: (BrowseDisplay) -> Unit,
+    searchBrowse: () -> Unit,
 ) {
     Column(
         Modifier.widthIn(max = layout.contentWidth).fillMaxSize().background(MaterialTheme.colorScheme.background),
     ) {
         val route = state.work
         if (route == null) {
+            val browseReleases: () -> Unit = {
+                if (!state.busy) {
+                    changeQuery("")
+                    model.browseHomeReleases()
+                }
+            }
             if (state.destination == ViewerDestination.Home) {
-                Home(state, model, decodeImage, layout, homeList, canPlay, openReleases = {
+                Home(state, model, decodeImage, layout, homeList, canPlay, openReleases = browseReleases, openPicks = {
                     if (!state.busy) {
                         changeQuery("")
-                        model.browseHomeReleases()
+                        model.browseHomePicks()
                     }
                 })
-            } else {
+            } else if (state.destination == ViewerDestination.Browse) {
                 Browse(
                     state, model, grid, query, changeQuery, decodeImage,
                     layout = layout, searchFocus = searchFocus, returnFocus = returnFocus,
@@ -244,47 +276,83 @@ private fun Catalog(
                         consumeSearch()
                     }
                 }
+            } else if (state.destination == ViewerDestination.Calendar) {
+                LibraryCalendar(state, model, layout, calendarGrid, calendarDisplay, changeCalendarDisplay, decodeImage)
+            } else if (discoveryGrid != null) {
+                androidx.compose.runtime.key(state.route) { DiscoveryPage(state, model, layout, discoveryGrid, decodeImage) }
+            } else {
+                androidx.compose.runtime.key(state.route) {
+                    ViewerPlaceholder(state, model, layout, searchBrowse)
+                }
             }
         } else {
             if (state.torrent?.visible == true) {
-                Box(Modifier.padding(horizontal = layout.gutter, vertical = 10.dp)) {
-                    WorkBack(model::back)
-                }
-                TorrentSourcePanel(state, model, layout)
+                TorrentSourcePanel(state, model, layout, decodeImage)
                 return@Column
             }
-            if (state.busy) Status("جارٍ تحميل المحتوى…")
-            state.error?.let { Status(it.message, error = true) }
-            if (route.detail == null && !state.busy) {
-                WorkBack(model::back)
-                TextButton(onClick = { model.openWork(route.id, route.installmentId, route.showReleases) }) { Text("إعادة المحاولة") }
-            }
-            route.detail?.let { detail ->
-                if (route.showReleases && route.episode == null) {
-                    Box(Modifier.padding(horizontal = layout.gutter, vertical = 10.dp)) { WorkBack(model::back) }
+            val detail = route.detail
+            if (detail == null) {
+                Column(Modifier.padding(horizontal = layout.gutter, vertical = 18.dp)) {
+                    WorkBack(model::back)
+                    if (state.busy) Status("جارٍ تحميل المحتوى…")
+                    state.error?.let { Status(it.message, error = true) }
+                    if (!state.busy) TextButton(onClick = model::retryWork) {
+                        Text("إعادة المحاولة")
+                    }
                 }
-                Work(detail, route, model, decodeImage, layout, workList, episodeList, canPlay)
+            } else {
+                WorkPage(detail, route, state, model, decodeImage, layout, workList, episodeList, canPlay)
             }
         }
     }
 }
 
 @Composable
-private fun TorrentSourcePanel(state: ViewerState, model: ViewerViewModel, layout: ViewerLayout) {
+private fun TorrentSourcePanel(
+    state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, decodeImage: (ByteArray) -> ImageBitmap?,
+) {
     val picker = state.torrent ?: return
     val choices = picker.choices
+    val work = state.work
+    val detail = work?.detail
+    val title = detail?.titleAr?.takeIf(String::isNotBlank) ?: detail?.canonicalTitle
+    val episode = work?.episode
+    val targetName = episode?.title?.takeIf(String::isNotBlank)
+        ?: episode?.let { episodeLabel(it.number) }
+        ?: detail?.installments?.firstOrNull { it.id == picker.target.installmentId }?.title
+    val linked = detail?.playbackChoice(picker.target.installmentId, picker.target.episodeId)?.linked == true
     LazyColumn(
         contentPadding = PaddingValues(horizontal = layout.gutter, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("مصادر التورنت", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-            if (state.busy) Status(if (state.preparingTorrent) "جارٍ الاتصال بالأقران وتجهيز الفيديو…" else "جارٍ البحث عن المصادر…")
+            WorkBack(model::back, "العودة إلى التفاصيل")
+            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val art = episode?.still ?: detail?.banner
+                if (art != null && !layout.narrow) {
+                    CatalogArtwork(art, 320, Modifier.width(156.dp).aspectRatio(16f / 9), model, decodeImage)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (title != null) Text("⁨$title⁩", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("اختر مصدر المشاهدة", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                    if (!targetName.isNullOrBlank()) Text("⁨$targetName⁩", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            if (state.busy) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Status(if (state.preparingTorrent) "خادم المنزل يجهّز فيديو التورنت…" else "جارٍ البحث عن المصادر…")
+                }
+            }
             state.error?.let { Status(it.message, error = true) }
             if (choices?.partial == true) Status("بعض المزوّدين غير متاحين. يمكنك استخدام المصادر المتوفرة.")
             if (choices?.sources?.isEmpty() == true) Status(ViewerError.NoTorrentSource.message)
-            if (!state.busy) {
-                TextButton(onClick = { model.openTorrentSources(picker.target.installmentId, refresh = true) }) {
+            if (!state.busy) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (linked) Button(onClick = { model.playWork(picker.target.installmentId, picker.target.episodeId) }) {
+                    Text("تشغيل ملف المنزل")
+                }
+                OutlinedButton(onClick = { model.openTorrentSources(picker.target.installmentId, refresh = true) }) {
                     Text("تحديث المصادر")
                 }
             }
@@ -298,16 +366,16 @@ private fun TorrentSourcePanel(state: ViewerState, model: ViewerViewModel, layou
                     shape = RoundedCornerShape(14.dp),
                     color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                 ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(source.provider, style = MaterialTheme.typography.titleMedium)
-                        val details = listOfNotNull(
-                            source.resolution?.let { "⁦${it}p⁩" },
-                            source.codec?.let { "⁦$it⁩" },
-                            "HDR".takeIf { source.hdr },
-                            source.seeders?.let { "الأقران: $it" },
-                        ).joinToString(" · ")
-                        if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { model.playTorrent(source.id) }, enabled = !state.busy) {
+                    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        ViewerIcon(ViewerGlyph.Play, MaterialTheme.colorScheme.primary, Modifier.size(22.dp))
+                        val details = source.playbackFacts()
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("⁨${source.provider}⁩", style = MaterialTheme.typography.titleMedium)
+                            if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        FilledTonalButton(onClick = { model.playTorrent(source.id) }, enabled = !state.busy) {
                             Text(if (selected && state.error != null) "إعادة المحاولة" else "تشغيل المصدر")
                         }
                     }
@@ -433,260 +501,13 @@ private fun SignIn(
 }
 
 @Composable
-private fun WorkBack(back: () -> Unit, label: String = "العودة إلى المكتبة") {
+internal fun WorkBack(back: () -> Unit, label: String = "العودة إلى المكتبة") {
     ViewerPill(onClick = back) {
         ViewerIcon(ViewerGlyph.Back, MaterialTheme.colorScheme.onSurface, Modifier.size(16.dp))
         Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }
 
-@Composable
-private fun Work(
-    detail: WorkDetail,
-    route: WorkRoute,
-    model: ViewerViewModel,
-    decodeImage: (ByteArray) -> ImageBitmap?,
-    layout: ViewerLayout,
-    workList: LazyListState,
-    episodeList: LazyListState,
-    canPlay: Boolean,
-) {
-    val episode = route.episode
-    val title = detail.titleAr?.takeIf { it.isNotBlank() } ?: detail.canonicalTitle
-    val selectedPart = if (episode == null) {
-        detail.installments.find { it.id == route.installmentId } ?: detail.installments.singleOrNull()
-    }
-    else detail.installments.find { part -> part.episodes.any { it.id == episode.id } }
-    val playTarget = selectedPart?.takeIf {
-        canPlay && (episode?.hasMediaFile ?: it.hasMediaFile) &&
-            LinkedTarget.from(detail, it.id, episode?.id) != null
-    }
-    val torrentTarget = selectedPart?.takeIf {
-        canPlay && detail.playbackPolicy?.value != "files-only" && LinkedTarget.from(detail, it.id, episode?.id) != null
-    }
-    val firstEpisode = if (route.installmentId != null) selectedPart?.episodes?.firstOrNull()
-    else detail.installments.firstNotNullOfOrNull { it.episodes.firstOrNull() }
-    val facts = listOfNotNull(
-        (episode?.classification?.age ?: detail.age).takeIf { it.isNotBlank() }?.let { if (it == "all") "للجميع" else "⁦$it⁩" },
-        (episode?.releaseDate ?: detail.releaseYear?.toString())?.let { "⁦$it⁩" },
-        if (episode == null && detail.episodeCount > 0) "⁦${detail.episodeCount}⁩ حلقة" else null,
-        episode?.runtimeMinutes?.let { "⁦$it⁩ دقيقة" },
-    )
-    val heroArt = if (episode == null) detail.banner ?: detail.poster else episode.still ?: detail.banner
-    val insets = if (layout.narrow) 20.dp else if (layout.wide) 56.dp else 40.dp
-    val summary = (episode?.summary ?: selectedPart?.summary?.takeIf { route.installmentId != null && it.isNotBlank() } ?: detail.summary).ifBlank { "لا يوجد ملخص." }
-    val genres = detail.genres.take(6).map { it.labelAr.ifBlank { it.labelEn } }
-    var info by remember(detail.id) { mutableStateOf<WorkInfo?>(null) }
-    info?.let { active ->
-        AlertDialog(
-            onDismissRequest = { info = null },
-            title = { Text(if (active == WorkInfo.Details) "تفاصيل العمل" else "التقييم") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (active == WorkInfo.Details) {
-                        Text("⁨${detail.canonicalTitle}⁩", style = MaterialTheme.typography.titleMedium)
-                        Text(facts.joinToString(" · "))
-                        if (genres.isNotEmpty()) Text(genres.joinToString(" · "))
-                        Text(summary)
-                    } else {
-                        Text(detail.score.rating?.let { "⁦$it / 10⁩" } ?: "لا يوجد تقييم بعد.", style = MaterialTheme.typography.titleLarge)
-                        if (detail.score.scored > 0) Text("عدد التقييمات: ⁦${detail.score.scored}⁩")
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { info = null }) { Text("إغلاق") } },
-        )
-    }
-    val context: @Composable () -> Unit = {
-        val shape = RoundedCornerShape(24.dp)
-        Surface(
-            shape = shape, color = Color(0xE817181B), border = BorderStroke(1.dp, viewerLine),
-            modifier = Modifier.widthIn(max = 276.dp).fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (episode == null && firstEpisode != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("ابدأ المشاهدة", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                        Text(firstEpisode.title ?: episodeLabel(firstEpisode.number), style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                    }
-                } else {
-                    Text(selectedPart?.title?.takeIf { it.isNotBlank() } ?: "تفاصيل العمل", style = MaterialTheme.typography.titleMedium)
-                    if (detail.canonicalTitle != title) Text("⁨${detail.canonicalTitle}⁩", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                HorizontalDivider(color = viewerLine)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ViewerPill(onClick = { info = WorkInfo.Details }, Modifier.weight(1f)) {
-                        Text("تفاصيل العمل", style = MaterialTheme.typography.labelLarge)
-                    }
-                    ViewerPill(onClick = { info = WorkInfo.Score }, Modifier.weight(1f)) {
-                        Text("التقييم", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-        }
-    }
-    LaunchedEffect(route.id, route.showReleases) {
-        if (route.showReleases && detail.installments.isNotEmpty()) workList.scrollToItem(2)
-    }
-    LazyColumn(
-        state = if (episode == null) workList else episodeList,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(if (layout.short) 12.dp else 20.dp),
-    ) {
-        item(key = "work-hero") {
-            val heroHeight = when {
-                layout.short -> 274.dp
-                layout.narrow -> 366.dp
-                heroArt == null -> 320.dp
-                else -> 600.dp
-            }
-            Box(Modifier.fillMaxWidth().heightIn(min = heroHeight)) {
-                val background = MaterialTheme.colorScheme.background
-                val artHeight = if (layout.narrow) 290.dp else heroHeight
-                if (heroArt != null) {
-                    CatalogArtwork(heroArt, if (layout.wide) 1280 else 640, Modifier.fillMaxWidth().height(artHeight), model, decodeImage, rounded = false)
-                    Box(Modifier.fillMaxWidth().height(artHeight).background(Brush.verticalGradient(
-                        0f to background.copy(alpha = .30f), .38f to background.copy(alpha = .12f),
-                        .71f to background.copy(alpha = .66f), 1f to background,
-                    )))
-                    Box(Modifier.fillMaxWidth().height(artHeight).background(Brush.horizontalGradient(
-                        listOf(Color.Transparent, background.copy(alpha = .66f)),
-                    )))
-                }
-                Box(Modifier.align(Alignment.TopStart).padding(horizontal = insets, vertical = 16.dp)) {
-                    WorkBack(model::back, if (episode == null) "العودة إلى المكتبة" else "العودة إلى العمل")
-                }
-                Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(
-                        start = insets, end = insets, top = 84.dp, bottom = if (layout.short) 16.dp else 42.dp,
-                    ),
-                    verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(32.dp),
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (episode != null) {
-                            Text("⁨$title⁩", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
-                        }
-                        val heroTitle = if (episode == null) selectedPart?.title?.takeIf { route.installmentId != null && it.isNotBlank() } ?: title else episode.title?.takeIf { it.isNotBlank() } ?: episodeLabel(episode.number)
-                        val logo = detail.logo?.takeIf { episode == null && route.installmentId == null }
-                        if (logo != null) {
-                            CatalogArtwork(
-                                logo, 640, Modifier.widthIn(max = 330.dp).fillMaxWidth().height(100.dp).semantics { contentDescription = title },
-                                model, decodeImage, rounded = false, scale = ContentScale.Fit,
-                            )
-                        } else {
-                            val size = if (layout.short || layout.narrow) 36.sp else 56.sp
-                            Text("⁨$heroTitle⁩", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge.copy(
-                                fontSize = size, lineHeight = size * 1.18f, fontWeight = FontWeight.SemiBold,
-                            ))
-                        }
-                        if (facts.isNotEmpty()) {
-                            Surface(color = Color(0xBB202124), shape = CircleShape, border = BorderStroke(1.dp, viewerLine)) {
-                                Text(facts.joinToString("   │   "), Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (playTarget != null) {
-                                Button(onClick = { model.playLinked(playTarget.id) }, modifier = Modifier.height(48.dp)) {
-                                    Text("تشغيل من المنزل")
-                                }
-                            } else if (episode == null && firstEpisode != null) {
-                                Button(onClick = { model.openEpisode(firstEpisode.id) }, modifier = Modifier.height(48.dp)) {
-                                    Text("شاهد الآن")
-                                }
-                            }
-                            if (torrentTarget != null) {
-                                if (playTarget == null) {
-                                    Button(onClick = { model.openTorrentSources(torrentTarget.id) }) { Text("مصادر التورنت") }
-                                } else {
-                                    OutlinedButton(onClick = { model.openTorrentSources(torrentTarget.id) }, border = BorderStroke(1.dp, viewerLine)) {
-                                        Text("مصادر التورنت", color = MaterialTheme.colorScheme.onSurface)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (!layout.narrow && !layout.short) Box(Modifier.width(276.dp)) { context() }
-                }
-            }
-        }
-        item(key = "work-summary") {
-            Column(Modifier.padding(start = insets, end = insets, top = if (layout.wide && !layout.short) 16.dp else 0.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(summary, Modifier.widthIn(max = 720.dp), style = MaterialTheme.typography.bodyLarge)
-                if (genres.isNotEmpty()) Text(genres.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (layout.narrow || layout.short) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ViewerPill({ info = WorkInfo.Details }) { Text("تفاصيل العمل", style = MaterialTheme.typography.labelLarge) }
-                    ViewerPill({ info = WorkInfo.Score }) { Text("التقييم", style = MaterialTheme.typography.labelLarge) }
-                }
-                HorizontalDivider(color = viewerLine)
-            }
-        }
-        if (episode == null) {
-            val visibleParts = if (route.installmentId == null) detail.installments else listOfNotNull(selectedPart)
-            visibleParts.forEach { part ->
-                item(key = "part-${part.id}") {
-                    Column(Modifier.padding(horizontal = insets), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            part.title.ifBlank { "الجزء ⁦${part.position}⁩" },
-                            Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        if (part.episodes.isEmpty() && part.summary.isNotBlank()) {
-                            Text(part.summary, Modifier.widthIn(max = 720.dp))
-                        }
-                        if (playTarget == null && canPlay && part.hasMediaFile && LinkedTarget.from(detail, part.id, null) != null) {
-                            TextButton(onClick = { model.playLinked(part.id) }) { Text("تشغيل من المنزل") }
-                        }
-                        if (torrentTarget == null && canPlay && detail.playbackPolicy?.value != "files-only" &&
-                            LinkedTarget.from(detail, part.id, null) != null
-                        ) {
-                            TextButton(onClick = { model.openTorrentSources(part.id) }) { Text("مصادر التورنت") }
-                        }
-                    }
-                }
-                items(part.episodes.size, key = { "episode-${part.episodes[it].id}" }) { index ->
-                    val entry = part.episodes[index]
-                    Surface(
-                        onClick = { model.openEpisode(entry.id) },
-                        modifier = Modifier.padding(horizontal = insets).fillMaxWidth(),
-                        border = BorderStroke(1.dp, viewerLine),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Row(
-                            Modifier.padding(if (layout.short) 8.dp else 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (entry.still != null) {
-                                CatalogArtwork(
-                                    entry.still, 320, Modifier.widthIn(max = if (layout.narrow) 88.dp else 128.dp)
-                                        .aspectRatio(16f / 9), model, decodeImage,
-                                )
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    episodeLabel(entry.number),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                entry.title?.takeIf { it.isNotBlank() }?.let {
-                                    Text("⁨$it⁩", maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            entry.runtimeMinutes?.let {
-                                Text("⁦$it⁩ دقيقة", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private enum class WorkInfo { Details, Score }
 
 private val decimalEpisode = Regex("[+-]?[0-9]+\\.[0-9]+")
 
@@ -715,9 +536,14 @@ internal fun CatalogArtwork(
 @Composable
 internal fun rememberCatalogBitmap(
     artwork: Artwork?, width: Int, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
-) = produceState<ImageBitmap?>(null, artwork?.id, width) {
+) = rememberCatalogBitmapId(artwork?.id, width, model, decodeImage)
+
+@Composable
+internal fun rememberCatalogBitmapId(
+    id: String?, width: Int, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+) = produceState<ImageBitmap?>(null, id, width) {
     value = null
-    val bytes = artwork?.let { model.artwork(it.id, width) }
+    val bytes = id?.let { model.artwork(it, width) }
     if (bytes != null) value = withContext(Dispatchers.Default) { decodeImage(bytes) }
 }
 

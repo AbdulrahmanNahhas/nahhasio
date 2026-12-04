@@ -1,9 +1,13 @@
 package io.nahhasio.client
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -12,6 +16,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -49,9 +54,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +86,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,10 +122,11 @@ internal data class PlayerSources(
     val partial: Boolean = false,
     val load: (refresh: Boolean) -> Unit,
     val play: (String) -> Unit,
+    val playLinked: (() -> Unit)? = null,
 )
 
 private enum class PlayerPanel(val label: String) {
-    Sources("المصادر"), Audio("الصوت"), Captions("الترجمة"),
+    Episodes("الحلقات"), Sources("المصادر"), Audio("الصوت"), Captions("الترجمة"),
 }
 
 @Composable
@@ -140,6 +149,8 @@ internal fun PlayerChrome(
     sources: PlayerSources?,
     nextEpisode: (() -> Unit)?,
     controlsVisible: (Boolean) -> Unit,
+    episodes: PlayerEpisodes? = null,
+    progressNotice: String? = null,
     video: @Composable () -> Unit,
 ) {
     var visible by remember { mutableStateOf(true) }
@@ -148,10 +159,13 @@ internal fun PlayerChrome(
     val controlsInteraction = remember { MutableInteractionSource() }
     val hovering by controlsInteraction.collectIsHoveredAsState()
     var panel by remember { mutableStateOf<PlayerPanel?>(null) }
+    var lastPanel by remember { mutableStateOf(PlayerPanel.Sources) }
+    LaunchedEffect(panel) { panel?.let { lastPanel = it } }
     var drag by remember { mutableStateOf<Float?>(null) }
     val playerFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
     val show: () -> Unit = { visible = true; activity++ }
+    LaunchedEffect(progressNotice) { if (progressNotice != null) show() }
     val dismiss: () -> Unit = {
         panel = null
         playerFocus.requestFocus()
@@ -163,7 +177,26 @@ internal fun PlayerChrome(
     }
     val pinned = !ready || reconnecting || status.paused || status.buffering || error != null ||
         panel != null || drag != null || focused || hovering
-    LaunchedEffect(visible || pinned, ready) { if (ready) controlsVisible(visible || pinned) }
+    var seekFeedback by remember { mutableStateOf<Boolean?>(null) }
+    var seeks by remember { mutableIntStateOf(0) }
+    LaunchedEffect(seeks) {
+        if (seeks > 0) {
+            delay(650)
+            seekFeedback = null
+        }
+    }
+    val surfaceTap by rememberUpdatedState<() -> Unit>({
+        if (pinned || !visible) show() else visible = false
+    })
+    val surfaceSeek by rememberUpdatedState<(Boolean) -> Unit>({ forward ->
+        if (ready && !reconnecting && error == null) {
+            skip(forward)
+            seekFeedback = forward
+            seeks++
+        }
+    })
+    val showChrome = (visible || pinned) && panel == null
+    LaunchedEffect(showChrome, ready) { if (ready) controlsVisible(showChrome) }
     LaunchedEffect(playerFocus) { playerFocus.requestFocus() }
     LaunchedEffect(activity, pinned) {
         if (pinned) visible = true else {
@@ -178,7 +211,7 @@ internal fun PlayerChrome(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
-                        if (event.type == PointerEventType.Move || event.type == PointerEventType.Press) show()
+                        if (event.type == PointerEventType.Move && event.changes.none { it.pressed }) show()
                     }
                 }
             }
@@ -200,28 +233,52 @@ internal fun PlayerChrome(
     ) {
         val compact = maxWidth < 590.dp || maxHeight < 410.dp
         val inset = if (compact) 14.dp else if (fullscreen) 36.dp else 26.dp
-        val panelWidth = maxWidth.coerceAtMost(405.dp)
+        val panelWidth = maxWidth.coerceAtMost(420.dp)
+        val panelDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
         video()
         Box(
-            Modifier.fillMaxSize().focusProperties { canFocus = false }.clickable(
-                interactionSource = remember { MutableInteractionSource() }, indication = null,
-                role = Role.Button, onClickLabel = "إظهار عناصر التحكم", onClick = show,
-            ),
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { surfaceTap() },
+                    onDoubleTap = { surfaceSeek(it.x >= size.width / 2f) },
+                )
+            }.semantics {
+                contentDescription = "سطح الفيديو"
+                onClick(label = "تبديل عناصر التحكم") { surfaceTap(); true }
+            },
         )
         AnimatedVisibility(
-            visible = visible || pinned, modifier = Modifier.fillMaxSize(),
+            visible = showChrome, modifier = Modifier.fillMaxSize(),
             enter = fadeIn(tween(110)), exit = fadeOut(tween(270)),
         ) {
             Box(Modifier.fillMaxSize().onFocusChanged { focused = it.hasFocus }.focusGroup()) {
                 Row(
                     Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .73f), Color.Transparent)))
-                        .padding(horizontal = inset, vertical = if (compact) 10.dp else 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                        .background(Brush.verticalGradient(listOf(Color(0xE8000000), Color.Transparent)))
+                        .padding(start = inset, end = inset, top = if (compact) 13.dp else 20.dp, bottom = 22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Action("العودة", PlayerGlyph.Back, back)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val size = if (compact) 17.sp else 23.sp
+                        Text("⁨$title⁩", color = ink, style = MaterialTheme.typography.titleLarge.copy(fontSize = size),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        detail?.let { Text("⁨$it⁩", color = quiet, style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
                     Action(if (fullscreen) "خروج من ملء الشاشة" else "ملء الشاشة",
                         if (fullscreen) PlayerGlyph.Minimize else PlayerGlyph.Fullscreen, fullscreenToggle)
+                }
+                if (ready && !status.buffering && !reconnecting && error == null && panel == null && seekFeedback == null) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Action("الرجوع عشر ثوانٍ", PlayerGlyph.Rewind, { skip(false) })
+                            Action(if (status.paused) "متابعة" else "إيقاف مؤقت",
+                                if (status.paused) PlayerGlyph.Play else PlayerGlyph.Pause, pause, main = true)
+                            Action("التقديم عشر ثوانٍ", PlayerGlyph.Forward, { skip(true) })
+                        }
+                    }
                 }
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -230,17 +287,13 @@ internal fun PlayerChrome(
                         .padding(start = inset, end = inset, top = if (compact) 12.dp else 36.dp, bottom = if (compact) 10.dp else 20.dp),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 7.dp),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            val size = if (compact) 18.sp else if (fullscreen) 34.sp else 28.sp
-                            Text("⁨$title⁩", color = ink, style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = size, lineHeight = size * 1.15f,
-                            ), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(detail?.let { "⁨$it⁩" }, "⁨$sourceLabel⁩").joinToString("   ·   "),
-                                color = quiet, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            Surface(shape = CircleShape, color = Color(0xAE26262B)) {
+                                Text("⁨$sourceLabel⁩", Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                         if (status.duration > 0) {
                             val current = drag?.let { it * status.duration } ?: status.position
@@ -255,51 +308,48 @@ internal fun PlayerChrome(
                             show()
                         })
                     }
-                    val transport: @Composable () -> Unit = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Action(if (status.paused) "متابعة" else "إيقاف مؤقت",
-                                if (status.paused) PlayerGlyph.Play else PlayerGlyph.Pause, pause, enabled = ready, main = true)
-                            Action("الرجوع عشر ثوانٍ", PlayerGlyph.Rewind, { skip(false) }, enabled = ready)
-                            Action("التقديم عشر ثوانٍ", PlayerGlyph.Forward, { skip(true) }, enabled = ready)
-                            if (nextEpisode != null) Action("الحلقة التالية", PlayerGlyph.Next, nextEpisode, showLabel = !compact)
-                        }
+                    FlowRow(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (nextEpisode != null) Action("الحلقة التالية", PlayerGlyph.Next, nextEpisode, showLabel = !compact)
+                        if (episodes != null) Action("الحلقات", PlayerGlyph.Episodes, { panel = PlayerPanel.Episodes }, showLabel = !compact)
+                        if (sources != null) Action("المصادر", PlayerGlyph.Sources, openSources, showLabel = !compact)
+                        if (tracks.any { !it.subtitle }) Action("الصوت", PlayerGlyph.Audio, { panel = PlayerPanel.Audio }, showLabel = !compact)
+                        if (tracks.any { it.subtitle }) Action("الترجمة", PlayerGlyph.Captions, { panel = PlayerPanel.Captions }, showLabel = !compact)
                     }
-                    val options: @Composable () -> Unit = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (sources != null) Action("المصادر", PlayerGlyph.Sources, openSources, showLabel = !compact)
-                            if (tracks.any { !it.subtitle }) {
-                                Action("الصوت", PlayerGlyph.Audio, { panel = PlayerPanel.Audio }, showLabel = !compact)
-                            }
-                            if (tracks.any { it.subtitle }) {
-                                Action("الترجمة", PlayerGlyph.Captions, { panel = PlayerPanel.Captions }, showLabel = !compact)
-                            }
-                        }
-                    }
-                    if (compact) {
-                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.Start),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            transport()
-                            options()
-                        }
-                    } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            transport()
-                            options()
-                        }
+                    progressNotice?.let {
+                        Text(it, color = Color(0xFFFFC2BE), style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
             }
         }
-        if (panel == null && (error != null || !ready || status.buffering || reconnecting)) {
+        seekFeedback?.takeIf { panel == null && ready && !reconnecting && error == null }?.let { forward ->
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Surface(Modifier.align(if (forward) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = inset),
+                    shape = CircleShape, color = chromeSurface) {
+                    Text(if (forward) "⁦+10 s⁩" else "⁦−10 s⁩", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = ink)
+                }
+            }
+        }
+        val bufferingVideo = ready && status.buffering && !reconnecting && error == null
+        if (panel == null && bufferingVideo) {
+            Surface(Modifier.align(Alignment.Center), shape = CircleShape, color = chromeSurface) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
+                    Text("تخزين مؤقت…", color = ink, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        } else if (panel == null && (error != null || !ready || reconnecting)) {
             val heading = when {
                 error != null -> "تعذّر التشغيل"
                 reconnecting -> "إعادة الاتصال"
-                status.buffering -> "تخزين مؤقت"
                 else -> "فتح الفيديو"
             }
             val description = error ?: when {
                 reconnecting -> "نحاول استعادة الاتصال بالخادم."
-                status.buffering -> "ننتظر بيانات كافية لمتابعة المشاهدة."
                 else -> "جارٍ تجهيز الفيديو للتشغيل."
             }
             Surface(
@@ -317,12 +367,19 @@ internal fun PlayerChrome(
                 }
             }
         }
-        panel?.let { active ->
+        AnimatedVisibility(panel != null, enter = fadeIn(tween(160)), exit = fadeOut(tween(180))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .46f)).focusProperties { canFocus = false }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismiss))
+        }
+        AnimatedVisibility(
+            visible = panel != null, modifier = Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally(tween(240)) { it * panelDirection } + fadeIn(tween(150)),
+            exit = slideOutHorizontally(tween(190)) { it * panelDirection } + fadeOut(tween(150)),
+        ) {
+            val active = panel ?: lastPanel
             Surface(
-                Modifier.align(Alignment.CenterStart).width(panelWidth).fillMaxHeight(),
-                shape = RoundedCornerShape(topEnd = if (compact) 0.dp else 24.dp, bottomEnd = if (compact) 0.dp else 24.dp),
+                Modifier.width(panelWidth).fillMaxHeight(),
+                shape = RoundedCornerShape(topStart = if (compact) 0.dp else 24.dp, bottomStart = if (compact) 0.dp else 24.dp),
                 color = panelColor, border = BorderStroke(1.dp, viewerLine),
             ) {
                 Column(Modifier.padding(if (compact) 15.dp else 22.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -334,11 +391,22 @@ internal fun PlayerChrome(
                         Action("إغلاق", PlayerGlyph.Close, dismiss, modifier = Modifier.focusRequester(panelFocus))
                     }
                     LaunchedEffect(active) { panelFocus.requestFocus() }
-                    Text(detail?.let { "⁨$title⁩ · ⁨$it⁩" } ?: "⁨$title⁩", style = MaterialTheme.typography.bodyMedium, color = quiet)
+                    val context = if (active == PlayerPanel.Episodes) episodes?.release else detail
+                    Text(context?.let { "⁨$title⁩ · ⁨$it⁩" } ?: "⁨$title⁩", style = MaterialTheme.typography.bodyMedium, color = quiet)
                     HorizontalDivider(color = viewerLine)
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (active == PlayerPanel.Sources && sources != null) {
+                    val listState = key(active, episodes?.selectedIndex) {
+                        rememberLazyListState(
+                            initialFirstVisibleItemIndex = if (active == PlayerPanel.Episodes) episodes?.selectedIndex ?: 0 else 0,
+                        )
+                    }
+                    LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        if (active == PlayerPanel.Episodes) {
+                            episodes?.content?.invoke(this, dismiss)
+                        } else if (active == PlayerPanel.Sources && sources != null) {
                             item { PanelRow(sources.label, "المصدر الحالي", true, null) }
+                            sources.playLinked?.let { play ->
+                                item { PanelRow("مكتبة المنزل", "الملف المسجّل لهذا الإصدار", false, play.takeUnless { sources.busy }) }
+                            }
                             if (sources.busy) item { Text("جارٍ تحميل المصادر…", color = quiet, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                             sources.error?.let { message -> item { Text(message, color = Color(0xFFFFAAA8)) } }
                             if (sources.partial) item { Text("بعض المزوّدين غير متاحين.", color = quiet) }
@@ -347,9 +415,7 @@ internal fun PlayerChrome(
                             }
                             for (choice in sources.choices.filter { it.id != sources.selectedId }) {
                                 item(key = choice.id) {
-                                    val facts = listOfNotNull(choice.resolution?.let { "⁦${it}p⁩" }, choice.codec?.let { "⁦$it⁩" },
-                                        "HDR".takeIf { choice.hdr }, choice.seeders?.let { "الأقران: $it" })
-                                    PanelRow(choice.provider, facts.joinToString(" · ").ifBlank { "مصدر تورنت" }, false,
+                                    PanelRow(choice.provider, choice.playbackFacts().ifBlank { "مصدر تورنت" }, false,
                                         if (sources.busy) null else ({ sources.play(choice.id) }))
                                 }
                             }
@@ -376,6 +442,13 @@ internal fun PlayerChrome(
     }
 }
 
+internal fun TorrentSourceChoice.playbackFacts(): String = listOfNotNull(
+    resolution?.let { "⁦${it}p⁩" },
+    codec?.let { "⁦$it⁩" },
+    "HDR".takeIf { hdr },
+    seeders?.let { "مُشاركون حسب المزوّد: ⁦$it⁩" },
+).joinToString(" · ")
+
 @Composable
 private fun PanelRow(title: String, description: String?, active: Boolean, onClick: (() -> Unit)?) {
     val shape = RoundedCornerShape(15.dp)
@@ -401,13 +474,22 @@ private fun Timeline(status: PlayerStatus, drag: Float?, change: (Float) -> Unit
     val buffered = (status.buffered / status.duration).toFloat().coerceIn(0f, 1f)
     val interactive = remember { MutableInteractionSource() }
     val hovered by interactive.collectIsHoveredAsState()
+    val focused by interactive.collectIsFocusedAsState()
+    val active = hovered || focused || drag != null
+    val thumbSize by animateDpAsState(if (active) 16.dp else 10.dp, tween(140))
+    val trackHeight by animateDpAsState(if (active) 7.dp else 4.dp, tween(140))
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Slider(
             value = played, onValueChange = change, onValueChangeFinished = finish,
-            modifier = Modifier.fillMaxWidth().height(32.dp).hoverable(interactive).semantics { contentDescription = "موضع التشغيل" },
-            thumb = { Box(Modifier.size(if (hovered || drag != null) 15.dp else 11.dp).background(ink, CircleShape)) },
+            interactionSource = interactive,
+            modifier = Modifier.fillMaxWidth().height(36.dp).hoverable(interactive).semantics { contentDescription = "موضع التشغيل" },
+            thumb = {
+                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(thumbSize).background(ink, CircleShape))
+                }
+            },
             track = {
-                Canvas(Modifier.fillMaxWidth().height(if (hovered || drag != null) 7.dp else 5.dp)) {
+                Canvas(Modifier.fillMaxWidth().height(trackHeight)) {
                     val corner = CornerRadius(size.height / 2)
                     drawRoundRect(ink.copy(alpha = 0.23f), cornerRadius = corner)
                     if (buffered > 0) drawRoundRect(ink.copy(alpha = 0.55f), size = Size(size.width * buffered, size.height), cornerRadius = corner)
@@ -436,7 +518,7 @@ private fun trackLabel(track: PlayerTrack): String {
     return language
 }
 
-private enum class PlayerGlyph { Back, Fullscreen, Minimize, Play, Pause, Rewind, Forward, Next, Sources, Audio, Captions, Close }
+private enum class PlayerGlyph { Back, Fullscreen, Minimize, Play, Pause, Rewind, Forward, Next, Episodes, Sources, Audio, Captions, Close }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -459,7 +541,7 @@ private fun Action(
         tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState(),
     ) {
         Row(
-            modifier.height(if (main) 48.dp else 42.dp).then(if (showLabel) Modifier else Modifier.width(if (main) 48.dp else 42.dp))
+            modifier.height(if (main) 56.dp else 48.dp).then(if (showLabel) Modifier else Modifier.width(if (main) 56.dp else 48.dp))
                 .clip(shape).background(when {
                     main -> if (hovered || focused) Color.White else accent
                     hovered || focused -> Color(0xBB4B4A52)
@@ -508,6 +590,11 @@ private fun Action(
                     PlayerGlyph.Next -> {
                         line(.71f, .22f, .71f, .78f); line(.28f, .22f, .28f, .78f)
                         line(.28f, .22f, .67f, .5f); line(.67f, .5f, .28f, .78f)
+                    }
+                    PlayerGlyph.Episodes -> {
+                        for (y in listOf(.24f, .50f, .76f)) {
+                            line(.12f, y, .20f, y); line(.36f, y, .87f, y)
+                        }
                     }
                     PlayerGlyph.Sources -> {
                         for (step in listOf(0f, .19f, .37f)) {
