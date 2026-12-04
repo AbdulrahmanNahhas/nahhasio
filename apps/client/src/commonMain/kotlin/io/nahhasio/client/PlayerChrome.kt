@@ -350,6 +350,7 @@ internal fun PlayerChrome(
             }
             val description = error ?: when {
                 reconnecting -> "نحاول استعادة الاتصال بالخادم."
+                status.buffering -> "ننتظر بيانات كافية لعرض أول صورة."
                 else -> "جارٍ تجهيز الفيديو للتشغيل."
             }
             Surface(

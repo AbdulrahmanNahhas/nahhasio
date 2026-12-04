@@ -1,6 +1,7 @@
 package io.nahhasio.client
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
@@ -60,6 +61,7 @@ internal enum class ViewerError(val message: String) {
     PlaybackExpired("انتهت صلاحية التشغيل. اختر المصدر مجددًا."),
     PeersUnavailable("لم يستجب أقران التورنت في الوقت المحدد. جرّب مصدرًا آخر."),
     TorrentPreparationTimedOut("لم يُكمل الخادم تجهيز التورنت في الوقت المحدد. أعد المحاولة أو جرّب مصدرًا آخر."),
+    TorrentBufferTimeout("لم تصل أجزاء الفيديو المطلوبة من أقران التورنت في الوقت المحدد. جرّب مصدرًا آخر."),
     TorrentFileUnavailable("لم يجد الخادم ملف فيديو مطابقًا لهذا المصدر. جرّب مصدرًا آخر."),
     TorrentStorageUnavailable("مساحة التشغيل المؤقتة غير متاحة أو غير كافية على خادم المنزل."),
     TransferUnavailable("تعذّر فتح فيديو التورنت. جرّب مصدرًا آخر."),
@@ -343,6 +345,11 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         return request(HttpMethod.Get, path, expectedStatus = 206, torrent = torrent, configure = {
             header(HttpHeaders.Range, "bytes=$offset-$end")
             header(HttpHeaders.AcceptEncoding, "identity")
+            // The server can wait 15 seconds for a complete verified range before replying.
+            if (torrent) timeout {
+                requestTimeoutMillis = 20_000
+                socketTimeoutMillis = 20_000
+            }
         }) {
             if (headers[HttpHeaders.ContentRange] != "bytes $offset-$end/$size" ||
                 headers[HttpHeaders.ContentEncoding]?.equals("identity", ignoreCase = true) == false
@@ -431,6 +438,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                         else -> ViewerError.Connection
                     }
                     200, 416 -> if (expectedStatus == 206) ViewerError.InvalidResponse else ViewerError.Connection
+                    504 -> if (torrent && expectedStatus == 206) ViewerError.TorrentBufferTimeout else ViewerError.Connection
                     in 300..399 -> ViewerError.Identity
                     else -> ViewerError.Connection
                 })

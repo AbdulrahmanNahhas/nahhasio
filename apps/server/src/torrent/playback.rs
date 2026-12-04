@@ -429,21 +429,13 @@ fn prepare(
             .connect_loopback_peer(&id, port)
             .map_err(|_| FAILED)?;
     }
-    let limit = Instant::now() + METADATA_WAIT;
-    let files = loop {
-        if cancel.is_cancelled() {
-            return Err("playback_cancelled");
-        }
-        match engine.files(&id) {
-            Ok(files) => break files,
-            Err(media_transfer::Error::Native(message)) if message == "metadata pending" => (),
-            Err(_) => return Err(FAILED),
-        }
-        if Instant::now() >= limit {
-            return Err("peers_unavailable");
-        }
-        std::thread::sleep(Duration::from_millis(75));
-    };
+    let files = engine
+        .wait_for_metadata(&id, METADATA_WAIT, &cancel)
+        .map_err(|error| match error {
+            media_transfer::Error::Cancelled => "playback_cancelled",
+            media_transfer::Error::Timeout => "peers_unavailable",
+            _ => FAILED,
+        })?;
     let mut videos = files
         .into_iter()
         .filter(|file| file.size > 0 && is_video(&file.path));
@@ -544,16 +536,15 @@ async fn content(
 ) -> Result<Response, Failure> {
     let lease = service.playback.lookup(&headers, &viewer, &id)?;
     authorize(&service, &lease, &viewer).await?;
-    let phase = lease.phase.lock().unwrap();
-    match &*phase {
-        Phase::Ready(payload) => {
-            Ok(payload
-                .stream
-                .as_ref()
-                .unwrap()
-                .serve(method, headers, payload.clone()))
-        }
-        Phase::Preparing => Err(Failure(StatusCode::CONFLICT, "playback_preparing")),
-        Phase::Failed(_) => Err(UNAVAILABLE),
-    }
+    let payload = match &*lease.phase.lock().unwrap() {
+        Phase::Ready(payload) => payload.clone(),
+        Phase::Preparing => return Err(Failure(StatusCode::CONFLICT, "playback_preparing")),
+        Phase::Failed(_) => return Err(UNAVAILABLE),
+    };
+    Ok(payload
+        .stream
+        .as_ref()
+        .unwrap()
+        .serve_decoder(method, headers, payload.clone())
+        .await)
 }

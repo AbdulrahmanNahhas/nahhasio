@@ -31,6 +31,7 @@ public:
     rust::Vec<File> files(rust::Str) const;
     void select(rust::Str, rust::Slice<const uint32_t>);
     void start(rust::Str);
+    void announce_public_metadata(rust::Str) const;
     void pause(rust::Str);
     Status status(rust::Str) const;
     bool file_complete(rust::Str, uint32_t) const;

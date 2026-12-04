@@ -270,6 +270,11 @@ void Session::start(rust::Str id) {
     }
     engine.resume(); h.resume();
 }
+void Session::announce_public_metadata(rust::Str id) const {
+    if (!public_peers_only || !engine.is_dht_running()) return;
+    auto h = get(id);
+    if (!h.torrent_file()) h.force_dht_announce();
+}
 void Session::pause(rust::Str id) {
     get(id).pause();
     bool any_running = false;

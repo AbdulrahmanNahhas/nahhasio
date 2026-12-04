@@ -41,6 +41,7 @@ pub(crate) mod ffi {
         fn files(self: &Session, id: &str) -> Result<Vec<File>>;
         fn select(self: Pin<&mut Session>, id: &str, indices: &[u32]) -> Result<()>;
         fn start(self: Pin<&mut Session>, id: &str) -> Result<()>;
+        fn announce_public_metadata(self: &Session, id: &str) -> Result<()>;
         fn pause(self: Pin<&mut Session>, id: &str) -> Result<()>;
         fn status(self: &Session, id: &str) -> Result<Status>;
         fn file_complete(self: &Session, id: &str, file: u32) -> Result<bool>;

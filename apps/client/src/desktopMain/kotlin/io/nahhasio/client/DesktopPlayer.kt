@@ -67,6 +67,8 @@ internal class DesktopMediaSource(
         private set
     @Volatile var reconnecting = false
         private set
+    @Volatile var waitingForPieces = false
+        private set
 
     @Synchronized
     fun read(offset: Long, length: Int): ByteArray? {
@@ -78,13 +80,16 @@ internal class DesktopMediaSource(
                     val bytes = try {
                         readRange(offset, count)
                     } catch (failure: ViewerException) {
-                        if (!retryConnection || failure.reason != ViewerError.Connection) throw failure
-                        reconnecting = true
+                        val waiting = failure.reason == ViewerError.TorrentBufferTimeout
+                        if (!retryConnection || (!waiting && failure.reason != ViewerError.Connection)) throw failure
+                        waitingForPieces = waiting
+                        reconnecting = !waiting
                         try {
                             delay(450)
                             readRange(offset, count)
                         } finally {
                             reconnecting = false
+                            waitingForPieces = false
                         }
                     }
                     bytes.also { check(it.size == count) }
@@ -183,7 +188,7 @@ internal fun DesktopPlayer(
                             val image = pollFrame(native, source)?.let(::frameImage)
                             image to playerStatus(native)
                         }
-                        status = sample
+                        status = sample.copy(buffering = sample.buffering || source.waitingForPieces)
                         reconnecting = source.reconnecting
                         if (sample.duration > 0 && System.nanoTime() >= trackSampleAt) {
                             tracks = withContext(Dispatchers.IO) { playerTracks(native) }

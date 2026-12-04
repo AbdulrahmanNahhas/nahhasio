@@ -4280,6 +4280,9 @@
           "416": {
             "description": "Unsatisfiable range"
           },
+          "504": {
+            "description": "A decoder range of at most 256 KiB did not become fully verified before the server deadline. The client may retry the same range."
+          },
           "400": {
             "description": "Invalid playback request",
             "content": {

@@ -25,6 +25,30 @@ class DesktopMediaSourceTest {
     }
 
     @Test
+    fun retriesPieceTimeoutOnceWithoutReportingAConnectionLoss() {
+        val attempts = mutableListOf<Pair<Long, Int>>()
+        lateinit var source: DesktopMediaSource
+        source = DesktopMediaSource(4, readRange = { offset, length ->
+            attempts += offset to length
+            if (attempts.size == 2) {
+                assertEquals(true, source.waitingForPieces)
+                assertEquals(false, source.reconnecting)
+            }
+            throw ViewerException(ViewerError.TorrentBufferTimeout)
+        }, retryConnection = true)
+        try {
+            assertNull(source.read(2, 2))
+            assertEquals(2, attempts.size)
+            assertEquals(attempts.first(), attempts.last())
+            assertEquals(ViewerError.TorrentBufferTimeout, source.error)
+            assertEquals(false, source.waitingForPieces)
+        } finally {
+            source.cancel()
+            source.close()
+        }
+    }
+
+    @Test
     fun doesNotRetryAuthorizationFailure() {
         var attempts = 0
         val source = DesktopMediaSource(4, readRange = { _, _ ->

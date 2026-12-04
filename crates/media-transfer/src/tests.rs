@@ -1,6 +1,31 @@
 use super::*;
 
 #[test]
+fn metadata_wait_is_bounded_and_cancellable_without_peers() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Engine::open_with_network(
+        root.path().join("state"),
+        root.path().join("payload"),
+        NetworkPolicy::LoopbackOnly,
+    )
+    .unwrap();
+    let id = engine
+        .import_magnet(format!("magnet:?xt=urn:btih:{}", "a".repeat(40)))
+        .unwrap();
+    engine.start(&id).unwrap();
+    let cancel = Cancellation::default();
+    assert!(matches!(
+        engine.wait_for_metadata(&id, Duration::from_millis(10), &cancel),
+        Err(Error::Timeout)
+    ));
+    cancel.cancel();
+    assert!(matches!(
+        engine.wait_for_metadata(&id, Duration::from_secs(22), &cancel),
+        Err(Error::Cancelled)
+    ));
+}
+
+#[test]
 fn non_video_payload_cannot_be_selected_read_or_exported() {
     for path in [
         "movie.mkv.exe",

@@ -317,6 +317,38 @@ impl Engine {
             Ok(())
         })
     }
+    /// Wait for magnet metadata without selecting or downloading any files.
+    pub fn wait_for_metadata(
+        &self,
+        id: &TorrentId,
+        timeout: Duration,
+        cancel: &Cancellation,
+    ) -> Result<Vec<File>> {
+        let started = Instant::now();
+        let mut retries = [2, 8, 15].into_iter().map(Duration::from_secs).peekable();
+        loop {
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            match self.files(id) {
+                Err(Error::Native(reason)) if reason == "metadata pending" => (),
+                result => return result,
+            }
+            let elapsed = started.elapsed();
+            if elapsed >= timeout {
+                return Err(Error::Timeout);
+            }
+            // A cold DHT may not exist when libtorrent starts announcing the torrent.
+            // Retry sparingly while metadata is pending; never change steady-state announcing.
+            if retries.peek().is_some_and(|retry| elapsed >= *retry) {
+                retries.next();
+                let id = id.0.clone();
+                self.call(move |owner| Ok(owner.native.announce_public_metadata(&id)?))?;
+            }
+            thread::sleep(Duration::from_millis(75).min(timeout - elapsed));
+        }
+    }
+
     pub fn resume(&self, id: &TorrentId) -> Result<()> {
         self.start(id)
     }
