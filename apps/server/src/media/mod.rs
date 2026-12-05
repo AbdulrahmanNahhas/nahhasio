@@ -142,6 +142,9 @@ impl List {
 }
 const FILE_FROM: &str = "from media_files f left join episodes e on e.id=f.episode_id join installments i on i.id=coalesce(f.installment_id,e.installment_id) join titles t on t.id=i.title_id";
 const FILE_JSON: &str = "jsonb_build_object('id',f.id,'workId',t.id,'workTitle',coalesce(t.title_ar,t.canonical_title),'installmentId',i.id,'installmentTitle',i.title,'episodeId',e.id,'episodeTitle',e.title,'episodeNumber',e.number::text,'relativePath',f.relative_path,'byteSize',f.byte_size,'sha256',f.sha256,'durationSeconds',f.duration_seconds,'availability',f.availability,'probeMetadata',f.probe_metadata,'isTrashed',f.probe_metadata ? 'trash','trashExpiresAt',f.probe_metadata->'trash'->>'expiresAt','lastVerifiedAt',f.last_verified_at,'revision',f.updated_at::text)";
+// Keep the legacy wire shape (including the download checksum), not the inventory metadata.
+// Construct this projection directly so new admin-only fields cannot leak into viewer replies.
+const VIEWER_FILE_JSON: &str = "jsonb_build_object('id',f.id,'workId',t.id,'workTitle',coalesce(t.title_ar,t.canonical_title),'installmentId',i.id,'installmentTitle',i.title,'episodeId',e.id,'episodeTitle',e.title,'episodeNumber',e.number::text,'relativePath',null,'byteSize',f.byte_size,'sha256',f.sha256,'durationSeconds',f.duration_seconds,'availability',f.availability,'probeMetadata','{}'::jsonb,'isTrashed',f.probe_metadata ? 'trash','trashExpiresAt',null,'lastVerifiedAt',null)";
 const SIDECAR_BYTES: &str = "coalesce((select sum(case when jsonb_typeof(s->'byteSize')='number' then greatest(0,least(16777216,(s->>'byteSize')::numeric)) else 0 end) from jsonb_array_elements(case when jsonb_typeof(probe_metadata->'sidecars')='array' then probe_metadata->'sidecars' else '[]'::jsonb end) s),0)";
 async fn inventory(
     State(state): State<MediaState>,
@@ -209,7 +212,7 @@ async fn files(
 ) -> Result<Json<Value>> {
     storage::uuid(&id)?;
     let sql = format!(
-        "select coalesce(jsonb_agg({FILE_JSON} order by i.position,e.position,f.id),'[]'::jsonb) {FILE_FROM} where not f.probe_metadata ? 'purgedAt' and t.id=$1::uuid and ($2 or (not t.is_private and t.workflow_status in ('draft','published')))"
+        "select coalesce(jsonb_agg({VIEWER_FILE_JSON} order by i.position,e.position,f.id),'[]'::jsonb) {FILE_FROM} where not f.probe_metadata ? 'purgedAt' and t.id=$1::uuid and ($2 or (not t.is_private and t.workflow_status in ('draft','published')))"
     );
     Ok(Json(
         sqlx::query_scalar::<_, SqlJson<Value>>(sqlx::AssertSqlSafe(sql))

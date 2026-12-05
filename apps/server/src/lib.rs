@@ -9,7 +9,7 @@ use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 pub use media::run_worker as run_media_worker;
 use serde::Serialize;
 use sqlx::PgPool;
-use tower_http::trace::TraceLayer;
+use tower_http::trace::{DefaultOnFailure, DefaultOnRequest, DefaultOnResponse, TraceLayer};
 
 /// Sessions default to read-only. Authorized mutation transactions explicitly opt into writes.
 pub fn database_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
@@ -34,7 +34,6 @@ pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
         .route("/api/v1/server/info", get(server_info))
         .route("/api/health/live", get(live))
         .route("/api/health/ready", get(ready))
-        .layer(TraceLayer::new_for_http())
         .with_state(pool.clone())
         .merge(catalog)
         .merge(client)
@@ -42,6 +41,19 @@ pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
         .merge(admin)
         .merge(media::routes(pool.clone()))
         .merge(subtitles::routes(pool))
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &axum::extract::Request| {
+                    let route = request
+                        .extensions()
+                        .get::<axum::extract::MatchedPath>()
+                        .map_or("<unmatched>", axum::extract::MatchedPath::as_str);
+                    tracing::info_span!("http.request", method = %request.method(), route)
+                })
+                .on_request(DefaultOnRequest::new().level(tracing::Level::DEBUG))
+                .on_response(DefaultOnResponse::new().level(tracing::Level::DEBUG))
+                .on_failure(DefaultOnFailure::new().level(tracing::Level::WARN)),
+        )
 }
 
 async fn server_info(State(pool): State<PgPool>) -> Result<Json<serde_json::Value>, StatusCode> {
