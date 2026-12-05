@@ -25,6 +25,14 @@ Android has an opt-in host without Media3 playback. There is no accepted install
 or TV release recorded here. See [viewer verification](../../apps/client/README.md#linux-viewer-preview)
 and the [delivery gates](0.2x-plan.md).
 
+The ViewModel coordinates navigation and presents feature state. A signed-in session owns the
+authenticated tracking repository; only a verified server UUID and account UUID form a personal
+storage key. The server connection picker is not a personal store. Route reads can be cancelled by
+navigation, but an online watched write stays with the session and invalidates affected views after
+the server replies. Sign-out discards playback state and prevents late results from publishing into
+another account. This is not a durable offline queue; define persistence, replay and conflict
+handling with the first offline workflow rather than adding an unused database now.
+
 ## Progress checkpoint
 
 The dated notes below record what was known at each milestone, not the current implementation.
@@ -475,6 +483,17 @@ upgrade fixtures. Use [shared add-ons](provider-plan.md#shared-add-on-capabiliti
 source coverage without maintaining a large collection of scrapers or per-device settings.
 
 ## Playback and device migration
+
+**Production desktop rendering direction.** Replace the software-frame preview with a thin
+desktop adapter for the libmpv render API, targeting an OpenGL framebuffer on a host-owned native
+surface. Reuse the legacy adapter's context, update and teardown discipline as reference, not its
+GTK widget as a Compose dependency. Keep the existing authenticated byte transport and shared
+player controls. This is a candidate, not an accepted implementation: first prove surface/overlay
+composition, pointer and focus behavior, resize/fullscreen and context recreation on native
+Wayland and XWayland. Compare first frame, CPU/RSS and dropped frames against the software preview
+with hardware and software decode. GPU rendering does not itself prove hardware decoding or
+zero-copy decode. Keep the current preview until an installed Flatpak proves the replacement;
+do not make an external player window the regular viewing experience.
 
 - **Reproduce current issues now.** Test the same fixture as a local file, linked HTTPS file and
   controlled torrent. Measure time to metadata, first bytes, file loaded and first visible
