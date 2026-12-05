@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
 }
 
 abstract class PrepareBrandAssets @javax.inject.Inject constructor(
@@ -46,5 +46,5 @@ androidComponents.onVariants {
 
 dependencies {
     implementation(project(":"))
-    implementation("androidx.activity:activity-compose:1.12.2")
+    implementation(libs.activity.compose)
 }

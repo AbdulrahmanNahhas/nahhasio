@@ -1,16 +1,16 @@
 plugins {
-    kotlin("multiplatform") version "2.4.21"
-    kotlin("plugin.compose") version "2.4.21"
-    kotlin("plugin.serialization") version "2.4.21"
-    id("org.jetbrains.compose") version "1.12.2"
-    id("org.openapi.generator") version "7.22.0"
-    id("com.android.kotlin.multiplatform.library") apply false
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.compose)
+    alias(libs.plugins.openapi)
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.android.application) apply false
 }
 
 val androidEnabled = findProject(":androidApp") != null
 if (androidEnabled) apply(plugin = "com.android.kotlin.multiplatform.library")
 
-val ktorVersion = "3.6.2"
 val generatedContract = layout.buildDirectory.dir("generated/nahhasio-contract")
 val openApi = layout.projectDirectory.file("../../packages/api-contract/openapi.json")
 openApiGenerate {
@@ -49,6 +49,13 @@ openApiGenerate {
 }
 
 
+configurations.matching {
+    it.name in setOf("desktopCompileClasspath", "desktopRuntimeClasspath",
+        "desktopTestCompileClasspath", "desktopTestRuntimeClasspath")
+}.configureEach {
+    resolutionStrategy.activateDependencyLocking()
+}
+
 kotlin {
     jvmToolchain(21)
     jvm("desktop")
@@ -66,14 +73,14 @@ kotlin {
                 generatedContract.get().dir("src/commonMain/kotlin")
             })
             dependencies {
-                implementation("org.jetbrains.compose.foundation:foundation:1.12.2")
-                implementation("org.jetbrains.compose.material3:material3:1.9.0")
-                implementation("dev.chrisbanes.haze:haze:2.2.0")
-                implementation("dev.chrisbanes.haze:haze-glass:2.2.0")
-                implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-                implementation("io.ktor:ktor-client-core:$ktorVersion")
-                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
-                implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1")
+                implementation(libs.compose.foundation)
+                implementation(libs.compose.material3)
+                implementation(libs.haze.core)
+                implementation(libs.haze.glass)
+                implementation(libs.lifecycle.viewmodel)
+                implementation(libs.ktor.core)
+                implementation(libs.kotlinx.serialization)
+                implementation(libs.kotlinx.datetime)
             }
         }
         val jvmHostMain = create("jvmHostMain") { dependsOn(commonMain.get()) }
@@ -81,23 +88,23 @@ kotlin {
             dependsOn(jvmHostMain)
             dependencies {
                 implementation(compose.desktop.currentOs)
-                implementation("io.ktor:ktor-client-java:$ktorVersion")
-                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+                implementation(libs.ktor.java)
+                implementation(libs.kotlinx.swing)
             }
         }
         if (androidEnabled) {
             getByName("androidMain") {
                 dependsOn(jvmHostMain)
                 dependencies {
-                    implementation("io.ktor:ktor-client-android:$ktorVersion")
-                    implementation("androidx.activity:activity-compose:1.12.2")
+                    implementation(libs.ktor.android)
+                    implementation(libs.activity.compose)
                 }
             }
         }
         getByName("desktopTest") {
             dependencies {
                 implementation(kotlin("test"))
-                implementation("io.ktor:ktor-client-mock:$ktorVersion")
+                implementation(libs.ktor.mock)
             }
         }
     }

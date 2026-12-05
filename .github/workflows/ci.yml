@@ -19,6 +19,20 @@ env:
   CARGO_BUILD_JOBS: "2"
 
 jobs:
+  compose:
+    name: Compose desktop compile and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check Kotlin source whitespace
+        run: python3 apps/client/gradle/check-kotlin-format.py
+      - name: Check Gradle wrapper and run desktop tests
+        run: |
+          echo '238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5  apps/client/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          apps/client/gradlew -p apps/client --no-daemon desktopTest
+
   interface:
     name: Interface, contracts and database fixtures
     runs-on: ubuntu-24.04

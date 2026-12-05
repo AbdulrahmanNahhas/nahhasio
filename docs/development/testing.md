@@ -118,9 +118,26 @@ artifact separately: torrent lease routes depend on the `torrent-playback` build
 the private cache configuration. The current server image recipe does not enable that feature.
 
 TypeScript regeneration and the Compose compatibility comparison test the declared contract,
-not all Rust response behavior. When changing a shared operation, verify statuses, headers and
-response shape against a disposable server as well. Keep Android assembly, Android playback and
-physical TV input as separate verification results.
+not all Rust response behavior. The disposable viewer runner validates login, viewer state,
+media redaction and range delivery against the real Rust server with generated TypeScript schemas.
+It also checks that a member cannot access admin inventory and that merged media routes emit
+template-based traces. Keep Android assembly, Android playback and physical TV input as separate
+verification results.
+
+The Compose CI job runs the desktop tests and a lightweight Kotlin whitespace check. Run it
+locally with JDK 21:
+
+```sh
+devenv --profile compose shell -- apps/client/gradlew -p apps/client desktopTest
+devenv shell -- python3 apps/client/gradle/check-kotlin-format.py
+```
+
+Declared versions live in `apps/client/gradle/libs.versions.toml`. The wrapper verifies its
+distribution checksum; desktop compile/test runtime configurations use `gradle.lockfile`.
+Refresh it intentionally with `desktopTest --write-locks` on Linux. Android transitives and
+Gradle plugin artifacts are not covered by this desktop lock. Kotlin 2.5.0 passed desktop
+compilation and non-server desktop tests in a scratch copy with Gradle 9.8.0 and Compose 1.12.2;
+the main build remains on 2.4.21 until the Android toolchain is also verified.
 
 ## 2. Fresh native application
 
