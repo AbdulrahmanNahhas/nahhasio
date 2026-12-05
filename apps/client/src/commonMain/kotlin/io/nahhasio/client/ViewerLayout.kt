@@ -3,12 +3,19 @@ package io.nahhasio.client
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+internal enum class ViewerChrome { Rail, Dock, Hidden }
+
 /** Based on the available content area, not the physical monitor or platform. */
 internal data class ViewerLayout(val width: Dp, val height: Dp) {
     val narrow = width < 600.dp
     val short = height < 520.dp
     val wide = width >= 980.dp
     val compactNavigation = width < 768.dp || height < 320.dp
+    fun chrome(detail: Boolean) = when {
+        detail -> ViewerChrome.Hidden
+        compactNavigation -> ViewerChrome.Dock
+        else -> ViewerChrome.Rail
+    }
     val gutter = when {
         narrow -> 16.dp
         wide -> 40.dp

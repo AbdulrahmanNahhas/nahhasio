@@ -83,10 +83,12 @@ internal fun WorkDiscussion(gutter: Dp) {
 }
 
 @Composable
-internal fun WorkBackdrop(artwork: Artwork?, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?) {
+internal fun WorkBackdrop(
+    artwork: Artwork?, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, modifier: Modifier = Modifier,
+) {
     val art by rememberCatalogBitmap(artwork, 320, model, decodeImage)
     val background = MaterialTheme.colorScheme.background
-    Box(Modifier.fillMaxSize().clipToBounds().background(background)) {
+    Box(modifier.fillMaxSize().clipToBounds().background(background)) {
         art?.let {
             Image(it, null, Modifier.matchParentSize().graphicsLayer { scaleX = 1.17f; scaleY = 1.17f }
                 .blur(60.dp), contentScale = ContentScale.Crop)

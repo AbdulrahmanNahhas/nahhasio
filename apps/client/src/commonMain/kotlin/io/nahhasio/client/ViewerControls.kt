@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
 
 @Composable
 internal fun ViewerMenu(
@@ -55,15 +56,20 @@ internal fun ViewerMenu(
 }
 
 @Composable
-internal fun ViewerPill(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+internal fun ViewerPill(
+    onClick: () -> Unit, modifier: Modifier = Modifier, glass: HazeState? = null, content: @Composable RowScope.() -> Unit,
+) {
     val shape = CircleShape
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     Row(
-        modifier.viewerButtonMotion(interaction).heightIn(min = 38.dp).clip(shape)
-            .background(if (hovered || focused) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
-            .border(1.dp, if (focused) Color(0xFFA8A1FF) else viewerLine, shape)
+        modifier.viewerButtonMotion(interaction).heightIn(min = if (glass != null) 44.dp else 38.dp).clip(shape)
+            .then(if (glass != null) Modifier.viewerGlass(glass, shape)
+                .background(Color.White.copy(alpha = if (hovered || focused) .09f else 0f))
+                else Modifier.background(if (hovered || focused) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+                    .border(1.dp, viewerLine, shape))
+            .then(if (focused) Modifier.border(1.dp, Color(0xFFA8A1FF), shape) else Modifier)
             .pointerHoverIcon(PointerIcon.Hand)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)

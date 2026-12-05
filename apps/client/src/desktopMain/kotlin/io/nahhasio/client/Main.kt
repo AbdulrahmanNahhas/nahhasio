@@ -111,7 +111,8 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                 Box(Modifier.fillMaxSize()) {
                     val localPlayback = local
                     if (localPlayback != null) {
-                        PlayerWithFullscreen(localPlayback, { local = null }, placement, title = localPlayback.path.fileName.toString())
+                        PlayerWithFullscreen(localPlayback, { local = null }, placement,
+                            title = localPlayback.path.fileName.toString())
                     } else if (state.library == null) {
                         ConnectionScreen(connection) { viewer.openLibrary(it) }
                         if (desktopPlayerAvailable) {
@@ -134,15 +135,21 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                             player = if (desktopPlayerAvailable) {
                                 { remote, initialPosition, reportPosition, close ->
                                     val playback = remember(remote) { DesktopPlayback.Remote(remote) }
-                                    val sourceLabel = if (remote.isTorrent) state.playbackProvider ?: "تورنت" else "مكتبة المنزل"
                                     val picker = state.torrent
+                                    val sourceLabel = if (remote.isTorrent) {
+                                        val choice = picker?.choices?.sources?.firstOrNull { it.id == picker.selectedId }
+                                        listOfNotNull(state.playbackProvider ?: "تورنت",
+                                            choice?.resolution?.let { "${it}p" }, "HDR".takeIf { choice?.hdr == true })
+                                            .joinToString(" · ")
+                                    } else "مكتبة المنزل"
+                                    val workLogo by rememberCatalogBitmap(state.work?.detail?.logo, 640, viewer, ::decodeDesktopImage)
                                     PlayerWithFullscreen(
                                         playback, close, placement, initialPosition, reportPosition,
                                         title = state.work?.detail?.let {
                                             it.titleAr?.takeIf(String::isNotBlank) ?: it.canonicalTitle
                                         } ?: "نحاسيو",
                                         detail = state.work?.episode?.let {
-                                            it.title?.takeIf(String::isNotBlank) ?: "الحلقة ${it.number}"
+                                            it.title?.takeIf(String::isNotBlank)
                                         },
                                         sourceLabel = sourceLabel,
                                         sources = if (state.work?.detail?.playbackPolicy?.value != "files-only") PlayerSources(
@@ -163,6 +170,13 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                         ) else null,
                                         episodes = playerEpisodes(state.work, viewer, ::decodeDesktopImage),
                                         progressNotice = state.progressNotice?.message,
+                                        workLogo = workLogo,
+                                        episodeContext = state.work?.episode?.let { episodeLabel(it.number) },
+                                        summary = state.work?.episode?.summary?.takeIf(String::isNotBlank),
+                                        openingArtwork = { modifier ->
+                                            val art = state.work?.episode?.still ?: state.work?.detail?.banner
+                                            if (art != null) CatalogArtwork(art, 1280, modifier, viewer, ::decodeDesktopImage)
+                                        },
                                         nextEpisode = if (state.work?.nextPlaybackEpisode(remote.isTorrent) != null) viewer::nextEpisode else null,
                                     )
                                 }
@@ -189,6 +203,10 @@ private fun PlayerWithFullscreen(
     nextEpisode: (() -> Unit)? = null,
     episodes: PlayerEpisodes? = null,
     progressNotice: String? = null,
+    workLogo: ImageBitmap? = null,
+    episodeContext: String? = null,
+    summary: String? = null,
+    openingArtwork: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val original = remember { window.placement }
     DisposableEffect(window) { onDispose { window.placement = original } }
@@ -197,6 +215,7 @@ private fun PlayerWithFullscreen(
         fullscreen = window.placement == WindowPlacement.Fullscreen,
         sourceLabel = sourceLabel, sources = sources, nextEpisode = nextEpisode,
         episodes = episodes, progressNotice = progressNotice,
+        workLogo = workLogo, episodeContext = episodeContext, summary = summary, openingArtwork = openingArtwork,
     ) {
         window.placement = when {
             window.placement != WindowPlacement.Fullscreen -> WindowPlacement.Fullscreen

@@ -17,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -32,10 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.hazeGlass
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -64,13 +60,16 @@ internal fun FloatingViewerBar(
     val homeSlot = 0
     val browseSlot = 1
     val searchSlot = 2
-    val accountSlot = 3
-    val slotCount = 4
+    val pagesSlot = 3
+    val accountSlot = 4
+    val slotCount = 5
     val selectedSlot = if (accountOpen) accountSlot else when (selected) {
         ViewerDestination.Home -> homeSlot
         ViewerDestination.Browse -> browseSlot
         ViewerDestination.Search -> searchSlot
-        else -> -1
+        ViewerDestination.Profile, ViewerDestination.Settings, ViewerDestination.About -> accountSlot
+        null -> -1
+        else -> pagesSlot
     }
     val enabledDestinations = remember { listOf(homeSlot, browseSlot, searchSlot) }
     val onHome by rememberUpdatedState(home)
@@ -89,24 +88,10 @@ internal fun FloatingViewerBar(
         spring(dampingRatio = .62f, stiffness = 450f), label = "Navigation indicator stretch")
     val opacity = animateFloatAsState(if (selectedSlot >= 0 || dragPosition != null) 1f else 0f,
         label = "Navigation indicator opacity")
-    val glassStyle = remember {
-        GlassStyle.regular.then {
-            shape(CircleShape)
-            tint(Color(0x88111118))
-            fallbackColor(Color(0xEF1C1C24))
-            optics { copy(refractionStrength = .55f) }
-            specularIntensity(.24f)
-            rimHighlight(.26f, 1.dp, .45f)
-        }
-    }
     BoxWithConstraints(
         Modifier.padding(start = 16.dp, end = 16.dp, bottom = floatingBarInset)
             .widthIn(max = 350.dp).fillMaxWidth().height(floatingBarHeight)
-            .shadow(12.dp, CircleShape)
-            .clip(CircleShape)
-            .then(if (haze != null) Modifier.hazeGlass(HazeInput.Sources(haze), glassStyle)
-                else Modifier.background(Color(0xEF1C1C24)))
-            .border(1.dp, Color.White.copy(alpha = .21f), CircleShape)
+            .viewerGlass(haze, CircleShape)
             .padding(4.dp),
     ) {
         val width = maxWidth / slotCount
@@ -153,6 +138,8 @@ internal fun FloatingViewerBar(
                     showFocus = keyboardNavigation, highlighted = shownSlot == browseSlot)
                 BarDestination(ViewerDestination.Search.label, ViewerGlyph.Search, selectedSlot == searchSlot, search, Modifier.weight(1f),
                     showFocus = keyboardNavigation, highlighted = shownSlot == searchSlot)
+                BarDestination(ViewerDestination.Directory.label, ViewerGlyph.More, selectedSlot == pagesSlot,
+                    { openPage(ViewerDestination.Directory) }, Modifier.weight(1f), showFocus = keyboardNavigation)
                 Box(Modifier.weight(1f)) {
                     BarDestination("الحساب", ViewerGlyph.Account, accountOpen, toggleAccount, Modifier.fillMaxWidth(),
                         showFocus = keyboardNavigation)

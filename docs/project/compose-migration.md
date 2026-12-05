@@ -240,13 +240,17 @@ See the [Compose preview](../../apps/client/README.md) for the commands and fixt
 
 ### Adaptive navigation direction
 
-Compact windows use an icon-first RTL glass bar over the viewer pages. Scroll content extends
+Compact windows use an icon-first RTL glass bar over top-level pages, with a direct Pages
+shortcut to a grouped directory. Scroll content extends
 behind it, but the last row can scroll clear above it. Taps and keyboard activation work without
 drag. Horizontal drag previews Home, Browse or Search and navigates only when released; it
 does not open the account menu. The bar uses shared Compose motion and
-Haze Glass, with a dark fallback when no captured backdrop is available or full Glass is unsupported.
+Haze Glass, with a tinted fallback when no captured backdrop is available or full Glass is unsupported.
+Work, episode, release and entity detail views use the full viewport without a rail or dock;
+their local Back actions return to the previous view. Compact Work and episode artwork also
+provides a backdrop for the same glass treatment on Back.
 
-Keep the desktop sidebar as the default. A future opt-in floating desktop top bar should share
+Keep the desktop sidebar as the default on top-level pages. A future opt-in floating desktop top bar should share
 destinations, selection, and drag behavior with the compact bottom bar, and use readable labels
 where width allows. It should not remove the sidebar, duplicate page state, or cover keyboard
 focus or native playback. Validate RTL, touch safe areas, reduced transparency and motion, D-pad,
@@ -255,8 +259,10 @@ See the [Jelly navigation study](media-tooling-research.md#jelly-navigation-and-
 
 ## Playback ownership
 
-The shared Compose chrome uses a video-first viewport, centered transport, an animated RTL
-drawer, and physical left/right double-tap skipping. The drawer retains Nahhasio's episode
+The shared Compose chrome uses a video-first viewport, a left-to-right bottom bar with Arabic
+labels, and physical left/right double-tap skipping. Opening and idle-pause overlays use the
+catalog work logo or title. The desktop binding implements volume, mute and speed. Planned
+tools stay visible but disabled. The drawer retains Nahhasio's episode
 artwork and watched markers, registered home file, and separate audio and subtitle selection.
 The [NuvioDesktop player](https://github.com/NuvioMedia/NuvioDesktop/tree/61ffbf9fe212bd64c37b58e6b60d891076bd3d21/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player)
 and [P2P overlays](https://github.com/NuvioMedia/NuvioDesktop/tree/61ffbf9fe212bd64c37b58e6b60d891076bd3d21/composeApp/src/commonMain/kotlin/com/nuvio/app/features/p2p)

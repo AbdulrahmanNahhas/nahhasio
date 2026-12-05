@@ -268,6 +268,17 @@ static mpv_node *entry_value(mpv_node_list *map, const char *key) {
     return NULL;
 }
 
+JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_setPlaybackOption(
+    JNIEnv *env, jobject self, jlong handle, jboolean speed, jdouble value
+) {
+    (void)env;
+    (void)self;
+    if (!handle || !isfinite(value) || (speed ? value < 0.25 || value > 3 : value < 0 || value > 100)) return;
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    double setting = value;
+    mpv_set_property_async(proof->player, 0, speed ? "speed" : "volume", MPV_FORMAT_DOUBLE, &setting);
+}
+
 JNIEXPORT jobjectArray JNICALL Java_io_nahhasio_client_NativeProof_tracks(
     JNIEnv *env, jobject self, jlong handle
 ) {

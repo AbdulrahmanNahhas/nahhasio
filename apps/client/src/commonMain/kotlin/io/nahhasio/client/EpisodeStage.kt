@@ -121,7 +121,7 @@ internal fun EpisodeStage(
         }.focusable(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            WorkBack(model::back, backLabel)
+            WorkBack(model::back, backLabel, Modifier.weight(1f, fill = false).padding(end = 8.dp))
             if (previous != null || next != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                     WorkIconButton("الحلقة السابقة", ViewerGlyph.Back, { navigate(previous) }, Modifier.size(38.dp),
@@ -183,7 +183,7 @@ internal fun EpisodeStage(
                 }
             }
             if (wide) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     EpisodeCarouselSide(work, previous, true, busy, previews, Modifier.width(flankWidth), tilted = true, ::navigate)
                     feature(Modifier.weight(1f).zIndex(1f))
@@ -256,13 +256,11 @@ private fun EpisodeFeature(
     Surface(modifier, shape = RoundedCornerShape(25.dp), color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, Color.White.copy(alpha = .16f)), shadowElevation = 12.dp) {
         val artwork: @Composable (Modifier) -> Unit = { imageModifier ->
-            Box(imageModifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(topStart = 25.dp, topEnd = 25.dp))
+            Box(imageModifier.aspectRatio(16f / 9f)
                 .background(Color(0xFF15151C))) {
                 Crossfade(highRes ?: preview, Modifier.matchParentSize(), tween(180), label = "Episode artwork") { image ->
                     if (image != null) Box(Modifier.fillMaxSize()) {
-                        Image(image, null, Modifier.matchParentSize().blur(26.dp), contentScale = ContentScale.Crop)
-                        Box(Modifier.matchParentSize().background(Color(0x730B0B11)))
-                        Image(image, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
+                        Image(image, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                             .76f to Color.Transparent, 1f to Color(0xDD15151C),
                         )))
@@ -283,7 +281,7 @@ private fun EpisodeFeature(
             }
         }
         val editorial: @Composable (Modifier) -> Unit = { textModifier ->
-            Column(textModifier.padding(horizontal = 19.dp, vertical = 17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(textModifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("⁨${work.displayTitle()}⁩ · ⁨${part.displayTitle()}⁩", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium)
                 Text("⁨${episode.displayTitle()}⁩", Modifier.semantics { heading() },
@@ -291,24 +289,6 @@ private fun EpisodeFeature(
                 WorkTags(listOfNotNull(episode.runtimeMinutes?.let { "⁦$it⁩ دقيقة" },
                     episode.classification.age.ifBlank { work.age }.takeIf(String::isNotBlank)?.let(::workAge),
                     "قريبًا".takeIf { episode.releaseState == Episode.ReleaseState.upcoming }), compact = true)
-                episode.summary.takeIf(String::isNotBlank)?.let {
-                    Text(it, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 28.sp))
-                }
-                val languages = languageChips(workLanguageCodes(work, part))
-                if (episode.releaseDate != null || languages.isNotEmpty()) {
-                    HorizontalDivider(color = viewerLine)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically) {
-                        episode.releaseDate?.let { date ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                ViewerIcon(ViewerGlyph.Calendar, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(15.dp))
-                                Text("⁦${date.replace('-', '/')}⁩", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                        if (active) WorkFacetChips(languages, model)
-                    }
-                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically) {
                     if (choice != null) {
@@ -328,16 +308,36 @@ private fun EpisodeFeature(
                             { requestWatch(WorkWatchChange(episode.displayTitle(), !watched, part.id, episode.id)) },
                             Modifier.size(42.dp), enabled = !busy, active = watched)
                     }
-                    if (openSources != null) WorkIconButton("مصادر أخرى", ViewerGlyph.More, openSources,
-                        Modifier.size(42.dp), enabled = !busy)
+                    if (openSources != null) WorkButton("المصادر", ViewerGlyph.Layers, openSources, enabled = !busy)
                     if (active && hasDistinctGuide) WorkButton("دليل الوالدين", ViewerGlyph.Info,
                         { model.showWorkInfo(WorkInfoSheet.Guide) })
                 }
+                episode.summary.takeIf(String::isNotBlank)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                }
+                val languages = languageChips(workLanguageCodes(work, part))
+                if (episode.releaseDate != null || languages.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically) {
+                        episode.releaseDate?.let { date ->
+                            Text("⁦${date.replace('-', '/')}⁩", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                        if (active) WorkFacetChips(languages, model)
+                    }
+                }
             }
         }
-        Column {
-            artwork(Modifier.fillMaxWidth())
-            editorial(Modifier.fillMaxWidth())
+        BoxWithConstraints {
+            if (maxWidth >= 740.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    artwork(Modifier.weight(1.25f))
+                    editorial(Modifier.weight(1f))
+                }
+            } else Column {
+                artwork(Modifier.fillMaxWidth())
+                editorial(Modifier.fillMaxWidth())
+            }
         }
     }
 }

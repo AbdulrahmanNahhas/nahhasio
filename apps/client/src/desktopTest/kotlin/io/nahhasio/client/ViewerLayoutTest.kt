@@ -78,4 +78,19 @@ class ViewerLayoutTest {
         assertEquals(0f, watchFraction(-1, 3))
         assertEquals(1f, watchFraction(9, 3))
     }
+
+    @Test
+    fun detailRoutesKeepTheFullViewportAtEveryWidth() {
+        val phone = ViewerLayout(360.dp, 680.dp)
+        val desktop = ViewerLayout(1280.dp, 800.dp)
+        assertEquals(ViewerChrome.Dock, phone.chrome(detail = false))
+        assertEquals(ViewerChrome.Rail, desktop.chrome(detail = false))
+        assertEquals(ViewerChrome.Hidden, phone.chrome(detail = true))
+        assertEquals(ViewerChrome.Hidden, desktop.chrome(detail = true))
+    }
+
+    @Test
+    fun shortLandscapeUsesTheDock() {
+        assertEquals(ViewerChrome.Dock, ViewerLayout(820.dp, 300.dp).chrome(detail = false))
+    }
 }

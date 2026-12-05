@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -73,6 +74,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -93,7 +96,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.nahhasio.client.api.model.TorrentSourceChoice
 import kotlinx.coroutines.delay
 
@@ -126,7 +128,8 @@ internal data class PlayerSources(
 )
 
 private enum class PlayerPanel(val label: String) {
-    Episodes("الحلقات"), Sources("المصادر"), Audio("الصوت"), Captions("الترجمة"),
+    Episodes("الحلقات"), Sources("المصادر"), Audio("المسارات الصوتية"), Captions("الترجمة"), Info("عن الفيديو"),
+    Speed("سرعة التشغيل"),
 }
 
 @Composable
@@ -151,14 +154,25 @@ internal fun PlayerChrome(
     controlsVisible: (Boolean) -> Unit,
     episodes: PlayerEpisodes? = null,
     progressNotice: String? = null,
+    workLogo: ImageBitmap? = null,
+    episodeContext: String? = null,
+    summary: String? = null,
+    openingArtwork: (@Composable (Modifier) -> Unit)? = null,
+    volume: Float = 1f,
+    changeVolume: ((Float) -> Unit)? = null,
+    speed: Double = 1.0,
+    changeSpeed: ((Double) -> Unit)? = null,
     video: @Composable () -> Unit,
 ) {
     var visible by remember { mutableStateOf(true) }
     var activity by remember { mutableIntStateOf(0) }
     var focused by remember { mutableStateOf(false) }
+    var keyboardNavigation by remember { mutableStateOf(false) }
     val controlsInteraction = remember { MutableInteractionSource() }
     val hovering by controlsInteraction.collectIsHoveredAsState()
     var panel by remember { mutableStateOf<PlayerPanel?>(null) }
+    var sourceFilters by remember(title, detail) { mutableStateOf(TorrentFilters()) }
+    var beforeMute by remember { mutableStateOf(1f) }
     var lastPanel by remember { mutableStateOf(PlayerPanel.Sources) }
     LaunchedEffect(panel) { panel?.let { lastPanel = it } }
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -175,8 +189,8 @@ internal fun PlayerChrome(
         sources?.load?.invoke(false)
         panel = PlayerPanel.Sources
     }
-    val pinned = !ready || reconnecting || status.paused || status.buffering || error != null ||
-        panel != null || drag != null || focused || hovering
+    val pinned = !ready || reconnecting || status.buffering || error != null ||
+        panel != null || drag != null || (focused && keyboardNavigation) || (hovering && !status.paused)
     var seekFeedback by remember { mutableStateOf<Boolean?>(null) }
     var seeks by remember { mutableIntStateOf(0) }
     LaunchedEffect(seeks) {
@@ -198,9 +212,10 @@ internal fun PlayerChrome(
     val showChrome = (visible || pinned) && panel == null
     LaunchedEffect(showChrome, ready) { if (ready) controlsVisible(showChrome) }
     LaunchedEffect(playerFocus) { playerFocus.requestFocus() }
-    LaunchedEffect(activity, pinned) {
-        if (pinned) visible = true else {
-            delay(3_200)
+    LaunchedEffect(activity, pinned, status.paused) {
+        visible = true
+        if (!pinned) {
+            delay(if (status.paused) 3_800 else 3_200)
             visible = false
         }
     }
@@ -210,7 +225,10 @@ internal fun PlayerChrome(
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
-                        val event = awaitPointerEvent()
+                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Move || event.type == PointerEventType.Press) {
+                            keyboardNavigation = false
+                        }
                         if (event.type == PointerEventType.Move && event.changes.none { it.pressed }) show()
                     }
                 }
@@ -218,6 +236,8 @@ internal fun PlayerChrome(
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false
                 else {
+                    if (event.key == Key.Tab || event.key == Key.DirectionUp || event.key == Key.DirectionDown ||
+                        event.key == Key.DirectionLeft || event.key == Key.DirectionRight) keyboardNavigation = true
                     show()
                     when (event.key) {
                         Key.Escape -> if (panel != null) { dismiss(); true } else false
@@ -232,10 +252,44 @@ internal fun PlayerChrome(
             .focusRequester(playerFocus).focusable(),
     ) {
         val compact = maxWidth < 590.dp || maxHeight < 410.dp
+        val wideControls = maxWidth >= 940.dp
         val inset = if (compact) 14.dp else if (fullscreen) 36.dp else 26.dp
-        val panelWidth = maxWidth.coerceAtMost(420.dp)
+        val panelWidth = maxWidth.coerceAtMost(if (panel == PlayerPanel.Episodes || panel == PlayerPanel.Sources) 540.dp else 420.dp)
         val panelDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
         video()
+        AnimatedVisibility(!ready && openingArtwork != null, enter = fadeIn(tween(420)), exit = fadeOut(tween(320))) {
+            Box(Modifier.fillMaxSize()) {
+                openingArtwork?.invoke(Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xB0050710), Color(0xE5050710)))))
+            }
+        }
+        val pauseContext = !showChrome && ready && status.paused && !status.buffering &&
+            !reconnecting && error == null && panel == null
+        AnimatedVisibility(pauseContext, enter = fadeIn(tween(370)), exit = fadeOut(tween(180))) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+                    0f to Color(0xE405070A), .39f to Color(0x9E05070A), 1f to Color(0x3005070A),
+                ))) {
+                    Column(Modifier.align(Alignment.BottomStart).padding(start = inset, end = inset,
+                        bottom = if (compact) 28.dp else 80.dp).widthIn(max = if (compact) 300.dp else 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp)) {
+                        Text("أنت تشاهد", color = quiet, style = MaterialTheme.typography.titleMedium)
+                        if (workLogo != null) {
+                            Image(workLogo, title, Modifier.fillMaxWidth().height(if (compact) 65.dp else 116.dp),
+                                alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
+                        } else {
+                            Text(title, color = ink, style = MaterialTheme.typography.headlineMedium)
+                        }
+                        episodeContext?.let { Text(it, color = quiet, style = MaterialTheme.typography.bodyMedium) }
+                        detail?.let { Text(it, color = ink, style = MaterialTheme.typography.titleLarge) }
+                        summary?.takeIf(String::isNotBlank)?.let {
+                            Text(it, color = quiet, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = if (compact) 2 else 4, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
         Box(
             Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTapGestures(
@@ -251,76 +305,86 @@ internal fun PlayerChrome(
             visible = showChrome, modifier = Modifier.fillMaxSize(),
             enter = fadeIn(tween(110)), exit = fadeOut(tween(270)),
         ) {
-            Box(Modifier.fillMaxSize().onFocusChanged { focused = it.hasFocus }.focusGroup()) {
-                Row(
-                    Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color(0xE8000000), Color.Transparent)))
-                        .padding(start = inset, end = inset, top = if (compact) 13.dp else 20.dp, bottom = 22.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Action("العودة", PlayerGlyph.Back, back)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val size = if (compact) 17.sp else 23.sp
-                        Text("⁨$title⁩", color = ink, style = MaterialTheme.typography.titleLarge.copy(fontSize = size),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        detail?.let { Text("⁨$it⁩", color = quiet, style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(Modifier.fillMaxSize().onFocusChanged { focused = it.hasFocus }.focusGroup()) {
+                    Row(
+                        Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color(0xE8000000), Color.Transparent)))
+                            .padding(start = inset, end = inset, top = if (compact) 13.dp else 20.dp, bottom = 22.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f))
+                        Action(if (fullscreen) "خروج من ملء الشاشة" else "ملء الشاشة",
+                            if (fullscreen) PlayerGlyph.Minimize else PlayerGlyph.Fullscreen, fullscreenToggle)
+                        Action("إغلاق المشغّل", PlayerGlyph.Close, back)
                     }
-                    Action(if (fullscreen) "خروج من ملء الشاشة" else "ملء الشاشة",
-                        if (fullscreen) PlayerGlyph.Minimize else PlayerGlyph.Fullscreen, fullscreenToggle)
-                }
-                if (ready && !status.buffering && !reconnecting && error == null && panel == null && seekFeedback == null) {
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Action("الرجوع عشر ثوانٍ", PlayerGlyph.Rewind, { skip(false) })
-                            Action(if (status.paused) "متابعة" else "إيقاف مؤقت",
-                                if (status.paused) PlayerGlyph.Play else PlayerGlyph.Pause, pause, main = true)
-                            Action("التقديم عشر ثوانٍ", PlayerGlyph.Forward, { skip(true) })
-                        }
-                    }
-                }
-                Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .hoverable(controlsInteraction)
-                        .background(Brush.verticalGradient(0f to Color.Transparent, .42f to Color(0xB9000000), 1f to Color(0xF2000000)))
-                        .padding(start = inset, end = inset, top = if (compact) 12.dp else 36.dp, bottom = if (compact) 10.dp else 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 7.dp),
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            Surface(shape = CircleShape, color = Color(0xAE26262B)) {
-                                Text("⁨$sourceLabel⁩", Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .hoverable(controlsInteraction)
+                            .background(Brush.verticalGradient(0f to Color.Transparent, .42f to Color(0xB9000000), 1f to Color(0xF2000000)))
+                            .padding(start = inset, end = inset, top = if (compact) 12.dp else 36.dp, bottom = if (compact) 10.dp else 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 7.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("⁨$title⁩", color = ink, style = if (compact) MaterialTheme.typography.titleLarge
+                                else MaterialTheme.typography.headlineMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            listOfNotNull(episodeContext, detail).joinToString(" · ").takeIf(String::isNotBlank)?.let { Text("⁨$it⁩", color = ink, style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Text("⁨$sourceLabel⁩", color = quiet, style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (status.duration > 0) {
-                            val current = drag?.let { it * status.duration } ?: status.position
-                            Text("⁦${videoTime(current)} / ${videoTime(status.duration)}⁩", color = ink,
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+                            Timeline(status, drag, { drag = it }, {
+                                drag?.let { seek(it.toDouble() * status.duration) }
+                                drag = null
+                                show()
+                            })
+                        } else HorizontalDivider(Modifier.padding(vertical = 8.dp), color = ink.copy(alpha = .20f))
+                        val canTransport = ready && error == null && !reconnecting
+                        val tools: @Composable () -> Unit = {
+                            Action(if (status.paused || !ready) "تشغيل" else "إيقاف مؤقت",
+                                if (status.paused || !ready) PlayerGlyph.Play else PlayerGlyph.Pause, pause, enabled = canTransport, main = true)
+                            Action("الحلقة التالية", PlayerGlyph.Next, { nextEpisode?.invoke() }, enabled = nextEpisode != null)
+                            Action("ملاءمة الصورة — قريبًا", PlayerGlyph.Fit, {}, enabled = false)
+                            Action("سرعة التشغيل", PlayerGlyph.Speed, { panel = PlayerPanel.Speed }, enabled = canTransport && changeSpeed != null)
+                            Action("الترجمة", PlayerGlyph.Captions, { panel = PlayerPanel.Captions }, enabled = tracks.any { it.subtitle })
+                            Action("الصوت", PlayerGlyph.Audio, { panel = PlayerPanel.Audio }, enabled = tracks.any { !it.subtitle })
+                            Action("المصادر", PlayerGlyph.Sources, openSources, enabled = sources != null)
+                            Action("الحلقات", PlayerGlyph.Episodes, { panel = PlayerPanel.Episodes }, enabled = episodes != null)
+                            Action("تنزيل — قريبًا", PlayerGlyph.Download, {}, enabled = false)
+                            Action("إحصاءات التورنت — قريبًا", PlayerGlyph.Network, {}, enabled = false)
+                            Action("عن الفيديو", PlayerGlyph.Info, { panel = PlayerPanel.Info })
                         }
-                    }
-                    if (status.duration > 0) {
-                        Timeline(status, drag, { drag = it }, {
-                            drag?.let { seek(it.toDouble() * status.duration) }
-                            drag = null
-                            show()
-                        })
-                    }
-                    FlowRow(Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        if (nextEpisode != null) Action("الحلقة التالية", PlayerGlyph.Next, nextEpisode, showLabel = !compact)
-                        if (episodes != null) Action("الحلقات", PlayerGlyph.Episodes, { panel = PlayerPanel.Episodes }, showLabel = !compact)
-                        if (sources != null) Action("المصادر", PlayerGlyph.Sources, openSources, showLabel = !compact)
-                        if (tracks.any { !it.subtitle }) Action("الصوت", PlayerGlyph.Audio, { panel = PlayerPanel.Audio }, showLabel = !compact)
-                        if (tracks.any { it.subtitle }) Action("الترجمة", PlayerGlyph.Captions, { panel = PlayerPanel.Captions }, showLabel = !compact)
-                    }
-                    progressNotice?.let {
-                        Text(it, color = Color(0xFFFFC2BE), style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        val soundAndTime: @Composable () -> Unit = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Action(if (volume == 0f) "استعادة الصوت" else "كتم الصوت", PlayerGlyph.Volume, {
+                                    if (volume == 0f) changeVolume?.invoke(beforeMute)
+                                    else { beforeMute = volume; changeVolume?.invoke(0f) }
+                                }, enabled = canTransport && changeVolume != null)
+                                Slider(volume, { changeVolume?.invoke(it) },
+                                    Modifier.width(if (compact) 78.dp else 136.dp).semantics { contentDescription = "مستوى الصوت" },
+                                    enabled = canTransport && changeVolume != null,
+                                    colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = ink, activeTrackColor = ink))
+                                val current = drag?.let { it * status.duration } ?: status.position
+                                Text(if (status.duration > 0) "⁦${videoTime(current)} / ${videoTime(status.duration)}⁩" else "⁦–:–– / –:––⁩",
+                                    color = ink, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+                            }
+                        }
+                        if (wideControls) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                tools()
+                                Box(Modifier.weight(1f))
+                                soundAndTime()
+                            }
+                        } else FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
+                            tools()
+                            soundAndTime()
+                        }
+                        progressNotice?.let {
+                            Text(it, color = Color(0xFFFFC2BE), style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
                     }
                 }
             }
@@ -342,7 +406,9 @@ internal fun PlayerChrome(
                     Text("تخزين مؤقت…", color = ink, style = MaterialTheme.typography.labelLarge)
                 }
             }
-        } else if (panel == null && (error != null || !ready || reconnecting)) {
+        }
+        AnimatedVisibility(panel == null && !bufferingVideo && (error != null || !ready || reconnecting),
+            modifier = Modifier.align(Alignment.Center), enter = fadeIn(tween(260)), exit = fadeOut(tween(200))) {
             val heading = when {
                 error != null -> "تعذّر التشغيل"
                 reconnecting -> "إعادة الاتصال"
@@ -354,12 +420,16 @@ internal fun PlayerChrome(
                 else -> "جارٍ تجهيز الفيديو للتشغيل."
             }
             Surface(
-                Modifier.align(Alignment.Center).padding(horizontal = inset).widthIn(max = 360.dp),
-                shape = RoundedCornerShape(24.dp), color = Color(0xEF15151B), border = BorderStroke(1.dp, viewerLine),
+                Modifier.padding(horizontal = inset).widthIn(max = 360.dp),
+                shape = RoundedCornerShape(24.dp), color = if (error == null) Color.Transparent else Color(0xEF15151B),
             ) {
                 Column(Modifier.padding(20.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (error == null) CircularProgressIndicator(Modifier.size(24.dp), color = accent, strokeWidth = 2.dp)
+                    if (error == null) {
+                        if (workLogo != null) Image(workLogo, title, Modifier.width(240.dp).height(96.dp), contentScale = ContentScale.Fit)
+                        else Text(title, color = ink, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                        CircularProgressIndicator(Modifier.size(22.dp), color = ink, strokeWidth = 2.dp)
+                    }
                     Text(heading, color = ink, style = MaterialTheme.typography.titleLarge)
                     Text(description, color = quiet, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                     if (error != null) TextButton(onClick = if (sources != null) openSources else back) {
@@ -401,7 +471,17 @@ internal fun PlayerChrome(
                         )
                     }
                     LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (active == PlayerPanel.Episodes) {
+                        if (active == PlayerPanel.Speed && changeSpeed != null) {
+                            for (rate in listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)) item {
+                                PanelRow("⁦${rate}×⁩", "السرعة الأصلية".takeIf { rate == 1.0 }, speed == rate) {
+                                    changeSpeed(rate)
+                                    dismiss()
+                                }
+                            }
+                        } else if (active == PlayerPanel.Info) {
+                            item { Text(sourceLabel, color = ink, style = MaterialTheme.typography.titleMedium) }
+                            summary?.takeIf(String::isNotBlank)?.let { text -> item { Text(text, color = quiet) } }
+                        } else if (active == PlayerPanel.Episodes) {
                             episodes?.content?.invoke(this, dismiss)
                         } else if (active == PlayerPanel.Sources && sources != null) {
                             item { PanelRow(sources.label, "المصدر الحالي", true, null) }
@@ -414,9 +494,15 @@ internal fun PlayerChrome(
                             if (!sources.busy && sources.error == null && sources.choices.isEmpty()) {
                                 item { Text("لا توجد مصادر بديلة.", color = quiet) }
                             }
-                            for (choice in sources.choices.filter { it.id != sources.selectedId }) {
+                            val alternatives = sources.choices.filter { it.id != sources.selectedId }
+                            val results = sourceFilters.apply(alternatives)
+                            if (alternatives.isNotEmpty()) {
+                                item { TorrentFilterBar(alternatives, sourceFilters) { sourceFilters = it } }
+                                if (results.isEmpty()) item { Text("لا توجد مصادر تطابق التصفية.", color = quiet) }
+                            }
+                            for (choice in results) {
                                 item(key = choice.id) {
-                                    PanelRow(choice.provider, choice.playbackFacts().ifBlank { "مصدر تورنت" }, false,
+                                    PanelRow(choice.provider, listOf(choice.playbackFacts(), choice.languageFacts()).filter(String::isNotBlank).joinToString("\n").ifBlank { "مصدر تورنت" }, false,
                                         if (sources.busy) null else ({ sources.play(choice.id) }))
                                 }
                             }
@@ -435,6 +521,12 @@ internal fun PlayerChrome(
                                     dismiss()
                                 }
                             }
+                            if (subtitle) item {
+                                Text("إعدادات الترجمة", color = ink, style = MaterialTheme.typography.titleMedium)
+                                TextButton({}, enabled = false) { Text("إضافة ملف ترجمة — قريبًا") }
+                                TextButton({}, enabled = false) { Text("البحث عن ترجمة — قريبًا") }
+                                TextButton({}, enabled = false) { Text("التوقيت والمظهر — قريبًا") }
+                            }
                         }
                     }
                 }
@@ -442,13 +534,6 @@ internal fun PlayerChrome(
         }
     }
 }
-
-internal fun TorrentSourceChoice.playbackFacts(): String = listOfNotNull(
-    resolution?.let { "⁦${it}p⁩" },
-    codec?.let { "⁦$it⁩" },
-    "HDR".takeIf { hdr },
-    seeders?.let { "مُشاركون حسب المزوّد: ⁦$it⁩" },
-).joinToString(" · ")
 
 @Composable
 private fun PanelRow(title: String, description: String?, active: Boolean, onClick: (() -> Unit)?) {
@@ -494,7 +579,7 @@ private fun Timeline(status: PlayerStatus, drag: Float?, change: (Float) -> Unit
                     val corner = CornerRadius(size.height / 2)
                     drawRoundRect(ink.copy(alpha = 0.23f), cornerRadius = corner)
                     if (buffered > 0) drawRoundRect(ink.copy(alpha = 0.55f), size = Size(size.width * buffered, size.height), cornerRadius = corner)
-                    if (played > 0) drawRoundRect(accent, size = Size(size.width * played, size.height), cornerRadius = corner)
+                    if (played > 0) drawRoundRect(ink, size = Size(size.width * played, size.height), cornerRadius = corner)
                 }
             },
         )
@@ -513,13 +598,17 @@ private fun trackLabel(track: PlayerTrack): String {
     val language = when (track.language.lowercase().substringBefore('-')) {
         "ar", "ara" -> "العربية"
         "en", "eng" -> "الإنجليزية"
+        "ja", "jpn" -> "اليابانية"
+        "fr", "fra", "fre" -> "الفرنسية"
+        "es", "spa" -> "الإسبانية"
+        "ko", "kor" -> "الكورية"
         "", "und" -> "لغة غير معروفة"
         else -> "⁦${track.language}⁩"
     }
     return language
 }
 
-private enum class PlayerGlyph { Back, Fullscreen, Minimize, Play, Pause, Rewind, Forward, Next, Episodes, Sources, Audio, Captions, Close }
+private enum class PlayerGlyph { Back, Fullscreen, Minimize, Play, Pause, Rewind, Forward, Next, Episodes, Sources, Audio, Captions, Volume, Speed, Fit, Download, Network, Info, Close }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -535,7 +624,7 @@ private fun Action(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
-    val color = (if (main) Color(0xFF171329) else ink).copy(alpha = if (enabled) 1f else .5f)
+    val color = (if (main) Color(0xFF101014) else ink).copy(alpha = if (enabled) 1f else .5f)
     val shape = CircleShape
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
@@ -544,9 +633,9 @@ private fun Action(
         Row(
             modifier.height(if (main) 56.dp else 48.dp).then(if (showLabel) Modifier else Modifier.width(if (main) 56.dp else 48.dp))
                 .clip(shape).background(when {
-                    main -> if (hovered || focused) Color.White else accent
+                    main -> if (enabled) ink else ink.copy(alpha = .35f)
                     hovered || focused -> Color(0xBB4B4A52)
-                    else -> chromeSurface
+                    else -> Color.Transparent
                 }).then(if (focused) Modifier.border(1.dp, ink, shape) else Modifier)
                 .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = action)
                 .semantics { if (!showLabel) contentDescription = label }
@@ -615,6 +704,31 @@ private fun Action(
                             CornerRadius(3.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(1.7.dp.toPx()))
                         line(.24f, .45f, .44f, .45f); line(.55f, .45f, .75f, .45f)
                         line(.24f, .61f, .61f, .61f); line(.70f, .61f, .76f, .61f)
+                    }
+                    PlayerGlyph.Volume -> {
+                        line(.15f,.38f,.34f,.38f); line(.34f,.38f,.57f,.16f); line(.57f,.16f,.57f,.84f)
+                        line(.57f,.84f,.34f,.62f); line(.34f,.62f,.15f,.62f); line(.15f,.62f,.15f,.38f)
+                        line(.72f,.30f,.84f,.50f); line(.84f,.50f,.72f,.70f)
+                    }
+                    PlayerGlyph.Speed -> {
+                        drawArc(color, 190f, 160f, false, Offset(size.width * .1f,size.height * .18f),
+                            Size(size.width * .8f,size.height * .72f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.7.dp.toPx()))
+                        line(.50f,.62f,.73f,.34f); line(.22f,.72f,.78f,.72f)
+                    }
+                    PlayerGlyph.Fit -> {
+                        line(.10f,.22f,.90f,.22f); line(.90f,.22f,.90f,.78f); line(.90f,.78f,.10f,.78f); line(.10f,.78f,.10f,.22f)
+                        line(.27f,.40f,.73f,.40f); line(.27f,.60f,.73f,.60f)
+                    }
+                    PlayerGlyph.Download -> {
+                        line(.5f,.14f,.5f,.67f); line(.30f,.49f,.5f,.67f); line(.70f,.49f,.5f,.67f); line(.21f,.83f,.79f,.83f)
+                    }
+                    PlayerGlyph.Network -> {
+                        line(.19f,.81f,.19f,.62f); line(.40f,.81f,.40f,.48f); line(.61f,.81f,.61f,.32f); line(.82f,.81f,.82f,.17f)
+                    }
+                    PlayerGlyph.Info -> {
+                        drawCircle(color, size.minDimension * .40f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.7.dp.toPx()))
+                        line(.50f,.47f,.50f,.70f)
+                        drawCircle(color, 1.dp.toPx(), Offset(size.width * .50f, size.height * .33f))
                     }
                     PlayerGlyph.Close -> { line(.25f, .25f, .75f, .75f); line(.25f, .75f, .75f, .25f) }
                     PlayerGlyph.Fullscreen, PlayerGlyph.Minimize -> {

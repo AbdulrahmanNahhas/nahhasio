@@ -1,12 +1,14 @@
 package io.nahhasio.client
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.selected
@@ -37,18 +39,30 @@ internal fun playerEpisodes(
             val color = if (current) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
             Surface(onClick = { dismiss(); model.switchWatchEpisode(item.id) }, enabled = selectable,
                 modifier = Modifier.fillMaxWidth().semantics { selected = current },
-                shape = RoundedCornerShape(13.dp), color = color) {
+                shape = RoundedCornerShape(16.dp), color = color,
+                border = BorderStroke(1.dp, if (current) MaterialTheme.colorScheme.primary else viewerLine)) {
                 Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     val still = item.still ?: detail.banner
-                    if (still != null) CatalogArtwork(still, 320, Modifier.width(72.dp).aspectRatio(16f / 9f), model, decodeImage)
+                    Box(Modifier.width(108.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(9.dp))) {
+                        if (still != null) CatalogArtwork(still, 320, Modifier.matchParentSize(), model, decodeImage)
+                        Surface(Modifier.align(Alignment.BottomStart).padding(4.dp), color = Color(0xD91B1B22),
+                            shape = RoundedCornerShape(5.dp)) {
+                            Text("⁦${item.number}⁩", Modifier.padding(horizontal = 5.dp), color = Color.White,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         val title = item.title?.takeIf(String::isNotBlank)
                         Text(title ?: episodeLabel(item.number),
                             maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        val caption = if (current) "قيد المشاهدة" else title?.let { episodeLabel(item.number) }
+                        val caption = if (current) "قيد المشاهدة" else item.releaseDate?.let { "⁦$it⁩" }
                         caption?.let { Text(it, style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        item.summary.takeIf(String::isNotBlank)?.let {
+                            Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     if (current) ViewerIcon(ViewerGlyph.Play, MaterialTheme.colorScheme.primary, Modifier.size(16.dp))
                     else if (unit?.isPlayed == true) ViewerIcon(ViewerGlyph.Tick, Color(0xFF72D8AA), Modifier.size(16.dp))

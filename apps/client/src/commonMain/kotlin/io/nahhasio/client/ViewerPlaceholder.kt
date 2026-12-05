@@ -15,6 +15,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -42,8 +43,19 @@ internal fun ViewerPlaceholder(
         if (detail != null) {
             ViewerPageLink(page.label, page.glyph) { model.navigate(page) }
         } else {
-            for (child in page.childDestinations()) {
-                ViewerPageLink(child.label, child.glyph) { model.navigate(child) }
+            if (page == ViewerDestination.Directory && layout.compactNavigation) {
+                val discover = listOf(ViewerDestination.Episodes, ViewerDestination.Calendar, ViewerDestination.Planets,
+                    ViewerDestination.Studios, ViewerDestination.People)
+                val personal = listOf(ViewerDestination.Library, ViewerDestination.Downloads)
+                val secondary = page.childDestinations() - discover.toSet() - personal.toSet() -
+                    setOf(ViewerDestination.Home, ViewerDestination.Browse, ViewerDestination.Search)
+                MobilePageGroup("استكشف المكتبة", discover, model)
+                MobilePageGroup("مكتبتك", personal, model)
+                MobilePageGroup("صفحات أخرى", secondary, model)
+            } else {
+                for (child in page.childDestinations()) {
+                    ViewerPageLink(child.label, child.glyph) { model.navigate(child) }
+                }
             }
             when (page) {
                 ViewerDestination.Search -> OutlinedButton(onClick = searchBrowse) { Text("ابحث في تصفّح المكتبة") }
@@ -52,6 +64,30 @@ internal fun ViewerPlaceholder(
                     if (profile != null) ViewerPageLink(state.viewerName ?: page.label, page.glyph) { model.navigate(profile) }
                 }
                 else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobilePageGroup(title: String, pages: List<ViewerDestination>, model: ViewerViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        pages.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { page ->
+                    Surface(onClick = { model.navigate(page) }, modifier = Modifier.weight(1f)
+                        .heightIn(min = 70.dp).pointerHoverIcon(PointerIcon.Hand),
+                        shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            ViewerIcon(page.glyph, MaterialTheme.colorScheme.primary, Modifier.size(19.dp))
+                            Text(page.label, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

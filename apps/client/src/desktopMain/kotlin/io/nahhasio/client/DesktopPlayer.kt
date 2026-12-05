@@ -166,6 +166,10 @@ internal fun DesktopPlayer(
     nextEpisode: (() -> Unit)? = null,
     episodes: PlayerEpisodes? = null,
     progressNotice: String? = null,
+    workLogo: ImageBitmap? = null,
+    episodeContext: String? = null,
+    summary: String? = null,
+    openingArtwork: (@Composable (Modifier) -> Unit)? = null,
     toggleFullscreen: () -> Unit,
 ) {
     var bitmap by remember(playback) { mutableStateOf<ImageBitmap?>(null) }
@@ -174,6 +178,14 @@ internal fun DesktopPlayer(
     var status by remember(playback) { mutableStateOf(PlayerStatus()) }
     var reconnecting by remember(playback) { mutableStateOf(false) }
     var tracks by remember(playback) { mutableStateOf(emptyList<PlayerTrack>()) }
+    var volume by remember { mutableStateOf(1f) }
+    var speed by remember { mutableStateOf(1.0) }
+    LaunchedEffect(handle, volume, speed) {
+        if (handle != 0L) {
+            NativeProof.setPlaybackOption(handle, false, volume.toDouble() * 100)
+            NativeProof.setPlaybackOption(handle, true, speed)
+        }
+    }
     LaunchedEffect(playback) {
         try {
             withDesktopPlayer(playback) { native, source ->
@@ -229,6 +241,9 @@ internal fun DesktopPlayer(
         sources = sources,
         nextEpisode = nextEpisode,
         episodes = episodes, progressNotice = progressNotice,
+        workLogo = workLogo, episodeContext = episodeContext, summary = summary, openingArtwork = openingArtwork,
+        volume = volume, changeVolume = { volume = it },
+        speed = speed, changeSpeed = { speed = it },
         controlsVisible = { if (handle != 0L) NativeProof.raiseSubtitles(handle, it) },
     ) {
         bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }

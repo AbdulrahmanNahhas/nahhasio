@@ -91,10 +91,12 @@ To play a local file without signing in, choose **فتح فيديو** on the lib
 sources use the same libmpv player and Compose controls. The local-file picker hands the
 player a read-only file source; it does not send the file to the server.
 The player consumes authenticated ranges through a private byte callback. Its overlay
-shows elapsed time, engine-reported buffering, centered transport controls, and the next
-eligible episode. Tap the picture to toggle controls or double-tap its physical left or right
-half to skip ten seconds. Controls fade during uninterrupted playback and remain visible during
-focus, scrubbing, pause, or an interruption. Episode, source, audio, and subtitle drawers open
+groups transport and tools on the left and volume and time on the right, with a left-to-right
+chronological timeline. Volume, mute, and speed work on desktop; planned actions are shown
+disabled. The opening screen uses the work's logo over its artwork, or the title when no logo
+is available. A paused video switches to a separate work and episode overlay after inactivity.
+Tap the picture to toggle controls or double-tap its physical left or right half to skip ten
+seconds. Keyboard focus, scrubbing and interruptions keep controls available. Drawers open
 over the video; choosing another torrent source releases the old server lease before starting
 one for the selection. Space pauses or resumes, the arrow keys seek when the controls aren't
 focused, F11 toggles fullscreen, and Escape dismisses an open drawer before leaving fullscreen.
@@ -112,6 +114,10 @@ it does not read the GTK add-on configuration or configure providers on a family
 The server must remain available. The player decodes verified bytes without saving a managed
 download. The source's reported seed count is not a live connected-peer count. The current
 playback API exposes preparation status and failure, not live peer or transfer-rate telemetry.
+Search and filter the source page or player drawer by provider, resolution, language and
+reported dub or dual audio. Sort by reported seed count or size. Language symbols are labels,
+not dub origins; inferred English is marked separately. The actual track picker remains the
+authority for audio and subtitles available on the selected file.
 Source listings come from the configured add-on, but playback discovers peers independently
 on the server using public DHT. Upstream tracker URLs are not used. If a listing appears but
 playback times out, the server did not obtain torrent metadata within the preparation window;

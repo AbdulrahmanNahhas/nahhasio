@@ -183,20 +183,19 @@ private fun ViewerContents(
                 true
             } else false
         }) {
-            val bottom = ViewerLayout(maxWidth, maxHeight).compactNavigation
-            val overlayBar = bottom && state.work == null
-            val haze = if (overlayBar) rememberHazeState() else null
+            val chrome = ViewerLayout(maxWidth, maxHeight).chrome(state.work != null || state.route is ViewerRoute.Detail)
+            val bottom = chrome == ViewerChrome.Dock
+            val haze = if (bottom) rememberHazeState() else null
             BoxWithConstraints(
                 Modifier.fillMaxSize().padding(
-                    start = if (bottom) 0.dp else viewerRailWidth + 1.dp,
-                    bottom = if (bottom && !overlayBar) floatingBarClearance else 0.dp,
+                    start = if (chrome == ViewerChrome.Rail) viewerRailWidth + 1.dp else 0.dp,
                 ).then(if (haze != null) Modifier.hazeSource(haze) else Modifier),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 val layout = ViewerLayout(maxWidth, maxHeight)
                 CompositionLocalProvider(
                     LocalViewerKeyboardNavigation provides keyboardNavigation,
-                    LocalFloatingBarClearance provides if (overlayBar) floatingBarClearance else 0.dp,
+                    LocalFloatingBarClearance provides if (bottom) floatingBarClearance else 0.dp,
                 ) {
                     Catalog(state, model, decodeImage, layout, player != null,
                         grid, discoveryGrid, calendarGrid, calendarDisplay, { calendarDisplay = it },
@@ -206,7 +205,7 @@ private fun ViewerContents(
                         display, { display = it }, search)
                 }
             }
-            Box(Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.CenterStart)) {
+            if (chrome != ViewerChrome.Hidden) Box(Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.CenterStart)) {
                 ViewerNavigation(state, model, bottom, keyboardNavigation, haze)
             }
         }
@@ -313,6 +312,8 @@ private fun TorrentSourcePanel(
 ) {
     val picker = state.torrent ?: return
     val choices = picker.choices
+    var filters by remember(picker.target) { mutableStateOf(TorrentFilters()) }
+    val results = filters.apply(choices?.sources.orEmpty())
     val work = state.work
     val detail = work?.detail
     val title = detail?.titleAr?.takeIf(String::isNotBlank) ?: detail?.canonicalTitle
@@ -321,7 +322,8 @@ private fun TorrentSourcePanel(
         ?: episode?.let { episodeLabel(it.number) }
         ?: detail?.installments?.firstOrNull { it.id == picker.target.installmentId }?.title
     val linked = detail?.playbackChoice(picker.target.installmentId, picker.target.episodeId)?.linked == true
-    LazyColumn(
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+    LazyColumn(Modifier.widthIn(max = 960.dp).fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = layout.gutter, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -357,9 +359,11 @@ private fun TorrentSourcePanel(
                 }
             }
         }
-        if (choices != null) {
-            items(choices.sources.size, key = { choices.sources[it].id }) { index ->
-                val source = choices.sources[index]
+        if (!choices?.sources.isNullOrEmpty()) {
+            item { TorrentFilterBar(choices?.sources.orEmpty(), filters) { filters = it } }
+            if (results.isEmpty()) item { Status("لا توجد مصادر تطابق التصفية.") }
+            items(results.size, key = { results[it].id }) { index ->
+                val source = results[index]
                 val selected = source.id == picker.selectedId
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -374,6 +378,9 @@ private fun TorrentSourcePanel(
                             Text("⁨${source.provider}⁩", style = MaterialTheme.typography.titleMedium)
                             if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val languages = source.languageFacts()
+                            if (languages.isNotEmpty()) Text(languages, style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary)
                         }
                         FilledTonalButton(onClick = { model.playTorrent(source.id) }, enabled = !state.busy) {
                             Text(if (selected && state.error != null) "إعادة المحاولة" else "تشغيل المصدر")
@@ -382,6 +389,7 @@ private fun TorrentSourcePanel(
                 }
             }
         }
+    }
     }
 }
 
@@ -501,10 +509,10 @@ private fun SignIn(
 }
 
 @Composable
-internal fun WorkBack(back: () -> Unit, label: String = "العودة إلى المكتبة") {
-    ViewerPill(onClick = back) {
+internal fun WorkBack(back: () -> Unit, label: String = "العودة إلى المكتبة", modifier: Modifier = Modifier) {
+    ViewerPill(onClick = back, modifier = modifier, glass = LocalDetailGlass.current) {
         ViewerIcon(ViewerGlyph.Back, MaterialTheme.colorScheme.onSurface, Modifier.size(16.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

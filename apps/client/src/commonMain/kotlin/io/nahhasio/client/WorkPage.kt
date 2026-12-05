@@ -1,5 +1,8 @@
 package io.nahhasio.client
 
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -89,8 +92,11 @@ internal fun WorkPage(
     val openSources = if (canPlay && choice != null && choice.linked && detail.playbackPolicy?.value != "files-only") {
         { model.selectWorkPlaybackSources(choice.installmentId, choice.episode?.id) }
     } else null
+    val detailGlass = if (layout.compactNavigation) rememberHazeState() else null
+    androidx.compose.runtime.CompositionLocalProvider(LocalDetailGlass provides detailGlass) {
     Box(Modifier.fillMaxSize()) {
-    WorkBackdrop(episode?.still ?: detail.banner, model, decodeImage)
+    WorkBackdrop(episode?.still ?: detail.banner, model, decodeImage,
+        if (detailGlass != null && (fullList || episode != null)) Modifier.hazeSource(detailGlass) else Modifier)
     LazyColumn(
         modifier = Modifier.fillMaxSize(), state = pageList,
         contentPadding = PaddingValues(bottom = 36.dp),
@@ -180,6 +186,7 @@ internal fun WorkPage(
         if (!fullList && episode == null) item(key = "work-discussion") {
             WorkDiscussion(gutter)
         }
+    }
     }
     }
 }
@@ -414,9 +421,11 @@ private fun WorkMasthead(
     val gutter = if (layout.wide) 48.dp else layout.gutter
     val wide = layout.wide && !layout.short
     val heroArt by rememberCatalogBitmap(artwork, if (layout.narrow) 640 else 1280, model, decodeImage)
+    val glass = LocalDetailGlass.current
     Box(Modifier.fillMaxWidth().heightIn(min = height).clipToBounds()) {
         heroArt?.let { bitmap ->
-            Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            Box(Modifier.matchParentSize().then(if (glass != null) Modifier.hazeSource(glass) else Modifier)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
                     drawRect(Brush.verticalGradient(0f to Color.White, .59f to Color.White, 1f to Color.Transparent),
@@ -432,8 +441,9 @@ private fun WorkMasthead(
                 )))
             }
         }
-        WorkButton("العودة إلى المكتبة", ViewerGlyph.Back, model::back,
-            Modifier.align(Alignment.TopStart).padding(horizontal = gutter, vertical = 16.dp))
+        val backModifier = Modifier.align(Alignment.TopStart).padding(horizontal = gutter, vertical = 16.dp)
+        if (glass != null) WorkBack(model::back, "رجوع", backModifier)
+        else WorkButton("العودة إلى المكتبة", ViewerGlyph.Back, model::back, backModifier)
         if (canEdit) {
             // TODO: Connect the owner/editor route in the admin migration.
             OutlinedButton(onClick = {}, enabled = false,

@@ -49,6 +49,7 @@ internal object NativeProof {
     // Sample on the same thread of execution as frame(), which drains mpv events.
     external fun status(handle: Long): DoubleArray
     external fun control(handle: Long, action: Int)
+    external fun setPlaybackOption(handle: Long, speed: Boolean, value: Double)
     external fun seek(handle: Long, seconds: Double)
     external fun tracks(handle: Long): Array<String?>?
     external fun selectTrack(handle: Long, subtitle: Boolean, id: Int)
