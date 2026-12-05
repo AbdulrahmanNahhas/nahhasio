@@ -3654,6 +3654,9 @@ export type TorrentSourceError = z.infer<typeof TorrentSourceErrorSchema>;
 export const TorrentSourceChoiceSchema = z.strictObject({
   id: z.string().min(48).max(48),
   provider: z.string(),
+  reportedLanguages: z.array(z.string()).optional(),
+  audioTag: z.string().nullable().optional(),
+  englishInferred: z.boolean().optional(),
   resolution: z.number().int().min(0).nullable(),
   codec: z.string().nullable(),
   hdr: z.boolean(),

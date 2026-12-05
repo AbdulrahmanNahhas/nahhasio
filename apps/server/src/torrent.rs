@@ -144,6 +144,9 @@ struct Choice {
     hdr: bool,
     size_bytes: Option<i64>,
     seeders: Option<u32>,
+    reported_languages: Vec<String>,
+    audio_tag: Option<&'static str>,
+    english_inferred: bool,
 }
 
 async fn discover(
@@ -183,6 +186,7 @@ async fn discover(
         getrandom::fill(&mut token).map_err(|_| UNAVAILABLE)?;
         let id = hex::encode(token);
         let summary = candidate.summary();
+        let (audio_tag, english_inferred) = candidate.audio_hints();
         response.push(Choice {
             id: id.clone(),
             provider: summary.provider,
@@ -191,6 +195,9 @@ async fn discover(
             hdr: summary.hdr,
             size_bytes: summary.size_bytes.and_then(|size| size.try_into().ok()),
             seeders: summary.seeders,
+            reported_languages: summary.reported_languages,
+            audio_tag,
+            english_inferred,
         });
         choices.push((id, candidate));
     }

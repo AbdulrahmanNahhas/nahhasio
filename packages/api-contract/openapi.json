@@ -16764,6 +16764,20 @@
           "provider": {
             "type": "string"
           },
+          "reportedLanguages": {
+            "type": "array",
+            "maxItems": 9,
+            "description": "Provider language hints, not confirmed audio tracks or dub origins.",
+            "items": { "type": "string" }
+          },
+          "audioTag": {
+            "type": ["string", "null"],
+            "description": "Release tag: dubbed or dual-audio, where reported."
+          },
+          "englishInferred": {
+            "type": "boolean",
+            "description": "English inferred from a generic dub or dual-audio release tag, not confirmed."
+          },
           "resolution": {
             "type": ["integer", "null"],
             "minimum": 0

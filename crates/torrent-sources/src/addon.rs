@@ -103,6 +103,38 @@ pub struct Candidate {
 }
 
 impl Candidate {
+    /// Release tags are hints, not verified playback track metadata.
+    pub fn audio_hints(&self) -> (Option<&'static str>, bool) {
+        static TAGS: OnceLock<Regex> = OnceLock::new();
+        static NEGATED: OnceLock<Regex> = OnceLock::new();
+        static FOREIGN: OnceLock<Regex> = OnceLock::new();
+        let text = format!("{} {}", self.label, self.release).replace(['.', '_', '-'], " ");
+        if NEGATED.get_or_init(|| Regex::new(r"(?i)\b(?:no|not|without)\s+(?:english\s+)?(?:dub(?:bed)?|dual\s+audio)\b|\bdub(?:bed)?\s+(?:not\s+available|unavailable)\b").unwrap()).is_match(&text) {
+            return (None, false);
+        }
+        let tags = TAGS.get_or_init(|| Regex::new(r"(?i)\b(dual\s+audio|dub(?:bed)?)\b").unwrap());
+        let mut matches = tags.find_iter(&text);
+        let tag = matches.next().map(|tag| {
+            if tag.as_str().to_lowercase().starts_with("dual")
+                || matches.any(|next| next.as_str().to_lowercase().starts_with("dual"))
+            {
+                "dual-audio"
+            } else {
+                "dubbed"
+            }
+        });
+        let foreign = FOREIGN.get_or_init(|| {
+            let names = "arabic|french|german|spanish|italian|portuguese|russian|korean|chinese|hindi|tamil|telugu|turkish|persian|japanese";
+            Regex::new(&format!(r"(?i)\b(?:{names})\s+dub(?:bed)?\b|\bdub(?:bed)?\s*(?::|in)?\s*(?:{names})\b")).unwrap()
+        });
+        (
+            tag,
+            tag.is_some()
+                && !self.reported_languages.iter().any(|code| code == "en")
+                && !foreign.is_match(&text),
+        )
+    }
+
     pub fn playable(&self) -> bool {
         self.info_hash.is_some()
     }
@@ -331,6 +363,12 @@ fn parse_provider(bytes: &[u8], provider: &str) -> Result<Vec<Candidate>, Error>
             ("ar", ["🇸🇦", "🇪🇬", "ARABIC", "عربي"]),
             ("en", ["🇺🇸", "🇬🇧", "ENGLISH", "إنجليزي"]),
             ("es", ["🇪🇸", "🇲🇽", "SPANISH", "إسباني"]),
+            ("ja", ["🇯🇵", "JAPANESE", "ياباني", "[JPN]"]),
+            ("fr", ["🇫🇷", "FRENCH", "فرنسي", "[FRE]"]),
+            ("de", ["🇩🇪", "GERMAN", "ألماني", "[GER]"]),
+            ("ko", ["🇰🇷", "KOREAN", "كوري", "[KOR]"]),
+            ("zh", ["🇨🇳", "MANDARIN", "صيني", "[CHI]"]),
+            ("hi", ["🇮🇳", "HINDI", "هندي", "[HIN]"]),
         ] {
             if hints.iter().any(|hint| upper.contains(hint)) {
                 languages.push(code.into());
@@ -532,6 +570,23 @@ mod tests {
         assert!(view.get("trackers").is_none());
         assert!(view.get("fileIndex").is_none());
     }
+    #[test]
+    fn generic_dub_is_only_a_hint_and_foreign_or_negated_tags_do_not_imply_english() {
+        for (release, expected) in [
+            ("Dual.Audio", (Some("dual-audio"), true)),
+            ("Arabic Dubbed", (Some("dubbed"), false)),
+            ("DUB: German", (Some("dubbed"), false)),
+            ("No English Dub", (None, false)),
+            ("English Dubbed", (Some("dubbed"), false)),
+        ] {
+            let input = serde_json::json!({"streams":[{
+                "title": release, "infoHash": "a".repeat(40)
+            }]});
+            let candidates = parse(input.to_string().as_bytes()).unwrap();
+            assert_eq!(candidates[0].audio_hints(), expected, "{release}");
+        }
+    }
+
     #[test]
     fn empty_direct_and_malformed_responses_are_distinct() {
         assert!(parse(br#"{"streams":[]}"#).unwrap().is_empty());

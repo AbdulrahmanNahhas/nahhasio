@@ -38,7 +38,8 @@ def addon(root, helper):
                 return
             supplied_hash = "b" * 64 if (root / "unavailable-peers").exists() else info_hash
             streams = [
-                {"infoHash": supplied_hash, "fileIdx": int(index), "name": SECRET, "title": TRACKER, "sources": [f"tracker:{TRACKER}"]},
+                {"infoHash": supplied_hash, "fileIdx": int(index), "name": SECRET,
+                 "title": f"1080p Dual Audio 🇯🇵 {TRACKER}", "sources": [f"tracker:{TRACKER}"]},
                 {"url": "https://example.invalid/private-source"},
             ]
             body = json.dumps({"streams": streams}).encode()
@@ -100,6 +101,11 @@ def check(root, origin):
     assert not (root / "addon-requests").exists(), "Unauthorized access contacted the provider"
     result = request(search, 200, admin)
     assert not result["partial"] and len(result["sources"]) == 2
+    assert all(
+        source["resolution"] == 1080 and source["audioTag"] == "dual-audio"
+        and source["reportedLanguages"] == ["ja"] and source["englishInferred"]
+        for source in result["sources"]
+    ), result
     assert (root / "addon-requests").read_text().endswith("tt1234567:1:1.json\n")
     selection = {**payload, "sourceId": result["sources"][0]["id"]}
     request(endpoint, 204, admin, selection)
