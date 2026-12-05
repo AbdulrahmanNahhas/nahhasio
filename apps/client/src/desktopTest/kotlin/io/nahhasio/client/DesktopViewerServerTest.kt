@@ -1,5 +1,12 @@
 package io.nahhasio.client
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.java.Java
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.api.createClientPlugin
+import io.ktor.http.HttpMethod
+import io.ktor.http.encodedPath
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -667,6 +674,54 @@ class DesktopViewerServerTest {
             openLinkedEpisode(restart = false)
             assertEquals(0.0, viewer.state.value.playbackStart)
         } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+        }
+    }
+
+    @Test
+    fun navigationDoesNotCancelAWatchMutationOrRestoreTheOldPage() = runBlocking {
+        val library = fixtureLibrary()
+        val writing = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val holdWatched = createClientPlugin("HoldWatchedFixture") {
+            onRequest { request, _ ->
+                if (request.method == HttpMethod.Patch && request.url.encodedPath.endsWith("/watched")) {
+                    writing.complete(Unit)
+                    release.await()
+                }
+            }
+        }
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel { _, _ ->
+                HttpClient(Java) {
+                    followRedirects = false
+                    install(HttpTimeout) { requestTimeoutMillis = 10_000 }
+                    install(holdWatched)
+                }
+            }.apply {
+                openLibrary(library)
+                login("resume@demo.local", "demo12345")
+            }
+        }
+        try {
+            val signedIn = viewer.idle()
+            assertNull(signedIn.error)
+            val original = assertNotNull(signedIn.browse.page).items.first { it.work.titleAr == "رسائل الغابة" }
+            withContext(Dispatchers.Main) { viewer.setBrowseWatched(original) }
+            withTimeout(5_000) { writing.await() }
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Home) }
+            withTimeout(10_000) { viewer.state.first { it.home != null && !it.reading } }
+            assertTrue(viewer.state.value.mutating)
+            release.complete(Unit)
+            assertEquals(ViewerDestination.Home, viewer.idle().destination)
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Browse) }
+            val refreshed = viewer.idle()
+            assertNull(refreshed.error)
+            val updated = assertNotNull(refreshed.browse.page).items.first { it.work.id == original.work.id }
+            assertEquals("watched", updated.watchState)
+        } finally {
+            release.complete(Unit)
             withContext(Dispatchers.Main) { viewer.logout() }
             viewer.idle()
         }

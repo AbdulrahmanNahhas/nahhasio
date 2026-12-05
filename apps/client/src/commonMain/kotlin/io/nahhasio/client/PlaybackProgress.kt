@@ -20,7 +20,7 @@ internal data class PlaybackProgress private constructor(val position: Int, val 
 
 /** Only sends the latest sample; retries after conflicts never overwrite another device's changes. */
 internal class PlaybackProgressWriter(
-    private val api: ViewerApi,
+    private val tracking: ViewerTrackingRepository,
     val target: LinkedTarget,
     initial: ViewerUnitState?,
     scope: CoroutineScope,
@@ -37,9 +37,9 @@ internal class PlaybackProgressWriter(
         for (sample in samples) {
             if (sample == sent) continue
             try {
-                val expected = baseline ?: api.workViewerState(target.workId).unit(target) ?: break
+                val expected = baseline ?: tracking.state(target.workId).unit(target) ?: break
                 if (!expected.isReleased) break
-                val result = api.savePlaybackProgress(target, expected, sample)
+                val result = tracking.save(target, expected, sample)
                 baseline = result.unit(target) ?: break
                 sent = sample
                 publish(result)

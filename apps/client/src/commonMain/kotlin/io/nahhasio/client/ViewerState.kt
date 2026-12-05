@@ -1,0 +1,63 @@
+package io.nahhasio.client
+
+import io.nahhasio.client.api.model.CatalogEntry
+import io.nahhasio.client.api.model.CatalogPlanet
+import io.nahhasio.client.api.model.Episode
+import io.nahhasio.client.api.model.FacetCatalog
+import io.nahhasio.client.api.model.HomeFeed
+import io.nahhasio.client.api.model.TorrentSources
+import io.nahhasio.client.api.model.WorkDetail
+
+internal data class WorkRoute(
+    val id: String, val detail: WorkDetail? = null, val episode: Episode? = null,
+    val installmentId: String? = null, val showReleases: Boolean = false, val releasesFromOverview: Boolean = false,
+    val viewing: io.nahhasio.client.api.model.WorkViewerState? = null,
+    val pendingEpisodeId: String? = null,
+    val backFromEpisodeTo: ViewerDestination? = null,
+)
+
+internal data class TorrentPicker(
+    val target: LinkedTarget,
+    val choices: TorrentSources? = null,
+    val selectedId: String? = null,
+    val visible: Boolean = true,
+)
+
+internal data class ViewerState(
+    val library: SavedLibrary? = null,
+    val viewerName: String? = null,
+    val viewerIsAdmin: Boolean = false,
+    val viewerAccountId: String? = null,
+    val browse: BrowseState = BrowseState(),
+    val route: ViewerRoute = ViewerRoute.Page(ViewerDestination.Browse),
+    val history: List<ViewerLocation> = emptyList(),
+    val home: HomeFeed? = null,
+    val homeReleases: List<CatalogEntry> = emptyList(),
+    val episodes: EpisodeDirectoryState = EpisodeDirectoryState(),
+    val calendar: CalendarState = CalendarState(),
+    val planets: List<CatalogPlanet>? = null,
+    val planetQuery: String = "",
+    val directoryOptions: Map<EntityDirectory, DirectoryOptions> = emptyMap(),
+    val entityFacets: Map<Boolean, FacetCatalog> = emptyMap(),
+    val entityWorks: EntityWorksState? = null,
+    val work: WorkRoute? = null,
+    val playback: ServerPlayback? = null,
+    val playbackProvider: String? = null,
+    val playbackStart: Double = 0.0,
+    val progressNotice: ViewerError? = null,
+    val torrent: TorrentPicker? = null,
+    val preparingTorrent: Boolean = false,
+    val reading: Boolean = false,
+    val mutating: Boolean = false,
+    val error: ViewerError? = null,
+    val workInfo: WorkInfoSheet? = null,
+) {
+    val busy get() = reading || mutating
+    val destination get() = route.destination
+    val canGoBack get() = workInfo != null || work != null || history.isNotEmpty()
+    val location get() = ViewerLocation(route, work)
+    fun rememberLocation() = (history + location).takeLast(16)
+    fun directory(directory: EntityDirectory) = directoryOptions[directory] ?: directory.options()
+    fun entities(directory: EntityDirectory, includeHidden: Boolean) =
+        entityFacets[includeHidden]?.groups?.firstOrNull { it.key == directory.facet }?.options.orEmpty()
+}
