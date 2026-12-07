@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Start the Compose Hot Reload session against Shadow's persistent local catalog.
+# Development only: packaged and release builds never apply this plugin.
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+state=${NAHHASIO_COMPOSE_HOT_STATE:-$root/.devenv/state/compose-hot}
+build="$state/build"
+jbr_home=${NAHHASIO_JBR_HOME:?Use devenv --profile compose shell -- nahhasio-compose-hot}
+
+mkdir -p "$state" "$build"
+
+# One hot session per checkout. A second session would attach to the same
+# orchestration state and fight over the same window.
+exec 9>"$state/session.lock"
+if ! flock -n 9; then
+  echo "Another Compose Hot Reload session owns $state/session.lock." >&2
+  exit 1
+fi
+
+# Keep the canonical linked-file playback proof: the hot session must not
+# silently become a weaker review surface than nahhasio-compose-local.
+bash "$root/bin/build-compose-player" "$state/libnahhasio-playback-proof.so"
+
+cd "$root/apps/client"
+# The JetBrains recompiler inherits these settings when it invokes ./gradlew.
+export NAHHASIO_COMPOSE_HOT=1 NAHHASIO_COMPOSE_BUILD_DIR="$build"
+export GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.projectcachedir=\"$state/reload-cache\""
+export XDG_CONFIG_HOME="$state/config"
+# Explicit reload mode; keep Gradle's long-lived launcher cache separate from recompiles.
+exec env -u LC_ALL LC_NUMERIC=C \
+  NAHHASIO_COMPOSE_PROOF_LIBRARY="$state/libnahhasio-playback-proof.so" \
+  ./gradlew --no-daemon --console=plain --project-cache-dir "$state/launch-cache" \
+  -Pcompose.reload.devToolsHeadless=true \
+  -Pcompose.reload.jbr.binary="$jbr_home/bin/java" \
+  hotRunDesktop --no-auto --args=--local-catalog

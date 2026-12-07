@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# MCP stdio bridge for Compose Hot Reload, started by OpenCode.
+# The MCP transport owns stdout, so devenv's banner goes to stderr and the
+# server writes its JSON-RPC stream to the inherited stdout kept on fd 3.
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+exec 3>&1
+exec devenv --profile compose shell -- bash -c '
+  set -euo pipefail
+  state=${NAHHASIO_COMPOSE_HOT_STATE:-$PWD/.devenv/state/compose-hot}
+  jbr_home=${NAHHASIO_JBR_HOME:?JetBrains Runtime missing from compose profile}
+  mkdir -p "$state"
+  export NAHHASIO_COMPOSE_HOT=1 NAHHASIO_COMPOSE_BUILD_DIR="$state/build"
+  cd apps/client
+  # With headless tools disabled the MCP only needs the running app pidfile.
+  exec flock -n -E 75 "$state/mcp.lock" \
+    ./gradlew --no-daemon --quiet --console=plain --project-cache-dir "$state/mcp-cache" \
+    -Pcompose.reload.jbr.binary="$jbr_home/bin/java" \
+    -Pcompose.reload.mcp.headlessToolsEnabled=false \
+    hotMcpServerDesktop >&3
+' 1>&2

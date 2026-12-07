@@ -1,8 +1,11 @@
+import org.gradle.kotlin.dsl.withGroovyBuilder
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose)
+    alias(libs.plugins.compose.hot.reload) apply false
     alias(libs.plugins.openapi)
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.android.application) apply false
@@ -11,6 +14,27 @@ plugins {
 val androidEnabled = findProject(":androidApp") != null
 if (androidEnabled) apply(plugin = "com.android.kotlin.multiplatform.library")
 
+if (providers.environmentVariable("NAHHASIO_COMPOSE_HOT").orNull == "1") {
+    check(!androidEnabled) { "Nahhasio Hot Reload is desktop-only." }
+    apply(plugin = "org.jetbrains.compose.hot-reload")
+    // Hot Reload registers the MCP task during its deferred configuration.
+    afterEvaluate {
+        afterEvaluate {
+            tasks.named("hotMcpServerDesktop") {
+                // In 1.3.0 the task prepares a headless classpath even with
+                // headless tools off. That preparation wipes live hot classes.
+                @Suppress("UNCHECKED_CAST")
+                val headlessArgFile = withGroovyBuilder { getProperty("headlessArgFile") } as Property<String>
+                headlessArgFile.set(layout.buildDirectory.file("run/unused-headless.argfile").map { it.asFile.path })
+                setDependsOn(emptyList<Any>())
+            }
+        }
+    }
+}
+
+providers.environmentVariable("NAHHASIO_COMPOSE_BUILD_DIR").orNull?.let {
+    layout.buildDirectory.set(file(it))
+}
 val generatedContract = layout.buildDirectory.dir("generated/nahhasio-contract")
 val openApi = layout.projectDirectory.file("../../packages/api-contract/openapi.json")
 openApiGenerate {
@@ -132,11 +156,13 @@ val reviewRuntime = providers.environmentVariable("NAHHASIO_COMPOSE_REVIEW_RUNTI
 val desktopArchive = tasks.named<Jar>("desktopJar").flatMap { it.archiveFile }
 val buildRoot = layout.buildDirectory
 tasks.withType<JavaExec>().configureEach {
-    if (name != "run") return@configureEach
+    // Hot reload launches the same window, so it needs the same Niri workaround as `run`.
+    val launchesClient = name == "run" || this is org.jetbrains.compose.reload.gradle.AbstractComposeHotRun
+    if (!launchesClient) return@configureEach
     if (niriDesktop.orNull == true && "_JAVA_AWT_WM_NONREPARENTING" !in environment) {
         environment("_JAVA_AWT_WM_NONREPARENTING", "1")
     }
-    if (reviewRuntime.isPresent) {
+    if (name == "run" && reviewRuntime.isPresent) {
         dependsOn("desktopJar")
         val snapshot = file(reviewRuntime.get()).resolve("nahhasio-desktop.jar")
         doFirst {

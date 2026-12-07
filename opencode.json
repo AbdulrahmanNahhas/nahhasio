@@ -1,0 +1,14 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "compose-hot-reload": {
+        "type": "local",
+        "command": ["bash", "bin/nahhasio-compose-mcp"],
+        "cwd": ".",
+        "protocol": "legacy",
+        "timeout": 120000
+      }
+    }
+  }
+}

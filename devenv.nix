@@ -171,11 +171,18 @@
     scripts.nahhasio-compose-local.exec = ''
       exec bash "${config.devenv.root}/bin/nahhasio-compose-playback-proof" --local-catalog
     '';
+    # Hot reload needs the JetBrains Runtime, not the plain JDK toolchain.
+    scripts.nahhasio-compose-hot.exec = ''
+      exec bash "${config.devenv.root}/bin/nahhasio-compose-hot" "$@"
+    '';
     packages = [
       pkgs.jdk21
       pkgs.gradle_9
+      pkgs.util-linux
     ];
     env.JAVA_HOME = "${pkgs.jdk21}/lib/openjdk";
+    # Development-only runtime for Compose Hot Reload; never packaged.
+    env.NAHHASIO_JBR_HOME = "${pkgs.jetbrains.jdk}/lib/openjdk";
     # Skiko loads its bundled JNI library at runtime, outside Nix's ELF fixups.
     env.LD_LIBRARY_PATH = lib.makeLibraryPath [
       pkgs.libglvnd
