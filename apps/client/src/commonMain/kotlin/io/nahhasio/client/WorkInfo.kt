@@ -337,20 +337,26 @@ private fun WorkMetadata(detail: WorkDetail, model: ViewerViewModel) {
         val uri = LocalUriHandler.current
         MetadataHeading("الجوائز والتكريمات", ViewerGlyph.Award)
         Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, viewerLine), color = Color.Transparent) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 detail.awards.forEachIndexed { index, award ->
                     if (index > 0) HorizontalDivider(color = viewerLine)
                     val organization = award.organizationName.ifBlank { award.organization?.nameAr.orEmpty() }
                     val category = award.awardCategory?.nameAr?.takeIf(String::isNotBlank) ?: award.category
                     val source = releaseReference(award.sourceUrl) ?: releaseReference(award.ceremony?.sourceUrl)
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(organization.ifBlank { "تكريم" }, style = MaterialTheme.typography.titleMedium)
-                        if (category.isNotBlank()) Text(category, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(category.ifBlank { organization.ifBlank { "تكريم" } }, style = MaterialTheme.typography.titleMedium)
+                                if (category.isNotBlank() && organization.isNotBlank()) Text(organization,
+                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            source?.let { WorkIconButton("مصدر التكريم", ViewerGlyph.External,
+                                { runCatching { uri.openUri(it) } }, Modifier.size(ViewerSurfaceTokens.touchTarget)) }
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             WorkTags(listOfNotNull(if (award.result.value == "winner") "فائز" else "مرشّح",
                                 "تكريم بارز".takeIf { award.isFeatured }, (award.year ?: award.ceremony?.year)?.toString(),
                                 detail.installments.firstOrNull { it.id == award.installmentId }?.displayTitle()), compact = true)
-                            source?.let { WorkButton("مصدر التكريم", ViewerGlyph.External, { runCatching { uri.openUri(it) } }) }
                         }
                         award.notes?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }

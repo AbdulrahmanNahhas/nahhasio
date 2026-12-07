@@ -18,19 +18,19 @@ import dev.chrisbanes.haze.glass.hazeGlass
 internal val LocalDetailGlass = compositionLocalOf<HazeState?> { null }
 
 @Composable
-internal fun Modifier.viewerGlass(haze: HazeState?, shape: RoundedCornerShape): Modifier {
+internal fun Modifier.viewerGlass(haze: HazeState?, shape: RoundedCornerShape, outlined: Boolean = true): Modifier {
     val fallback = Color(0xE631333E)
-    val style = remember(shape) {
+    val style = remember(shape, outlined) {
         GlassStyle.regular.then {
             shape(shape)
             tint(Color(0x77262835))
             fallbackColor(fallback)
             optics { copy(refractionStrength = .55f) }
             specularIntensity(.24f)
-            rimHighlight(.26f, 1.dp, .45f)
+            rimHighlight(if (outlined) .26f else .10f, 1.dp, .45f)
         }
     }
     return clip(shape)
         .then(if (haze == null) Modifier.background(fallback) else Modifier.hazeGlass(HazeInput.Sources(haze), style))
-        .border(1.dp, Color.White.copy(alpha = .21f), shape)
+        .then(if (outlined) Modifier.border(1.dp, Color.White.copy(alpha = .21f), shape) else Modifier)
 }

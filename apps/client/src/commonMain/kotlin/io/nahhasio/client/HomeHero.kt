@@ -7,11 +7,12 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -30,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -65,6 +67,7 @@ internal fun HomeHero(
     }
 
     val bg = MaterialTheme.colorScheme.background
+    val inlineControls = layout.width < 850.dp
     val bottomInset = if (layout.narrow || layout.short) 18.dp else 32.dp
     val artHeight = when {
         layout.short -> 350.dp
@@ -150,9 +153,9 @@ internal fun HomeHero(
                     Text("عرض التفاصيل")
                 }
             }
-            if (layout.narrow && items.size > 1) HomeHeroControls(items, current, paused, { index = it }, { paused = !paused })
+            if (inlineControls && items.size > 1) HomeHeroControls(items, current, paused, { index = it }, { paused = !paused })
         }
-        if (!layout.narrow && items.size > 1) {
+        if (!inlineControls && items.size > 1) {
             Box(Modifier.align(Alignment.BottomEnd).padding(horizontal = layout.gutter).padding(bottom = bottomInset)) {
                 HomeHeroControls(items, current, paused, { index = it }, { paused = !paused })
             }
@@ -164,31 +167,38 @@ internal fun HomeHero(
 private fun HomeHeroControls(
     items: List<WorkSummary>, current: Int, paused: Boolean, select: (Int) -> Unit, toggle: () -> Unit,
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.background(Color(0x88232328), CircleShape).border(1.dp, Color.White.copy(alpha = .24f), CircleShape)
-            .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val height = 48.dp
+    Surface(shape = CircleShape, color = Color(0xBA232328),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .24f))) {
+    Row(Modifier.height(height), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             items.forEachIndexed { i, item ->
                 val width by animateDpAsState(if (i == current) 20.dp else 6.dp,
                     spring(dampingRatio = .71f, stiffness = 520f), label = "Featured indicator width")
                 val opacity by animateFloatAsState(if (i == current) 1f else .42f, label = "Featured indicator opacity")
                 val source = remember { MutableInteractionSource() }
-                IconButton(onClick = { select(i) }, interactionSource = source, modifier = Modifier.size(26.dp, 36.dp)
-                    .viewerButtonMotion(source).pointerHoverIcon(PointerIcon.Hand).semantics {
+                val dotFocused by source.collectIsFocusedAsState()
+                val dotHovered by source.collectIsHoveredAsState()
+                Box(Modifier.size(25.dp, height).hoverable(source)
+                    .clickable(source, indication = null, role = Role.Button, onClick = { select(i) })
+                    .pointerHoverIcon(PointerIcon.Hand).semantics {
                         contentDescription = catalogTitle(item, null, false)
                         selected = i == current
-                    }) {
+                    }, contentAlignment = Alignment.Center) {
                     Box(Modifier.width(width).height(5.dp)
-                        .graphicsLayer { alpha = opacity }.background(Color.White, CircleShape))
+                        .graphicsLayer { alpha = if (dotFocused || dotHovered) 1f else opacity }
+                        .background(Color.White, CircleShape))
                 }
             }
         }
         val source = remember { MutableInteractionSource() }
-        IconButton(onClick = toggle, interactionSource = source, modifier = Modifier.size(36.dp)
-            .viewerButtonMotion(source).background(if (paused) Color(0xC4444050) else Color(0x88232328), CircleShape)
-            .border(1.dp, Color.White.copy(alpha = .24f), CircleShape).pointerHoverIcon(PointerIcon.Hand).semantics {
+        VerticalDivider(Modifier.height(20.dp), color = Color.White.copy(alpha = .19f))
+        IconButton(onClick = toggle, interactionSource = source, modifier = Modifier.size(42.dp, height)
+            .viewerButtonMotion(source).pointerHoverIcon(PointerIcon.Hand).semantics {
                 contentDescription = if (paused) "تشغيل التبديل التلقائي" else "إيقاف التبديل التلقائي"
             }) {
             ViewerIcon(if (paused) ViewerGlyph.Play else ViewerGlyph.Pause, Color.White, Modifier.size(16.dp))
         }
+    }
     }
 }

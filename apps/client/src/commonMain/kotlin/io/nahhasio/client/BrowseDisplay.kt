@@ -31,7 +31,7 @@ internal data class BrowseDisplay(
     val tableOptions: CardDisplay = CardDisplay(),
 ) {
     val card: CardDisplay get() = cardViews[artwork] ?: when (artwork) {
-        CardArtwork.Poster -> CardDisplay(title = false, metadata = false, status = false)
+        CardArtwork.Poster -> CardDisplay(density = CardDensity.Comfortable, title = false, metadata = false, status = false)
         CardArtwork.Banner -> CardDisplay()
         CardArtwork.Logo -> CardDisplay(density = CardDensity.Comfortable, borderless = true)
     }
@@ -40,8 +40,9 @@ internal data class BrowseDisplay(
     fun editTable(update: CardDisplay.() -> CardDisplay) = copy(tableOptions = tableOptions.update())
 
     fun cardWidth(layout: ViewerLayout) = when (artwork) {
-        CardArtwork.Poster -> layout.posterMinWidth + (if (layout.narrow) 0.dp else 20.dp) +
-            if (card.density == CardDensity.Compact) 0.dp else 34.dp
+        CardArtwork.Poster -> if (layout.narrow) {
+            if (card.density == CardDensity.Compact) 105.dp else 148.dp
+        } else layout.posterMinWidth + 20.dp + if (card.density == CardDensity.Compact) 0.dp else 34.dp
         CardArtwork.Banner -> if (layout.narrow) {
             if (card.density == CardDensity.Compact) 148.dp else 240.dp
         } else {
@@ -60,14 +61,14 @@ internal data class BrowseDisplay(
         fun count(width: Dp) =
             (withGap / (width + layout.posterGap)).toInt().coerceAtLeast(1)
         val columns = count(cardWidth(layout))
-        if (card.density == CardDensity.Compact) return columns
+        if (card.density == CardDensity.Compact || (layout.narrow && artwork == CardArtwork.Poster)) return columns
         val compactWidth = editCard { copy(density = CardDensity.Compact) }.cardWidth(layout)
         return minOf(columns, (count(compactWidth) - 1).coerceAtLeast(1))
     }
 
-    fun singleColumnWidth(layout: ViewerLayout) = when {
+    fun singleColumnWidth(layout: ViewerLayout) = minOf((layout.width - layout.gutter * 2).coerceAtLeast(0.dp), when {
         card.density == CardDensity.Compact -> cardWidth(layout)
         artwork == CardArtwork.Poster -> maxOf(230.dp, cardWidth(layout))
         else -> cardWidth(layout)
-    }
+    })
 }

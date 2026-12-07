@@ -1,0 +1,16 @@
+package io.nahhasio.client
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
+
+/** Shared dimensions for dense controls and layered viewer surfaces. */
+internal object ViewerSurfaceTokens {
+    val compactGap = 6.dp
+    val controlGap = 10.dp
+    val inset = 14.dp
+    val touchTarget = 44.dp
+    val card = RoundedCornerShape(14.dp)
+    val panelRadius = 20.dp
+    const val enterMillis = 220
+    const val exitMillis = 160
+}
