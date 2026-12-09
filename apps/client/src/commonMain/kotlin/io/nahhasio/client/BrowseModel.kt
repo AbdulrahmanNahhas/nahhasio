@@ -43,11 +43,20 @@ internal enum class BrowseGroup(val value: String?, val label: String) {
 
 internal data class BrowseFacet(val key: String, val include: List<String> = emptyList(), val exclude: List<String> = emptyList())
 
+internal enum class BrowseCriterion(val key: String, val label: String) {
+    Story("story", "القصة"), Characters("characters", "الشخصيات"), Depth("depth", "العمق"),
+    WorldBuilding("worldBuilding", "بناء العالم"), Originality("originality", "الأصالة"), Craft("craft", "الإتقان"),
+}
+
 internal data class BrowseFilters(
     val facets: List<BrowseFacet> = emptyList(), val minimumRating: Int = 0, val maximumRating: Int = 10,
+    val minimumScores: Map<BrowseCriterion, Int> = emptyMap(),
 ) {
-    val count get() = facets.sumOf { it.include.size + it.exclude.size } +
-        if (minimumRating > 0 || maximumRating < 10) 1 else 0
+    val ratingCount: Int get() = minimumScores.count { it.value > 0 } + (if (minimumRating > 0 || maximumRating < 10) 1 else 0)
+    val count: Int get() = facets.sumOf { it.include.size + it.exclude.size } + ratingCount
+
+    fun withScore(criterion: BrowseCriterion, value: Int) =
+        copy(minimumScores = if (value <= 0) minimumScores - criterion else minimumScores + (criterion to value.coerceAtMost(10)))
 
     fun withFacet(key: String, value: String, excluded: Boolean): BrowseFilters {
         val current = facets.find { it.key == key } ?: BrowseFacet(key)

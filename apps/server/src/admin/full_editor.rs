@@ -49,7 +49,10 @@ async fn call(
     headers: HeaderMap,
     Json(input): Json<Call>,
 ) -> Result<Response, super::Error> {
-    if !planets::Request::handles(&input.operation) && !editor::handles(&input.operation) {
+    if !planets::Request::handles(&input.operation)
+        && !editor::handles(&input.operation)
+        && !editor::context::handles(&input.operation)
+    {
         return Err(super::Error(
             StatusCode::BAD_REQUEST,
             "عملية محرر غير صالحة.",
@@ -92,8 +95,9 @@ async fn execute(
     } else {
         None
     };
+    let contextual = editor::context::handles(&input.operation);
     let writes = planet.as_ref().map_or_else(
-        || editor::writes(&input.operation),
+        || editor::writes(&input.operation) || editor::context::writes(&input.operation),
         planets::Request::writes,
     );
     let mut tx = state.pool.begin().await.map_err(|_| {
@@ -127,6 +131,16 @@ async fn execute(
     };
     let result = if let Some(planet) = planet {
         planets::execute(&mut tx, planet, actor.as_deref()).await
+    } else if contextual {
+        editor::context::execute(
+            &mut tx,
+            &input.operation,
+            input.data,
+            actor.as_deref(),
+            account_id,
+            state.secret.as_ref(),
+        )
+        .await
     } else {
         editor::execute(
             &mut tx,

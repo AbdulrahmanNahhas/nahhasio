@@ -5,11 +5,18 @@ ARG DENO_IMAGE=ghcr.io/denoland/deno:bin-2.9.7
 FROM ${DENO_IMAGE} AS deno
 FROM ${RUST_IMAGE} AS build
 WORKDIR /build
+RUN apt-get update && apt-get install --yes --no-install-recommends \
+    cmake curl libboost-dev libssl-dev ninja-build pkg-config python3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY packaging/build-libtorrent.sh packaging/build-libtorrent.sh
+COPY packaging/flatpak/io.nahhasio.Linux.json packaging/flatpak/io.nahhasio.Linux.json
+RUN NAHHASIO_NATIVE_ROOT=/opt/nahhasio-native bash packaging/build-libtorrent.sh
+ENV PKG_CONFIG_PATH=/opt/nahhasio-native/lib/pkgconfig
 COPY . .
-RUN cargo build --release --locked -p nahhasio-server -p nahhasio-cli
+RUN cargo build --release --locked -p nahhasio-server -p nahhasio-cli --features nahhasio-server/torrent-playback
 
 FROM ${RUNTIME_IMAGE}
-RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates curl ffmpeg python3-venv \
+RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates curl ffmpeg libssl3 libstdc++6 python3-venv \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 nahhasio && useradd --uid 10001 --gid 10001 --no-create-home nahhasio
 COPY --from=deno /deno /usr/local/bin/deno
@@ -19,6 +26,8 @@ ENV PATH="/opt/yt-dlp/bin:${PATH}"
 COPY --from=build /build/target/release/nahhasio-media-worker /usr/local/bin/nahhasio-media-worker
 COPY --from=build /build/target/release/nahhasio-server /usr/local/bin/nahhasio-server
 COPY --from=build /build/target/release/nahhasio /usr/local/bin/nahhasio
+COPY --from=build /opt/nahhasio-native/lib/libtorrent-rasterbar.so* /usr/local/lib/
+RUN ldconfig && ldd /usr/local/bin/nahhasio-server | grep 'libtorrent-rasterbar.*=> /usr/local/lib/'
 USER 10001:10001
 ENV NAHHASIO_BIND=0.0.0.0:8443 \
     NAHHASIO_MEDIA_ROOT=/var/lib/nahhasio/artwork/uploads \

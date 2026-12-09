@@ -462,42 +462,8 @@ private fun ScheduleEvent(
     val bitmap by rememberCatalogBitmap(item.poster, 320, model, decodeImage)
     val liftArtwork = entries.firstOrNull { it.isEpisode }?.viewing?.artwork ?: item.work?.banner ?: item.poster
     val episodes = entries.filter { it.isEpisode }
-    val (pending, lift) = rememberCardLiftPress {
-        if (!busy && bounds.height > 0) overlay?.show(CardLift(
-            token, bounds.pressedCardBounds(), 16f / 9f, 520.dp,
-            item.calendarWorkTitle, listOfNotNull(date?.calendarLabel(), item.installmentTitle).joinToString(" · "),
-            entries.map { entry -> CardLiftAction(
-                if (entry.isEpisode) releaseEpisodeLabel(entry) else "عرض الإصدار",
-                if (entry.isEpisode) ViewerGlyph.Episodes else ViewerGlyph.Layers,
-                watched = entry.viewing?.isPlayed == true,
-            ) { model.openCalendarEntry(entry) } },
-            { focus.requestFocus() },
-        ) {
-            val cover by rememberCatalogBitmap(liftArtwork, 640, model, decodeImage)
-            CalendarEventCover(item, cover, it.fillMaxSize())
-        })
-    }
-    val scale by animateFloatAsState(if (pending) cardLiftPressScale else if (!busy && hovered) 1.015f else 1f, tween(145))
-    val fill by animateColorAsState(if (hovered || keyboardFocus) MaterialTheme.colorScheme.surfaceVariant
-        else MaterialTheme.colorScheme.surface)
-    Surface(Modifier.fillMaxWidth().onGloballyPositioned {
-        bounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
-    }.graphicsLayer {
-        alpha = if (overlay?.isLifted(token) == true) 0f else 1f
-        scaleX = scale
-        scaleY = scale
-    }.viewerButtonMotion(interaction, enabled = !busy)
-        .focusRequester(focus).onPreviewKeyEvent {
-            if (!busy && it.type == KeyEventType.KeyDown && (it.key == Key.Menu || (it.key == Key.F10 && it.isShiftPressed))) {
-                lift()
-                true
-            } else false
-        }.then(if (!busy) Modifier.pointerHoverIcon(PointerIcon.Hand).cardSecondaryClick(lift) else Modifier)
-        .clip(shape).hoverable(interaction, enabled = !busy)
-        .combinedClickable(interactionSource = interaction, indication = null, enabled = !busy, role = Role.Button,
-            onLongClickLabel = "خيارات الموعد", onLongClick = lift, onClick = open),
-        shape = shape, color = fill, border = if (keyboardFocus) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 126.dp), contentAlignment = Alignment.Center) {
+    val face: @Composable (Modifier, Boolean) -> Unit = { modifier, interactive ->
+        Box(modifier.fillMaxWidth().heightIn(min = 126.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.matchParentSize()) {
                 Box(Modifier.align(Alignment.CenterStart).width(72.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center) {
@@ -531,11 +497,51 @@ private fun ScheduleEvent(
                 if (episodes.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     episodes.forEachIndexed { index, episode ->
-                        CalendarEpisodeChip(episode, index + 1, episodes.size > 1, !busy) { model.openCalendarEntry(episode) }
+                        CalendarEpisodeChip(episode, index + 1, episodes.size > 1, interactive && !busy) { if (interactive) model.openCalendarEntry(episode) }
                     }
                 }
             }
         }
+    }
+    val (pending, lift) = rememberCardLiftPress {
+        if (!busy && bounds.height > 0) overlay?.show(CardLift(
+            token, bounds.pressedCardBounds(), 16f / 9f, 520.dp,
+            item.calendarWorkTitle, listOfNotNull(date?.calendarLabel(), item.installmentTitle).joinToString(" · "),
+            entries.map { entry -> CardLiftAction(
+                if (entry.isEpisode) releaseEpisodeLabel(entry) else "عرض الإصدار",
+                if (entry.isEpisode) ViewerGlyph.Episodes else ViewerGlyph.Layers,
+                watched = entry.viewing?.isPlayed == true,
+            ) { model.openCalendarEntry(entry) } },
+            { focus.requestFocus() },
+            reframeFrom = { modifier -> Surface(modifier, shape = shape, color = MaterialTheme.colorScheme.surface) {
+                face(Modifier.fillMaxSize(), false)
+            } },
+        ) {
+            val cover by rememberCatalogBitmap(liftArtwork, 1280, model, decodeImage)
+            CalendarEventCover(item, cover, it.fillMaxSize())
+        })
+    }
+    val scale by animateFloatAsState(if (pending) cardLiftPressScale else if (!busy && hovered) 1.015f else 1f, tween(145))
+    val fill by animateColorAsState(if (hovered || keyboardFocus) MaterialTheme.colorScheme.surfaceVariant
+        else MaterialTheme.colorScheme.surface)
+    Surface(Modifier.fillMaxWidth().onGloballyPositioned {
+        bounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
+    }.graphicsLayer {
+        alpha = if (overlay?.isLifted(token) == true) 0f else 1f
+        scaleX = scale
+        scaleY = scale
+    }.viewerButtonMotion(interaction, enabled = !busy)
+        .focusRequester(focus).onPreviewKeyEvent {
+            if (!busy && it.type == KeyEventType.KeyDown && (it.key == Key.Menu || (it.key == Key.F10 && it.isShiftPressed))) {
+                lift()
+                true
+            } else false
+        }.then(if (!busy) Modifier.pointerHoverIcon(PointerIcon.Hand).cardSecondaryClick(lift) else Modifier)
+        .clip(shape).hoverable(interaction, enabled = !busy)
+        .combinedClickable(interactionSource = interaction, indication = null, enabled = !busy, role = Role.Button,
+            onLongClickLabel = "خيارات الموعد", onLongClick = lift, onClick = open),
+        shape = shape, color = fill, border = if (keyboardFocus) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null) {
+        face(Modifier, true)
     }
 }
 
@@ -571,12 +577,14 @@ private fun releaseEpisodeLabel(episode: ReleaseEntry): String {
 @Composable
 private fun CalendarEventCover(item: ReleaseEntry, bitmap: ImageBitmap?, modifier: Modifier) {
     Surface(modifier, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Box(contentAlignment = Alignment.Center) {
-            if (bitmap != null) {
-                Image(bitmap, null, Modifier.matchParentSize().background(Color(0xFF141319)), contentScale = ContentScale.Fit)
-            } else {
-                ViewerIcon(if (item.isEpisode) ViewerGlyph.Episodes else ViewerGlyph.Calendar,
-                    MaterialTheme.colorScheme.onSurfaceVariant, Modifier.align(Alignment.Center).size(36.dp))
+        androidx.compose.animation.Crossfade(bitmap, Modifier.fillMaxSize(), tween(180), label = "Calendar still") { image ->
+            Box(Modifier.fillMaxSize().background(Color(0xFF141319)), contentAlignment = Alignment.Center) {
+                if (image != null) {
+                    Image(image, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
+                } else {
+                    ViewerIcon(if (item.isEpisode) ViewerGlyph.Episodes else ViewerGlyph.Calendar,
+                        MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(36.dp))
+                }
             }
         }
     }

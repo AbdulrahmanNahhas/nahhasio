@@ -93,6 +93,77 @@ fn candidate(
     let (width, height, language) = metadata;
     json!({"provider":provider,"externalId":id.as_str().map(str::to_owned).unwrap_or_else(||id.to_string()),"role":role,"downloadUrl":url,"previewUrl":preview,"matchLabel":label,"width":width,"height":height,"language":language})
 }
+pub(super) async fn context_portraits(kind: &str, query: &str) -> Result<Value> {
+    let (path, key, role) = if kind == "person" {
+        ("/search/person", "profile_path", "profile")
+    } else {
+        ("/search/company", "logo_path", "logo")
+    };
+    let params = [
+        ("query", query.to_owned()),
+        ("include_adult", "false".into()),
+    ];
+    let search = match tmdb(path, &params).await {
+        Ok(value) if !value.is_null() => value,
+        _ => return Ok(json!({"candidates":[],"warnings":["اقتراحات TMDB غير متاحة حاليًا."]})),
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    let mut candidates = Vec::new();
+    for row in array(&search["results"]).iter().take(12) {
+        if row["adult"] == true {
+            continue;
+        }
+        let url = image_url(&row[key], "original");
+        if !url.is_null() && seen.insert(url.to_string()) {
+            candidates.push(candidate(
+                "tmdb",
+                row["id"].clone(),
+                role,
+                url,
+                image_url(&row[key], "w500"),
+                row["name"].clone(),
+                (Value::Null, Value::Null, Value::Null),
+            ));
+        }
+        if candidates.len() >= 16 {
+            break;
+        }
+        if let Some(id) = row["id"].as_u64().filter(|id| *id > 0)
+            && candidates.len() < 10
+            && normalized(text(row, "name")) == normalized(query)
+        {
+            let resource = if kind == "person" {
+                "person"
+            } else {
+                "company"
+            };
+            let Ok(results) = tmdb(&format!("/{resource}/{id}/images"), &[]).await else {
+                continue;
+            };
+            let rows = if kind == "person" {
+                "profiles"
+            } else {
+                "logos"
+            };
+            for image in array(&results[rows]).iter().take(8) {
+                let url = image_url(&image["file_path"], "original");
+                if !url.is_null() && seen.insert(url.to_string()) {
+                    candidates.push(candidate(
+                        "tmdb",
+                        json!(id),
+                        role,
+                        url,
+                        image_url(&image["file_path"], "w500"),
+                        row["name"].clone(),
+                        (image["width"].clone(), image["height"].clone(), Value::Null),
+                    ));
+                }
+            }
+        }
+    }
+    candidates.truncate(16);
+    Ok(json!({"candidates":candidates,"warnings":[]}))
+}
 async fn tmdb_art(input: &Value) -> Result<(Vec<Value>, Value)> {
     let kind = input["kind"].as_str().unwrap_or("animated-movie");
     let movie = kind.ends_with("movie");

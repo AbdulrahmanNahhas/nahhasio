@@ -45,24 +45,22 @@ import java.nio.file.Path
 
 internal object NativeProof {
     external fun openMedia(source: DesktopMediaSource, size: Long): Long
-    external fun frame(handle: Long): ByteArray?
+    external fun frameSized(handle: Long, width: Int, height: Int): ByteArray?
+    external fun videoInfo(handle: Long): String?
     // Sample on the same thread of execution as frame(), which drains mpv events.
     external fun status(handle: Long): DoubleArray
     external fun control(handle: Long, action: Int)
     external fun setPlaybackOption(handle: Long, speed: Boolean, value: Double)
+    external fun setCaptionStyle(handle: Long, size: Int, delayMs: Int, yellow: Boolean, bold: Boolean)
     external fun seek(handle: Long, seconds: Double)
     external fun tracks(handle: Long): Array<String?>?
     external fun selectTrack(handle: Long, subtitle: Boolean, id: Int)
-    external fun raiseSubtitles(handle: Long, raised: Boolean)
     external fun close(handle: Long)
 }
 
-private const val WIDTH = 640
-private const val HEIGHT = 360
-private val frameInfo = ImageInfo(WIDTH, HEIGHT, ColorType.RGB_888X, ColorAlphaType.OPAQUE)
-
-internal fun frameImage(pixels: ByteArray): ImageBitmap =
-    SkiaImage.makeRaster(frameInfo, pixels, WIDTH * 4).use { it.toComposeImageBitmap() }
+internal fun frameImage(pixels: ByteArray, width: Int = 640, height: Int = 360): ImageBitmap =
+    SkiaImage.makeRaster(ImageInfo(width, height, ColorType.RGB_888X, ColorAlphaType.OPAQUE), pixels, width * 4)
+        .use { it.toComposeImageBitmap() }
 
 private data class ProofFrame(val image: ImageBitmap, val signature: Int)
 

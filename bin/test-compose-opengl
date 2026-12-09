@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Measure visible framebuffer changes without touching the ongoing desktop review.
+set -euo pipefail
+if [[ $# -gt 1 || $# -eq 1 && "$1" != --require-hwdec && "$1" != --software-decode ]]; then
+  echo 'Usage: bash bin/test-compose-opengl [--require-hwdec | --software-decode]' >&2
+  exit 2
+fi
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/nahhasio-compose-gl.XXXXXXXX")"
+trap 'rm -rf -- "$scratch"' EXIT
+cc -std=c11 -O2 -Wall -Wextra -Werror \
+  $(pkg-config --cflags egl gl mpv) apps/client/src/desktopMain/native/playback_gl_probe.c \
+  $(pkg-config --libs egl gl mpv) -o "$scratch/probe"
+ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=30 -t 10 \
+  -c:v libx264 -pix_fmt yuv420p "$scratch/motion.mp4"
+env -u LC_ALL LC_NUMERIC=C "$scratch/probe" "$scratch/motion.mp4" "$@"

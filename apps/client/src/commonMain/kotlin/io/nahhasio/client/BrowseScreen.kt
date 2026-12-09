@@ -252,22 +252,20 @@ private fun BrowseHeader(
                     BrowseViewSelector(options.view) { changeOptions(options.copy(view = it)) }
                 }
             }
-            if (options.watch != BrowseWatch.All || options.releasedOnly || options.publicOnly) {
+            if (options.watch != BrowseWatch.All || options.releasedOnly || options.publicOnly || options.filters.count > 0) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Text(listOfNotNull(options.watch.label.takeIf { options.watch != BrowseWatch.All },
+                    val labels = listOfNotNull(options.watch.label.takeIf { options.watch != BrowseWatch.All },
                             "صدر بالفعل".takeIf { options.releasedOnly },
-                            "الأعمال العامة".takeIf { options.publicOnly }).joinToString(" · "),
+                            "الأعمال العامة".takeIf { options.publicOnly })
+                    if (labels.isNotEmpty()) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Text(labels.joinToString(" · "),
                             Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelMedium)
                     }
-                    TextButton(onClick = { changeOptions(options.copy(watch = BrowseWatch.All, releasedOnly = false, publicOnly = false)) },
-                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
-                        ViewerIcon(ViewerGlyph.Reset, LocalContentColor.current, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("مسح التصفية")
-                    }
+                    BrowseToolbarButton("مسح التصفية",
+                        { changeOptions(options.copy(watch = BrowseWatch.All, releasedOnly = false,
+                            publicOnly = false, filters = BrowseFilters())) }, leading = ViewerGlyph.Reset)
                 }
             }
         }

@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.OpenableColumns
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -22,12 +28,46 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /** Entry point of the Android app host. The server session is memory-only, as on Linux. */
 @Composable
 fun NahhasioAndroidApp() {
     val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var pendingArtwork by remember { mutableStateOf<((Result<StudioDraft.Upload?>) -> Unit)?>(null) }
+    val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val complete = pendingArtwork ?: return@rememberLauncherForActivityResult
+        pendingArtwork = null
+        if (uri == null) complete(Result.success(null))
+        else scope.launch {
+            complete(withContext(Dispatchers.IO) {
+                try {
+                    val resolver = context.contentResolver
+                    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "artwork"
+                    val upload = resolver.openInputStream(uri)?.use { readStudioUpload(name, it) }
+                        ?: error("تعذّرت قراءة الملف.")
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(upload.bytes, 0, upload.bytes.size, bounds)
+                    check(bounds.outWidth > 0 && bounds.outHeight > 0 &&
+                        bounds.outWidth.toLong() * bounds.outHeight <= 24_000_000) {
+                        "تعذّرت معاينة الصورة، أو أن أبعادها تتجاوز الحد المدعوم."
+                    }
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1440) sample *= 2
+                    val preview = BitmapFactory.decodeByteArray(upload.bytes, 0, upload.bytes.size,
+                        BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+                        ?: error("تعذّرت معاينة الصورة.")
+                    Result.success(StudioDraft.Upload(upload, preview))
+                } catch (error: IllegalStateException) { Result.failure(error) }
+                catch (_: IOException) { Result.failure(IllegalStateException("تعذّرت قراءة الملف.")) }
+                catch (_: SecurityException) { Result.failure(IllegalStateException("تعذّر الوصول إلى الملف.")) }
+            })
+        }
+    }
     val viewer = viewModel { ViewerViewModel(::openAndroidClient) }
     val connection = viewModel {
         ConnectionViewModel(::serverOrigin, ::probeAndroidServer, AndroidLibraryStore(context))
@@ -45,7 +85,10 @@ fun NahhasioAndroidApp() {
             if (state.library == null) {
                 ConnectionScreen(connection) { viewer.openLibrary(it) }
             } else {
-                ViewerScreen(state, viewer, brand, ::androidImage, player = null)
+                ViewerScreen(state, viewer, brand, ::androidImage, player = null, pickArtwork = { complete ->
+                    pendingArtwork = complete
+                    artworkPicker.launch("image/*")
+                })
             }
         }
     }

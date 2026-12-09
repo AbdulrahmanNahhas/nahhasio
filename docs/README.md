@@ -33,11 +33,15 @@ checkpoint is evidence for that run, not proof of today's source, installed vers
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Client boundaries and reusable architecture           | [Client architecture](desktop/architecture.md)                                       |
 | Run locally, generate contracts, or find a package    | [Development](development/getting-started.md)                                        |
+| Iterate on Compose UI from Rune                       | [Compose Hot Reload MCP](development/compose-hot-reload.md)                          |
 | Change desktop UI or design tokens                    | [Client behavior](desktop/behavior.md) · [Design rules](desktop/design-rules.md)     |
 | Collect interface inspiration and design ideas        | [Design references](desktop/design-references.md)                                    |
 | Work on source discovery or the player                | [Streaming](desktop/streaming.md) · [Anime direct playback](desktop/anime-direct.md) |
 | Choose fixture, native, packaged, or installed checks | [Verification](development/testing.md)                                               |
 | Use or maintain the agent instructions                | [Agent playbook](development/agent-playbook.md) · [Repository rules](../AGENTS.md)   |
+
+The [production Compose player guide](desktop/player-production.md) owns rendering, subtitle and
+torrent playback acceptance for the replacement client.
 
 The [website](../apps/website/README.md) still builds a static product site. Its [admin-only replacement](project/catalog-admin-plan.md#admin-website-cutover) follows Compose viewer acceptance.
 

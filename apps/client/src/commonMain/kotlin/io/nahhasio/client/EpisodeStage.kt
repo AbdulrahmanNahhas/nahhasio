@@ -1,47 +1,74 @@
 package io.nahhasio.client
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import io.nahhasio.client.api.model.Artwork
 import io.nahhasio.client.api.model.Episode
 import io.nahhasio.client.api.model.Installment
@@ -49,6 +76,7 @@ import io.nahhasio.client.api.model.WorkDetail
 import io.nahhasio.client.api.model.WorkViewerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 
 internal enum class WorkEpisodeFilter(val label: String) {
     All("الكل"), Watched("شُوهدت"), Unwatched("لم تُشاهد"),
@@ -84,123 +112,156 @@ internal fun EpisodeListFilters(
 
 @Composable
 internal fun EpisodeStage(
-    work: WorkDetail, part: Installment, current: Episode, previous: Episode?, next: Episode?,
+    work: WorkDetail, part: Installment, current: Episode, episodes: List<Episode>,
     viewing: WorkViewerState?, choice: WorkPlaybackChoice?, busy: Boolean, gutter: Dp,
     model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, backLabel: String, openSources: (() -> Unit)?,
-    requestWatch: (WorkWatchChange) -> Unit,
+    requestWatch: (WorkWatchChange) -> Unit, viewportHeight: Dp,
 ) {
+    val index = episodes.indexOfFirst { it.id == current.id }
+    val previous = episodes.getOrNull(index - 1)
+    val next = episodes.getOrNull(index + 1)
     val focus = remember { FocusRequester() }
-    val previews = remember(work.id, part.id) { mutableStateMapOf<String, ImageBitmap?>() }
-    val nearby = listOfNotNull(current.still?.id ?: work.banner?.id, previous?.let { it.still?.id ?: work.banner?.id },
-        next?.let { it.still?.id ?: work.banner?.id }).distinct()
-    LaunchedEffect(nearby) { previews.keys.filterNot(nearby::contains).forEach { previews.remove(it) } }
-    nearby.forEach { id ->
-        key(id) {
-            LaunchedEffect(model) {
-                if (!previews.containsKey(id)) previews[id] = loadEpisodeArtwork(id, 640, model, decodeImage)
-            }
-        }
-    }
-    fun navigate(target: Episode?) {
-        if (!busy && target != null) {
-            focus.requestFocus()
+    val context = "⁨${work.displayTitle()}⁩ · ⁨${part.displayTitle()}⁩"
+    fun navigate(target: Episode?, anchor: Boolean = false) {
+        if (!busy && target != null && target.id != current.id) {
+            if (anchor) focus.requestFocus()
             model.openEpisode(target.id)
         }
     }
     LaunchedEffect(work.id, part.id) { focus.requestFocus() }
-    val carousel = updateTransition(current, label = "Episode carousel")
-    Column(Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 22.dp).focusRequester(focus)
-        .onPreviewKeyEvent {
-            if (it.type != KeyEventType.KeyDown || it.isAltPressed || it.isCtrlPressed || it.isMetaPressed || it.isShiftPressed) {
-                false
-            } else when (it.key) {
-                Key.DirectionRight -> { navigate(previous); previous != null }
-                Key.DirectionLeft -> { navigate(next); next != null }
-                else -> false
+    Box(Modifier.fillMaxWidth().padding(horizontal = gutter), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(Modifier.widthIn(max = 1320.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val wide = maxWidth >= 760.dp
+            val backWidth = maxWidth * .56f
+            val windowHeight = viewportHeight
+            val heightLimit = if (windowHeight > 0.dp) (windowHeight * .51f * (16f / 9f)).coerceAtLeast(320.dp) else 780.dp
+            val frameWidth = if (episodes.size < 2) minOf(maxWidth, 780.dp, heightLimit)
+                else if (wide) minOf(maxWidth * .66f, 780.dp, heightLimit)
+                else minOf(maxWidth * .90f, 600.dp, heightLimit)
+            val editorialWidth = if (wide) maxOf(frameWidth, 590.dp) else minOf(maxWidth, 600.dp)
+            val strip: @Composable (Modifier) -> Unit = { modifier ->
+                if (episodes.size > 1) EpisodeFilmstrip(
+                    episodes, index, work, part, viewing, busy, !wide, model, decodeImage, modifier, ::navigate,
+                )
             }
-        }.focusable(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            WorkBack(model::back, backLabel, Modifier.weight(1f, fill = false).padding(end = 8.dp))
-            if (previous != null || next != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    WorkIconButton("الحلقة السابقة", ViewerGlyph.Back, { navigate(previous) }, Modifier.size(38.dp),
-                        enabled = !busy && previous != null)
-                    WorkIconButton("الحلقة التالية", ViewerGlyph.Forward, { navigate(next) }, Modifier.size(38.dp),
-                        enabled = !busy && next != null)
+            Column(Modifier.fillMaxWidth().heightIn(min = if (wide) (viewportHeight - 36.dp).coerceAtLeast(0.dp) else 0.dp)
+                .padding(vertical = if (wide) 20.dp else 12.dp)
+                .onPreviewKeyEvent {
+                    if (busy || it.type != KeyEventType.KeyDown || it.isAltPressed || it.isCtrlPressed ||
+                        it.isMetaPressed || it.isShiftPressed) false
+                    else when (it.key) {
+                        Key.DirectionRight -> previous?.let { navigate(it, true); true } ?: false
+                        Key.DirectionLeft -> next?.let { navigate(it, true); true } ?: false
+                        else -> false
+                    }
+                }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WorkButton(backLabel, ViewerGlyph.Back, model::back,
+                        Modifier.focusRequester(focus).widthIn(max = backWidth).heightIn(min = 44.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        if (backLabel == "العودة إلى العمل") {
+                            Text(context, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
+                                maxLines = if (wide) 1 else 2, overflow = TextOverflow.Ellipsis,
+                                style = if (wide) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall)
+                        } else WorkButton("فتح العمل", ViewerGlyph.Browse, { model.openEpisodeWork() }, enabled = !busy)
+                    }
                 }
+                Spacer(Modifier.height(if (wide) 16.dp else 10.dp))
+                EpisodeCarousel(work, current, episodes, index, busy, wide, frameWidth, model, decodeImage, ::navigate)
+                Spacer(Modifier.height(if (wide) 18.dp else 12.dp))
+                EpisodeEditorial(work, part, current, viewing, choice, busy, model, openSources, requestWatch, wide,
+                    Modifier.width(editorialWidth), compactStrip = if (wide) null else ({ strip(Modifier.fillMaxWidth()) }))
+                if (wide && episodes.size > 1) strip(Modifier.width(editorialWidth).padding(top = 18.dp))
             }
         }
-        BoxWithConstraints(Modifier.widthIn(max = 1320.dp).fillMaxWidth().align(Alignment.CenterHorizontally)) {
-            val wide = maxWidth >= 780.dp && (previous != null || next != null)
-            val flankWidth = (maxWidth * .19f).coerceIn(138.dp, 225.dp)
-            val onSnap by rememberUpdatedState<(Boolean) -> Unit>({ forward -> navigate(if (forward) next else previous) })
-            var drag by remember(current.id) { mutableFloatStateOf(0f) }
-            var dragging by remember(current.id) { mutableStateOf(false) }
-            val dragShift by animateFloatAsState(drag, if (dragging) snap() else tween(200), label = "Swipe offset")
-            val swipe = Modifier.pointerInput(current.id) {
-                val threshold = 48.dp.toPx()
-                detectHorizontalDragGestures(
-                    onDragStart = { dragging = true; drag = 0f },
-                    onDragCancel = { dragging = false; drag = 0f },
-                    onDragEnd = {
-                        val moved = drag
-                        dragging = false
-                        drag = 0f
-                        if (kotlin.math.abs(moved) >= threshold) onSnap(moved > 0)
-                    },
-                ) { change, amount ->
-                    change.consume()
-                    drag = (drag + amount).coerceIn(-size.width.toFloat(), size.width.toFloat())
-                }
-            }
-            val artworkWidth = if (maxWidth >= 620.dp) 1920 else 1280
-            val feature: @Composable (Modifier) -> Unit = { modifier ->
-                carousel.AnimatedContent(
-                    modifier = modifier,
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        // Next arrives from the left in RTL; previous arrives from the right.
-                        val direction = if (targetState.position > initialState.position) -1 else 1
-                        (slideInHorizontally(tween(300)) { direction * it / 5 } + fadeIn(tween(230)))
-                            .togetherWith(slideOutHorizontally(tween(260)) { -direction * it / 5 } + fadeOut(tween(180)))
-                            .using(SizeTransform(clip = false))
-                    },
-                ) { episode ->
-                    val direction = if (carousel.targetState.position > carousel.currentState.position) -1 else 1
-                    val rotation by transition.animateFloat(transitionSpec = { tween(300) }, label = "Episode turn") {
-                        when (it) {
-                            EnterExitState.PreEnter -> 24f * direction
-                            EnterExitState.Visible -> 0f
-                            EnterExitState.PostExit -> -18f * direction
+    }
+}
+
+@Composable
+private fun EpisodeCarousel(
+    work: WorkDetail, current: Episode, episodes: List<Episode>, index: Int, busy: Boolean, wide: Boolean,
+    frameWidth: Dp, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+    navigate: (Episode?, Boolean) -> Unit,
+) {
+    val previous = episodes.getOrNull(index - 1)
+    val next = episodes.getOrNull(index + 1)
+    val onSnap by rememberUpdatedState<(Boolean) -> Unit>({ forward -> navigate(if (forward) next else previous, false) })
+    var drag by remember(current.id) { mutableFloatStateOf(0f) }
+    var dragging by remember(current.id) { mutableStateOf(false) }
+    val dragShift by animateFloatAsState(drag, if (dragging) snap() else spring(), label = "Episode swipe")
+    val swipe = if (!busy && (previous != null || next != null)) Modifier.pointerInput(current.id) {
+        val threshold = (size.width * .12f).coerceIn(38.dp.toPx(), 100.dp.toPx())
+        detectHorizontalDragGestures(
+            onDragStart = { dragging = true; drag = 0f },
+            onDragCancel = { dragging = false; drag = 0f },
+            onDragEnd = {
+                val moved = drag
+                dragging = false
+                drag = 0f
+                if (kotlin.math.abs(moved) >= threshold) onSnap(moved > 0)
+            },
+        ) { change, amount ->
+            change.consume()
+            drag = (drag + amount).coerceIn(-size.width.toFloat(), size.width.toFloat())
+        }
+    } else Modifier
+    val slots = if (index < 0) listOf(current to 0) else
+        (-2..2).mapNotNull { slot -> episodes.getOrNull(index + slot)?.let { it to slot } }
+    val stageWidth = if (wide) Modifier.width(frameWidth * 1.72f) else Modifier.fillMaxWidth()
+    BoxWithConstraints(stageWidth.then(swipe), contentAlignment = Alignment.Center) {
+        val sideTravel = if (wide) minOf(frameWidth * .46f, (maxWidth - frameWidth * .78f) / 2)
+            else frameWidth * .53f
+        val peek = ((maxWidth - frameWidth) / 2).coerceAtLeast(0.dp)
+        Box(Modifier.fillMaxWidth().clipToBounds(), contentAlignment = Alignment.Center) {
+            slots.forEach { (episode, slot) ->
+                key(episode.id) {
+                    val position by animateFloatAsState(slot.toFloat(),
+                        tween(360, easing = FastOutSlowInEasing), label = "Episode frame position")
+                    val preview by rememberCatalogBitmap(episode.still ?: work.banner, 640, model, decodeImage)
+                    val width = if (wide) 1920 else 1280
+                    val still = episode.still
+                    val banner = work.banner
+                    val highRes by produceState<ImageBitmap?>(null, still?.id, banner?.id, width, slot == 0) {
+                        if (slot == 0 && value == null) {
+                            val source = still?.id ?: banner?.id
+                            value = (if (still?.let(::useOriginalEpisodeArtwork) == true)
+                                loadEpisodeArtwork(still.id, 0, model, decodeImage) else null)
+                                ?: loadEpisodeArtwork(source, width, model, decodeImage)
+                                ?: (if (width > 1280) loadEpisodeArtwork(source, 1280, model, decodeImage) else null)
+                                ?: loadEpisodeArtwork(banner?.id?.takeUnless { it == source }, 1280, model, decodeImage)
                         }
                     }
-                    val currentTarget = episode.id == current.id
-                    EpisodeFeature(work, part, episode, viewing, choice.takeIf { currentTarget },
-                        busy || !currentTarget, model, decodeImage, openSources.takeIf { currentTarget }, requestWatch,
-                        Modifier.fillMaxWidth().graphicsLayer { rotationY = rotation; cameraDistance = 36.dp.toPx() },
-                        artworkWidth, (episode.still?.id ?: work.banner?.id)?.let(previews::get), currentTarget)
+                    var entered by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) { entered = true }
+                    val reveal by animateFloatAsState(if (entered) 1f else 0f, tween(220), label = "Episode frame reveal")
+                    EpisodeStill(highRes ?: preview, Modifier.width(frameWidth).zIndex(if (slot == 0) 1f else 0f)
+                        .graphicsLayer {
+                            val available = if (dragShift > 0) next != null else previous != null
+                            val shift = dragShift * if (available) .64f else .14f
+                            val travel = sideTravel.toPx().coerceAtLeast(1f)
+                            val visualSlot = position - shift / travel
+                            val depth = kotlin.math.abs(visualSlot).coerceIn(0f, 1f)
+                            translationX = -visualSlot * travel
+                            scaleX = 1f - .22f * depth
+                            scaleY = scaleX
+                            rotationY = visualSlot.coerceIn(-1f, 1f) * (if (wide) 13f else 9f)
+                            cameraDistance = 48.dp.toPx()
+                            alpha = reveal * (2f - kotlin.math.abs(visualSlot)).coerceIn(0f, 1f)
+                        }, wide, shade = { .40f * kotlin.math.abs(position).coerceIn(0f, 1f) },
+                    )
                 }
             }
             if (wide) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    EpisodeCarouselSide(work, previous, true, busy, previews, Modifier.width(flankWidth), tilted = true, ::navigate)
-                    feature(Modifier.weight(1f).zIndex(1f))
-                    EpisodeCarouselSide(work, next, false, busy, previews, Modifier.width(flankWidth), tilted = true, ::navigate)
+                previous?.let {
+                    EpisodePeek(it, true, busy, Modifier.matchParentSize().wrapContentWidth(Alignment.Start)
+                        .width(peek).padding(bottom = frameWidth * .06f),
+                        onClick = { navigate(it, true) })
                 }
-            } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                feature(Modifier.fillMaxWidth().then(if (previous != null || next != null) swipe else Modifier)
-                    .graphicsLayer {
-                        val available = if (dragShift > 0) next != null else previous != null
-                        translationX = dragShift * if (available) .30f else .10f
-                        rotationY = 15f * translationX / size.width.coerceAtLeast(1f)
-                    })
-                if (previous != null || next != null) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        EpisodeCarouselSide(work, previous, true, busy, previews, Modifier.weight(1f), tilted = false, ::navigate)
-                        EpisodeCarouselSide(work, next, false, busy, previews, Modifier.weight(1f), tilted = false, ::navigate)
-                    }
+                next?.let {
+                    EpisodePeek(it, false, busy, Modifier.matchParentSize().wrapContentWidth(Alignment.End)
+                        .width(peek).padding(bottom = frameWidth * .06f),
+                        onClick = { navigate(it, true) })
                 }
             }
         }
@@ -208,19 +269,32 @@ internal fun EpisodeStage(
 }
 
 @Composable
-private fun EpisodeCarouselSide(
-    work: WorkDetail, episode: Episode?, previous: Boolean, busy: Boolean, previews: Map<String, ImageBitmap?>,
-    modifier: Modifier, tilted: Boolean, open: (Episode?) -> Unit,
+private fun EpisodePeek(
+    episode: Episode, previous: Boolean, busy: Boolean, modifier: Modifier, onClick: () -> Unit,
 ) {
-    Box(modifier) {
-        if (episode != null) key(episode.id) {
-            EpisodeNeighbor(episode, previous, busy, (episode.still?.id ?: work.banner?.id)?.let(previews::get),
-                Modifier.fillMaxWidth(), tilted) { open(episode) }
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val direction = if (previous) ViewerGlyph.Back else ViewerGlyph.Forward
+    val label = if (previous) "الحلقة السابقة" else "الحلقة التالية"
+    Box(modifier.zIndex(2f).clickable(interactionSource = interaction, indication = null, enabled = !busy,
+        role = Role.Button, onClick = onClick).semantics { contentDescription = "$label: ${episode.displayTitle()}" }
+        .then(if (!busy) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+        .hoverable(interaction, enabled = !busy).padding(horizontal = 10.dp, vertical = 10.dp),
+        contentAlignment = if (previous) Alignment.BottomStart else Alignment.BottomEnd) {
+        val shape = CircleShape
+        Row(Modifier.viewerButtonMotion(interaction, !busy).background(Color.Black.copy(alpha = if (hovered) .86f else .63f), shape)
+            .border(1.dp, if (focused) Color.White else viewerLine, shape).padding(horizontal = 10.dp, vertical = 5.dp)
+            .clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (previous) ViewerIcon(direction, Color.White, Modifier.size(14.dp))
+            Text(episodeLabel(episode.number), color = Color.White, style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (!previous) ViewerIcon(direction, Color.White, Modifier.size(14.dp))
         }
     }
 }
 
-private suspend fun loadEpisodeArtwork(
+internal suspend fun loadEpisodeArtwork(
     id: String?, size: Int, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
 ): ImageBitmap? {
     val bytes = id?.let { model.artwork(it, size) } ?: return null
@@ -228,115 +302,119 @@ private suspend fun loadEpisodeArtwork(
 }
 
 @Composable
-private fun EpisodeFeature(
-    work: WorkDetail, part: Installment, episode: Episode, viewing: WorkViewerState?, choice: WorkPlaybackChoice?,
-    busy: Boolean, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
-    openSources: (() -> Unit)?, requestWatch: (WorkWatchChange) -> Unit, modifier: Modifier, width: Int,
-    preview: ImageBitmap?, active: Boolean,
+private fun EpisodeStill(
+    bitmap: ImageBitmap?, modifier: Modifier, wide: Boolean, thumbnail: Boolean = false, shade: () -> Float,
 ) {
-    val stillId = episode.still?.id
-    val bannerId = work.banner?.id
-    val original = episode.still?.let(::useOriginalEpisodeArtwork) == true
-    val highRes by produceState<ImageBitmap?>(null, stillId, bannerId, width, active) {
-        if (active && value == null) {
-            val source = stillId ?: bannerId
-            value = (if (original) loadEpisodeArtwork(stillId, 0, model, decodeImage) else null)
-                ?: loadEpisodeArtwork(source, width, model, decodeImage)
-                ?: (if (width > 1280) loadEpisodeArtwork(source, 1280, model, decodeImage) else null)
-                ?: loadEpisodeArtwork(bannerId?.takeUnless { it == source }, 1280, model, decodeImage)
+    val radius = if (thumbnail) 8.dp else if (wide) 19.dp else 13.dp
+    val shape = RoundedCornerShape(radius)
+    Box(modifier.aspectRatio(16f / 9f).shadow(if (thumbnail) 0.dp else if (wide) 17.dp else 8.dp, shape)
+        .clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, Color.White.copy(alpha = .14f), shape)) {
+        Crossfade(bitmap, Modifier.matchParentSize(), tween(210), label = "Episode still") { image ->
+            if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High)
+            else Box(Modifier.fillMaxSize().background(Brush.linearGradient(
+                listOf(Color(0xFF262626), Color(0xFF171717)),
+            )), contentAlignment = Alignment.Center) {
+                ViewerIcon(ViewerGlyph.Episodes, Color.White.copy(alpha = .35f), Modifier.size(if (thumbnail) 16.dp else 30.dp))
+            }
         }
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = shade() }.background(Color.Black))
     }
+}
+
+@Composable
+private fun EpisodeEditorial(
+    work: WorkDetail, part: Installment, episode: Episode, viewing: WorkViewerState?, choice: WorkPlaybackChoice?,
+    busy: Boolean, model: ViewerViewModel, openSources: (() -> Unit)?, requestWatch: (WorkWatchChange) -> Unit,
+    wide: Boolean, modifier: Modifier, compactStrip: (@Composable () -> Unit)?,
+) {
+    val type = MaterialTheme.typography
+    val colors = MaterialTheme.colorScheme
+    val editArtwork = LocalOpenEpisodeArtwork.current
     val unit = viewing?.units?.firstOrNull { it.installmentId == part.id && it.episodeId == episode.id }
     val watched = unit?.isPlayed == true
+    val upcoming = episode.releaseState == Episode.ReleaseState.upcoming
     val hasDistinctGuide = episode.classification.let {
         it.age.ifBlank { work.age } != work.age || it.audience.value != work.audience.value ||
             it.sexualityRisk.value != work.sexualityRisk.value || it.behavioralRisk.value != work.behavioralRisk.value ||
             it.theologyRisk.value != work.theologyRisk.value
     }
-    Surface(modifier, shape = RoundedCornerShape(25.dp), color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = .16f)), shadowElevation = 12.dp) {
-        val artwork: @Composable (Modifier) -> Unit = { imageModifier ->
-            Box(imageModifier.aspectRatio(16f / 9f)
-                .background(Color(0xFF15151C))) {
-                Crossfade(highRes ?: preview, Modifier.matchParentSize(), tween(180), label = "Episode artwork") { image ->
-                    if (image != null) Box(Modifier.fillMaxSize()) {
-                        Image(image, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                            .76f to Color.Transparent, 1f to Color(0xDD15151C),
-                        )))
-                    }
-                    else Box(Modifier.fillMaxSize().background(Brush.linearGradient(
-                        listOf(Color(0xFF282432), Color(0xFF16151D)),
-                    )), contentAlignment = Alignment.Center) {
-                        ViewerIcon(ViewerGlyph.Episodes, Color.White.copy(alpha = .35f), Modifier.size(34.dp))
-                    }
+    val ordinal = episodeLabel(episode.number)
+    val title = episode.displayTitle()
+    val heading: @Composable (Modifier) -> Unit = { headingModifier ->
+        Column(headingModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (title != ordinal) Text(ordinal, color = colors.onSurfaceVariant, style = type.labelLarge)
+            Text("⁨$title⁩", Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, color = colors.onSurface,
+                style = if (wide) type.headlineLarge.copy(fontSize = 39.sp, lineHeight = 47.sp) else type.headlineMedium,
+                fontWeight = FontWeight.SemiBold)
+            val facts = listOfNotNull(episode.runtimeMinutes?.let { "⁦$it⁩ دقيقة" },
+                episode.classification.age.ifBlank { work.age }.takeIf(String::isNotBlank)?.let(::workAge),
+                episode.releaseDate?.let { "⁦${it.replace('-', '/')}⁩" })
+            if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = colors.onSurfaceVariant, style = type.bodyMedium)
+        }
+    }
+    val actions: @Composable (Modifier) -> Unit = { actionsModifier ->
+        FlowRow(actionsModifier, horizontalArrangement = Arrangement.spacedBy(ViewerSurfaceTokens.controlGap),
+            verticalArrangement = Arrangement.spacedBy(ViewerSurfaceTokens.compactGap),
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            if (choice != null) {
+                val label = when {
+                    !choice.linked -> "اختر مصدر المشاهدة"
+                    watched -> "إعادة المشاهدة"
+                    (unit?.positionSeconds ?: 0) > 0 -> "تابع المشاهدة"
+                    else -> "شاهد الآن"
                 }
-                if (episodeLabel(episode.number) != episode.displayTitle()) {
-                    Surface(Modifier.align(Alignment.BottomStart).padding(14.dp), shape = RoundedCornerShape(10.dp),
-                        color = Color(0xDD15151C), contentColor = Color.White, border = BorderStroke(1.dp, viewerLine)) {
-                        Text(episodeLabel(episode.number), Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelLarge)
+                WorkButton(label, if (watched && choice.linked) ViewerGlyph.Reset else ViewerGlyph.FilledPlay,
+                    { model.playWork(choice.installmentId, episode.id, restart = watched) }, enabled = !busy,
+                    primary = true, neutralPrimary = true)
+            } else {
+                WorkTags(listOf(if (upcoming) "قريبًا" else "التشغيل غير متاح"), compact = true)
+            }
+            if (unit?.isReleased == true) {
+                WorkIconButton(if (watched) "إلغاء مشاهدة الحلقة" else "تعيين الحلقة كمُشاهدة", ViewerGlyph.Tick,
+                    { requestWatch(WorkWatchChange(title, !watched, part.id, episode.id)) },
+                    Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy, active = watched)
+            }
+            if (openSources != null) WorkButton("المصادر", ViewerGlyph.Layers, openSources, enabled = !busy)
+            if (editArtwork != null) WorkIconButton("تحرير صورة الحلقة", ViewerGlyph.Artwork,
+                { editArtwork(StudioTarget(work.id, StudioSlot(StudioRole.Still, part.id, episode.id))) },
+                Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy)
+        }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 9.dp)) {
+        if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            heading(Modifier.weight(1f))
+            actions(Modifier.widthIn(max = 380.dp))
+        } else {
+            heading(Modifier.fillMaxWidth())
+            actions(Modifier.fillMaxWidth())
+        }
+        compactStrip?.invoke()
+        episode.summary.takeIf(String::isNotBlank)?.let { summary ->
+            var overflow by remember(episode.id) { mutableStateOf(false) }
+            var expanded by remember(episode.id) { mutableStateOf(false) }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(summary, color = colors.onSurfaceVariant, style = type.bodyLarge,
+                    maxLines = if (expanded) Int.MAX_VALUE else if (wide) 4 else 3,
+                    overflow = TextOverflow.Ellipsis, onTextLayout = {
+                        if (!expanded) overflow = it.hasVisualOverflow
+                    })
+                if (overflow || expanded) {
+                    TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text(if (expanded) "عرض أقل" else "عرض الملخص كاملًا", color = colors.onSurface)
                     }
                 }
             }
         }
-        val editorial: @Composable (Modifier) -> Unit = { textModifier ->
-            Column(textModifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("⁨${work.displayTitle()}⁩ · ⁨${part.displayTitle()}⁩", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium)
-                Text("⁨${episode.displayTitle()}⁩", Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                WorkTags(listOfNotNull(episode.runtimeMinutes?.let { "⁦$it⁩ دقيقة" },
-                    episode.classification.age.ifBlank { work.age }.takeIf(String::isNotBlank)?.let(::workAge),
-                    "قريبًا".takeIf { episode.releaseState == Episode.ReleaseState.upcoming }), compact = true)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically) {
-                    if (choice != null) {
-                        val label = when {
-                            watched -> "إعادة المشاهدة"
-                            (unit?.positionSeconds ?: 0) > 0 -> "تابع المشاهدة"
-                            else -> "شاهد الآن"
-                        }
-                        WorkButton(label, if (watched) ViewerGlyph.Reset else ViewerGlyph.FilledPlay,
-                            { model.playWork(choice.installmentId, episode.id, restart = watched) }, enabled = !busy, primary = true)
-                    }
-                    else if (active && episode.releaseState != Episode.ReleaseState.upcoming) {
-                        Text("التشغيل غير متاح", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (unit?.isReleased == true) {
-                        WorkIconButton(if (watched) "إلغاء مشاهدة الحلقة" else "تعيين الحلقة كمُشاهدة", ViewerGlyph.Tick,
-                            { requestWatch(WorkWatchChange(episode.displayTitle(), !watched, part.id, episode.id)) },
-                            Modifier.size(42.dp), enabled = !busy, active = watched)
-                    }
-                    if (openSources != null) WorkButton("المصادر", ViewerGlyph.Layers, openSources, enabled = !busy)
-                    if (active && hasDistinctGuide) WorkButton("دليل الوالدين", ViewerGlyph.Info,
-                        { model.showWorkInfo(WorkInfoSheet.Guide) })
-                }
-                episode.summary.takeIf(String::isNotBlank)?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium)
-                }
-                val languages = languageChips(workLanguageCodes(work, part))
-                if (episode.releaseDate != null || languages.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically) {
-                        episode.releaseDate?.let { date ->
-                            Text("⁦${date.replace('-', '/')}⁩", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelLarge)
-                        }
-                        if (active) WorkFacetChips(languages, model)
-                    }
-                }
-            }
-        }
-        BoxWithConstraints {
-            if (maxWidth >= 740.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    artwork(Modifier.weight(1.25f))
-                    editorial(Modifier.weight(1f))
-                }
-            } else Column {
-                artwork(Modifier.fillMaxWidth())
-                editorial(Modifier.fillMaxWidth())
+        val languages = languageChips(workLanguageCodes(work, part))
+        if (languages.isNotEmpty() || hasDistinctGuide) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
+                itemVerticalAlignment = Alignment.CenterVertically) {
+                if (hasDistinctGuide) WorkButton("دليل الوالدين", ViewerGlyph.Info,
+                    { model.showWorkInfo(WorkInfoSheet.Guide) }, enabled = !busy)
+                if (languages.isNotEmpty()) WorkFacetChips(languages, model)
             }
         }
     }
@@ -346,35 +424,119 @@ internal fun useOriginalEpisodeArtwork(still: Artwork): Boolean =
     still.width in 1..2048 && still.height in 1..2048 && still.byteSize in 1..(4 * 1024 * 1024)
 
 @Composable
-private fun EpisodeNeighbor(
-    episode: Episode, previous: Boolean, busy: Boolean, bitmap: ImageBitmap?,
-    modifier: Modifier, tilted: Boolean, open: () -> Unit,
+private fun EpisodeFilmstrip(
+    episodes: List<Episode>, index: Int, work: WorkDetail, part: Installment, viewing: WorkViewerState?,
+    busy: Boolean, compact: Boolean, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+    modifier: Modifier, navigate: (Episode?, Boolean) -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val near = hovered || focused
-    val angle by animateFloatAsState(if (tilted) (if (previous) -1 else 1) * (if (near) 8f else 30f) else 0f, tween(190))
-    val shade by animateFloatAsState(if (near) 0f else .23f, tween(180))
-    Surface(onClick = open, enabled = !busy, interactionSource = interaction,
-        modifier = modifier.viewerButtonMotion(interaction, !busy).hoverable(interaction, enabled = !busy)
-            .then(if (!busy) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-            .graphicsLayer { rotationY = angle; cameraDistance = 32.dp.toPx() },
-        shape = RoundedCornerShape(17.dp), border = BorderStroke(1.dp, if (near) Color.White.copy(alpha = .42f) else viewerLine)) {
-        Column {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                bitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-                Box(Modifier.matchParentSize().graphicsLayer { alpha = shade }.background(Color.Black))
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = (index - 1).coerceAtLeast(0))
+    val watched = remember(viewing, part.id) {
+        viewing?.units.orEmpty().filter { it.installmentId == part.id && it.isPlayed }.mapNotNull { it.episodeId }.toSet()
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val edge = if (compact) 12.dp else 20.dp
+    val cardWidth = if (compact) 88.dp else 114.dp
+    val inset = with(LocalDensity.current) { edge.roundToPx() }
+    LaunchedEffect(index, inset) {
+        if (index !in episodes.indices) return@LaunchedEffect
+        val layout = snapshotFlow { list.layoutInfo }.let { info ->
+            info.first { it.visibleItemsInfo.isNotEmpty() }
+        }
+        val visible = layout.visibleItemsInfo.firstOrNull { it.index == index }
+        val start = layout.viewportStartOffset + inset
+        val end = layout.viewportEndOffset - inset
+        if (visible == null) {
+            val neighbors = (layout.visibleItemsInfo.size - 1).coerceAtLeast(0) / 2
+            list.animateScrollToItem((index - neighbors).coerceAtLeast(0))
+        } else if (visible.offset < start || visible.offset + visible.size > end) {
+            val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+            list.animateScrollBy((visible.offset + visible.size / 2 - center).toFloat(), tween(250))
+        }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 8.dp)) {
+        HorizontalDivider(color = viewerLine)
+        Row(Modifier.fillMaxWidth().heightIn(min = if (compact) ViewerSurfaceTokens.touchTarget else 30.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.semantics { heading() }, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("الحلقات", style = MaterialTheme.typography.titleSmall)
+                Text("⁦${index + 1} / ${episodes.size}⁩", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium)
             }
-            Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ViewerIcon(if (previous) ViewerGlyph.Back else ViewerGlyph.Forward,
-                        MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(15.dp))
-                    Text(if (previous) "الحلقة السابقة" else "الحلقة التالية",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            if (compact) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                WorkIconButton("الحلقة السابقة", ViewerGlyph.Back, { navigate(episodes.getOrNull(index - 1), false) },
+                    Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy && index > 0)
+                WorkIconButton("الحلقة التالية", ViewerGlyph.Forward, { navigate(episodes.getOrNull(index + 1), false) },
+                    Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy && index < episodes.lastIndex)
+            }
+        }
+        LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+                .pointerInput(list, rtl) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (down.type != PointerType.Mouse) return@awaitEachGesture
+                        val direction = if (rtl) 1f else -1f
+                        val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                            change.consume()
+                            list.dispatchRawDelta(over * direction)
+                        } ?: return@awaitEachGesture
+                        horizontalDrag(drag.id) { change ->
+                            list.dispatchRawDelta((change.position.x - change.previousPosition.x) * direction)
+                            change.consume()
+                        }
+                    }
                 }
-                Text("⁨${episode.displayTitle()}⁩", style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val fade = edge.toPx().coerceAtMost(size.width / 2)
+                    if (fade > 0f) {
+                        if (if (rtl) list.canScrollForward else list.canScrollBackward) {
+                            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), endX = fade),
+                                size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+                        }
+                        if (if (rtl) list.canScrollBackward else list.canScrollForward) {
+                            val start = size.width - fade
+                            drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = start, endX = size.width),
+                                Offset(start, 0f), Size(fade, size.height), blendMode = BlendMode.DstIn)
+                        }
+                    }
+                }, contentPadding = PaddingValues(horizontal = edge, vertical = 4.dp)) {
+            itemsIndexed(episodes, key = { _, episode -> episode.id }) { position, episode ->
+                val bitmap by rememberCatalogBitmap(episode.still ?: work.banner, 320, model, decodeImage)
+                val interaction = remember { MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
+                val hovered by interaction.collectIsHoveredAsState()
+                val current = index == position
+                val seen = episode.id in watched
+                val shape = RoundedCornerShape(8.dp)
+                val tint = MaterialTheme.colorScheme.onSurface
+                val label = if (seen) "${episode.displayTitle()} · شُوهدت" else episode.displayTitle()
+                Surface(onClick = { navigate(episode, false) }, enabled = !busy, interactionSource = interaction,
+                    shape = shape, color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.width(cardWidth).aspectRatio(16f / 9f)
+                        .viewerButtonMotion(interaction, !busy).hoverable(interaction, enabled = !busy)
+                        .then(if (!busy) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                        .semantics { contentDescription = label; selected = current }) {
+                    Box {
+                        EpisodeStill(bitmap, Modifier.matchParentSize().clearAndSetSemantics {},
+                            wide = false, thumbnail = true, shade = { if (current || hovered || focused) 0f else .26f })
+                        Text(episodeLabel(episode.number).removePrefix("الحلقة "), color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
+                                .background(Color(0xDB0A0A0A), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp)
+                                .clearAndSetSemantics {})
+                        if (seen) {
+                            Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(18.dp)
+                                .background(Color(0xDB0A0A0A), CircleShape), contentAlignment = Alignment.Center) {
+                                ViewerIcon(ViewerGlyph.Tick, Color(0xFF72D8AA), Modifier.size(12.dp))
+                            }
+                        }
+                        Box(Modifier.matchParentSize().border(if (current || focused) 2.dp else 1.dp,
+                            if (current || focused) tint else viewerLine, shape))
+                    }
+                }
             }
         }
     }

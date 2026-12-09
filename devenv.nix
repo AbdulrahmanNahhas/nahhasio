@@ -179,6 +179,8 @@
       pkgs.jdk21
       pkgs.gradle_9
       pkgs.util-linux
+      pkgs.libglvnd.dev
+      pkgs.glfw
     ];
     env.JAVA_HOME = "${pkgs.jdk21}/lib/openjdk";
     # Development-only runtime for Compose Hot Reload; never packaged.

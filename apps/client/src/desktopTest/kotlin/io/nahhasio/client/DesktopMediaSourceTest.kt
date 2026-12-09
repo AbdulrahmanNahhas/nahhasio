@@ -1,11 +1,51 @@
 package io.nahhasio.client
 
+import androidx.compose.ui.unit.IntSize
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DesktopMediaSourceTest {
+    @Test
+    fun softwareTargetUsesTheViewportWithinTheCpuBudget() {
+        assertEquals(IntSize(640, 360), desktopSoftwareFrameSize(IntSize.Zero))
+        assertEquals(IntSize(1280, 720), desktopSoftwareFrameSize(IntSize(1280, 720)))
+        assertEquals(IntSize(1920, 1080), desktopSoftwareFrameSize(IntSize(3840, 2160)))
+        for (viewport in listOf(IntSize(1512, 982), IntSize(1600, 2560), IntSize(3440, 1440))) {
+            val frame = desktopSoftwareFrameSize(viewport)
+            assertEquals(0, frame.width % 16)
+            assertTrue(frame.width <= viewport.width && frame.height <= viewport.height)
+            assertTrue(frame.width * frame.height <= 1920 * 1080)
+            assertTrue(kotlin.math.abs(frame.width - frame.height * viewport.width.toDouble() / viewport.height) < 20)
+        }
+    }
+
+    @Test
+    fun torrentProbesAndSeeksRequestOnlyDemandBeforeSequentialReadAhead() {
+        val requests = mutableListOf<Pair<Long, Int>>()
+        val source = DesktopMediaSource(900_000, readRange = { offset, length ->
+            requests += offset to length
+            ByteArray(length) { 42 }
+        }, torrent = true)
+        try {
+            assertNotNull(source.read(0, 4096))
+            assertNotNull(source.read(4096, 4096))
+            assertNotNull(source.read(8192, 4096))
+            assertNotNull(source.read(500_000, 8192))
+            assertNotNull(source.read(508_192, 8192))
+            assertEquals(
+                listOf(0L to 4096, 4096L to 262144, 500_000L to 8192, 508_192L to 262144),
+                requests,
+            )
+        } finally {
+            source.cancel()
+            source.close()
+        }
+    }
+
     @Test
     fun retriesOneTransientRangeFailureAtTheSameOffset() {
         val attempts = mutableListOf<Long>()
@@ -42,6 +82,26 @@ class DesktopMediaSourceTest {
             assertEquals(attempts.first(), attempts.last())
             assertEquals(ViewerError.TorrentBufferTimeout, source.error)
             assertEquals(false, source.waitingForPieces)
+        } finally {
+            source.cancel()
+            source.close()
+        }
+    }
+
+    @Test
+    fun torrentDropsSpeculativeReadsAfterAnExpandedRangeTimesOut() {
+        val requests = mutableListOf<Pair<Long, Int>>()
+        val source = DesktopMediaSource(900_000, readRange = { offset, length ->
+            requests += offset to length
+            if (length > 4096) throw ViewerException(ViewerError.TorrentBufferTimeout)
+            ByteArray(length) { 42 }
+        }, retryConnection = true, torrent = true)
+        try {
+            assertNotNull(source.read(0, 4096))
+            assertContentEquals(ByteArray(4096) { 42 }, source.read(4096, 4096))
+            assertNotNull(source.read(8192, 4096))
+            assertEquals(listOf(0L to 4096, 4096L to 262144, 4096L to 4096, 8192L to 4096), requests)
+            assertNull(source.error)
         } finally {
             source.cancel()
             source.close()

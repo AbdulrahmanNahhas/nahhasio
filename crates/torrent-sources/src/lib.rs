@@ -86,6 +86,15 @@ async fn search_one(input: addon::Search, addon: Addon) -> Discovery {
     }
 }
 
+/// Local configuration only; does not assert provider reachability or available peers.
+pub fn has_configured_addon(configuration: &str) -> bool {
+    addons(configuration).is_ok_and(|entries| {
+        entries
+            .iter()
+            .any(|entry| addon::addon_url(&entry.url).is_ok())
+    })
+}
+
 pub async fn search(input: addon::Search, configuration: &str) -> Result<Discovery, Error> {
     let mut addons = addons(configuration)?.into_iter();
     let Some(first) = addons.next() else {
@@ -223,6 +232,19 @@ mod tests {
             );
         }
         assert!(!observer.await.unwrap(), "provider redirect was followed");
+    }
+
+    #[test]
+    fn capability_requires_a_valid_endpoint_not_a_network_probe() {
+        assert!(!has_configured_addon(""));
+        assert!(!has_configured_addon("[]"));
+        assert!(!has_configured_addon("malformed"));
+        assert!(!has_configured_addon(
+            r#"[{"name":"Provider","url":"http://example.invalid"}]"#
+        ));
+        assert!(has_configured_addon(
+            r#"[{"name":"Provider","url":"https://example.invalid"}]"#
+        ));
     }
 
     #[test]

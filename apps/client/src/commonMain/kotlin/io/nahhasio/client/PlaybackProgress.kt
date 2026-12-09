@@ -4,8 +4,9 @@ import io.nahhasio.client.api.model.ViewerUnitState
 import io.nahhasio.client.api.model.WorkViewerState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
 import kotlin.time.TimeSource
 
 @ConsistentCopyVisibility
@@ -26,13 +27,17 @@ internal class PlaybackProgressWriter(
     scope: CoroutineScope,
     publish: (WorkViewerState) -> Unit,
     error: (ViewerError?) -> Unit,
+    previous: PlaybackProgressWriter? = null,
 ) {
     private val samples = Channel<PlaybackProgress>(Channel.CONFLATED)
     private var latest: PlaybackProgress? = null
     private var queuedAt = TimeSource.Monotonic.markNow()
     private var reachedCompletion = false
-    private val writer = scope.launch {
-        var baseline = initial
+    private val writer: Deferred<ViewerUnitState?> = scope.async {
+        // Carry only an acknowledged local write across the handoff. A fresh server read after
+        // a conflict would silently overwrite the other device's revision.
+        var committed = previous?.writer?.await()
+        var baseline = committed?.takeIf { it.isNewerThan(initial) } ?: initial
         var sent: PlaybackProgress? = null
         for (sample in samples) {
             if (sample == sent) continue
@@ -41,6 +46,7 @@ internal class PlaybackProgressWriter(
                 if (!expected.isReleased) break
                 val result = tracking.save(target, expected, sample)
                 baseline = result.unit(target) ?: break
+                committed = baseline
                 sent = sample
                 publish(result)
                 error(null)
@@ -53,7 +59,10 @@ internal class PlaybackProgressWriter(
             }
         }
         samples.cancel()
+        committed
     }
+
+    val finished get() = writer.isCompleted
 
     fun report(sample: PlaybackProgress) {
         if (sample.position == 0 && latest == null) return
@@ -76,6 +85,13 @@ internal class PlaybackProgressWriter(
         }
     }
 }
+
+private fun ViewerUnitState.isNewerThan(other: ViewerUnitState?): Boolean =
+    other == null || if (revision != null && other.revision != null) {
+        revision > other.revision
+    } else {
+        updatedAt.orEmpty() > other.updatedAt.orEmpty()
+    }
 
 internal fun WorkViewerState.unit(target: LinkedTarget): ViewerUnitState? = units.firstOrNull {
     it.installmentId == target.installmentId && it.episodeId == target.episodeId

@@ -8,7 +8,7 @@ Use this as a planning inventory, not a release gate or implementation audit. Fo
 recorded rollout and verification limits, use [Operations](../operations/runbook.md) and the
 [family-server handoff](../operations/family-server.md).
 
-**Current source milestone is 0.2.0; the next public release target is 0.5.0.** Use the
+**The last public baseline is 0.2.0; the next public release target is 0.5.0.** Use the
 [delivery plan](0.2x-plan.md) for the unpublished internal checkpoints and
 [Compose progress checkpoint](compose-migration.md#progress-checkpoint) for completed work,
 remaining gaps and verification evidence. The 0.1 Alpha foundation and
@@ -21,10 +21,15 @@ The [0.2.0 inventory](current-product.md) lists source features, technology and 
 [Features](features.md) tracks page-level work. This roadmap retains the stable implementation,
 storage, deployment and acceptance tasks.
 
-For the in-progress Compose viewer, the next review is Home on Shadow. Follow that with Work
-and shared media, tracking and offline actions. Browse refinements and the remaining navigation
-destinations still need parity. Device and installed release gates remain in the
-[migration checkpoint](compose-migration.md#progress-checkpoint).
+For the in-progress Compose viewer, prioritize the side-by-side Linux test artifact and the core
+Browse → Work → episode → Play → Back journey. Then address offline and device state and
+the remaining viewer destinations. Use the [Compose delivery order](compose-migration.md#from-the-viewer-route-checkpoint)
+and record fixture, packaged and installed evidence separately.
+
+The 2026-12-05 engineering checkpoint passed the disposable viewer and torrent contract runner,
+including artwork authorization and progress-writer handoff, and the headless
+[libmpv OpenGL probe](../development/testing.md#compose-and-server-contract-gates).
+Compose surface integration and OCI/Flatpak artifact acceptance remain open.
 
 ## Status and use
 
@@ -263,6 +268,17 @@ Total: **280 tasks across 21 areas**.
 - [ ] **NH-04-15** Validate the Arabic-dubbed collection mapping before the home-server cutover.
 
 ### 05. Artwork and images
+
+The [Artwork Studio exception](overview.md#product-ownership) authorizes contextual artwork editing
+in Compose without moving comprehensive administration out of the admin website. The Compose
+preview supports work, installment and exact-episode artwork via provider search, the shared server
+image library and device uploads. The visual review uses the Rust editor's revision-bound save.
+Previous images remain in the library and can be reselected; there is no separate history page
+or deletion during assignment. The desktop review accepted exact-episode entry, the episode grid,
+all three image sources, visual comparison, and Escape/discard. Ash accepted the follow-up
+defaults, draft previews and layout in the desktop app. The desktop tests passed. Keep the
+[accepted checkpoint](compose-migration.md#accepted-desktop-ui-and-next-work) distinct from
+installed and Android acceptance, which remain open.
 
 Current checkpoint: Linux gallery/table, filters, paging, uploads, assignment/primary/unlink,
 protected record deletion and reviewed canonical filename cleanup are implemented. Old paths

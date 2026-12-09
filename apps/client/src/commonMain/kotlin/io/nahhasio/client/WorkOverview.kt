@@ -1,5 +1,7 @@
 package io.nahhasio.client
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -85,17 +87,23 @@ internal fun WorkDiscussion(gutter: Dp) {
 @Composable
 internal fun WorkBackdrop(
     artwork: Artwork?, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, modifier: Modifier = Modifier,
+    crossfade: Boolean = false,
 ) {
-    val art by rememberCatalogBitmap(artwork, 320, model, decodeImage)
+    val art by if (crossfade) produceState<ImageBitmap?>(null, artwork?.id, model) {
+        value = loadEpisodeArtwork(artwork?.id, 320, model, decodeImage)
+    } else rememberCatalogBitmap(artwork, 320, model, decodeImage)
     val background = MaterialTheme.colorScheme.background
+    val backdrop: @Composable (ImageBitmap?, Modifier) -> Unit = { bitmap, fill ->
+        if (bitmap != null) Image(bitmap, null, fill.graphicsLayer { scaleX = 1.17f; scaleY = 1.17f }
+            .blur(60.dp), contentScale = ContentScale.Crop)
+    }
     Box(modifier.fillMaxSize().clipToBounds().background(background)) {
-        art?.let {
-            Image(it, null, Modifier.matchParentSize().graphicsLayer { scaleX = 1.17f; scaleY = 1.17f }
-                .blur(60.dp), contentScale = ContentScale.Crop)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                0f to background.copy(alpha = .58f), .48f to background.copy(alpha = .66f), 1f to background.copy(alpha = .78f),
-            )))
-        }
+        if (crossfade) Crossfade(art, Modifier.matchParentSize(), tween(420), label = "Episode backdrop") {
+            backdrop(it, Modifier.fillMaxSize())
+        } else backdrop(art, Modifier.matchParentSize())
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            0f to background.copy(alpha = .58f), .48f to background.copy(alpha = .66f), 1f to background.copy(alpha = .78f),
+        )))
     }
 }
 
@@ -210,7 +218,8 @@ internal fun WorkOverview(
                 WorkGuide(detail, null, openGuide)
                 for (planet in detail.planets) {
                     val route = ViewerRoute.Detail.of(ViewerDetail.Planet, planet.id, planet.nameAr) ?: continue
-                    PlanetCard(planet.nameAr, planet.icon, planet.primaryColor, planet.secondaryColor, art) {
+                    val cover by rememberCatalogBitmapId(planet.artworkId, 640, model, decodeImage)
+                    PlanetCard(planet.nameAr, planet.icon, planet.primaryColor, planet.secondaryColor, cover, planetId = planet.id) {
                         model.navigate(route)
                     }
                 }
@@ -353,7 +362,7 @@ private fun WorkCredits(detail: WorkDetail, model: ViewerViewModel, decodeImage:
                 val bitmap by rememberCatalogBitmapId(artwork?.id, 320, model, decodeImage)
                 val roleLabels = roles.map { it.roleLabelAr.ifBlank { it.roleLabelEn.ifBlank { it.role } } }.distinct().joinToString("، ")
                 EntityCard(entity.name, if (studio) EntityCardKind.Studio else EntityCardKind.Person, bitmap,
-                    route?.let { { model.navigate(it) } }, Modifier.width(if (studio) 220.dp else 176.dp), details = roleLabels) {
+                    route?.let { { model.navigate(it) } }, Modifier.width(if (studio) 220.dp else 176.dp), details = roleLabels, entityId = entity.id) {
                     Text(roleLabels,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                     val languages = roles.flatMap { it.languages.orEmpty() }.distinct().map(::workLanguage)

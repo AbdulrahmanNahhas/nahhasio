@@ -2032,6 +2032,14 @@
       "get": {
         "operationId": "getServerInfo",
         "description": "Public product/version metadata only; never catalog records, account data or credentials.",
+        "parameters": [
+          {
+            "name": "Prefer",
+            "in": "header",
+            "description": "Send include=torrent-playback to request the optional torrent playback capability.",
+            "schema": { "type": "string" }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Server identity and API protocol",
@@ -6040,6 +6048,10 @@
           "nameEn": {
             "type": ["string", "null"]
           },
+          "artworkId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
           "icon": {
             "type": "string"
           },
@@ -6319,6 +6331,9 @@
           "count"
         ],
         "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -6331,6 +6346,10 @@
           },
           "nameEn": {
             "type": ["string", "null"]
+          },
+          "artworkId": {
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "icon": {
             "type": "string"
@@ -6865,6 +6884,9 @@
         "type": "object",
         "required": ["value", "label", "count"],
         "properties": {
+          "description": {
+            "type": ["string", "null"]
+          },
           "entityCreatedAt": {
             "type": "string",
             "format": "date-time",
@@ -8832,7 +8854,7 @@
           },
           "role": {
             "type": "string",
-            "enum": ["poster", "banner", "logo", "still"]
+            "enum": ["poster", "banner", "logo", "profile", "still"]
           },
           "ownerName": {
             "type": "string",
@@ -11025,8 +11047,933 @@
         },
         "required": ["dataUrl"]
       },
+      "CatalogContextEntityDraft": {
+        "type": "object",
+        "properties": {
+          "urls": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "format": "uri"
+                }
+              },
+              "required": ["label", "url"],
+              "additionalProperties": false
+            }
+          },
+          "relations": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "entityId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "entityName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": ["outgoing", "incoming"]
+                },
+                "relationType": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "occurredOn": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 20000
+                }
+              },
+              "required": [
+                "id",
+                "entityId",
+                "entityName",
+                "direction",
+                "relationType",
+                "occurredOn",
+                "description"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "sortName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "aliases": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "alias": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "language": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 30
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["id", "alias", "language"],
+              "additionalProperties": false
+            }
+          },
+          "profileAssetId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credits": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "workId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "workTitle": {
+                  "type": "string"
+                },
+                "roleId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "roleName": {
+                  "type": "string"
+                },
+                "roleLabel": {
+                  "type": "string"
+                },
+                "position": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                "isPrimary": {
+                  "type": "boolean"
+                },
+                "languages": {
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+                  }
+                }
+              },
+              "required": [
+                "workId",
+                "workTitle",
+                "roleId",
+                "roleName",
+                "roleLabel",
+                "position",
+                "isPrimary"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "translations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "language": {
+                  "type": "string",
+                  "maxLength": 35,
+                  "minLength": 2
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 20000
+                }
+              },
+              "required": ["language", "name", "description"],
+              "additionalProperties": false
+            },
+            "maxItems": 35
+          },
+          "birthDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deathDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "birthPlace": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "foundedOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["name", "sortName", "description", "aliases", "profileAssetId", "credits"],
+        "additionalProperties": false
+      },
+      "CatalogContextPlanetDraft": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,79}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "englishName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "primaryColor": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "secondaryColor": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "displayOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "translations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "language": {
+                  "type": "string",
+                  "maxLength": 35,
+                  "minLength": 2
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 20000
+                }
+              },
+              "required": ["language", "name", "description"],
+              "additionalProperties": false
+            },
+            "maxItems": 35
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "englishName",
+          "icon",
+          "description",
+          "primaryColor",
+          "secondaryColor",
+          "displayOrder",
+          "active"
+        ],
+        "additionalProperties": false
+      },
+      "CatalogContextEntityResult": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "draft": {
+            "$ref": "#/components/schemas/CatalogContextEntityDraft"
+          },
+          "fallbackImage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["revision", "draft", "fallbackImage"],
+        "additionalProperties": false
+      },
+      "CatalogContextPlanetResult": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "draft": {
+            "$ref": "#/components/schemas/CatalogContextPlanetDraft"
+          },
+          "fallbackImage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["revision", "draft", "fallbackImage"],
+        "additionalProperties": false
+      },
+      "CatalogContextEntityOptionsResult": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "titleAr": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "posterId": {
+                  "type": ["string", "null"],
+                  "format": "uuid"
+                },
+                "year": {
+                  "type": ["integer", "null"]
+                }
+              },
+              "required": ["id", "title", "titleAr", "posterId", "year"],
+              "additionalProperties": false
+            },
+            "maxItems": 24
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "active": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["id", "name", "label", "active"],
+              "additionalProperties": false
+            },
+            "maxItems": 500
+          },
+          "hasNext": {
+            "type": "boolean"
+          }
+        },
+        "required": ["items", "roles", "hasNext"],
+        "additionalProperties": false
+      },
+      "CatalogContextPlanetWorksResult": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "englishTitle": {
+                  "type": "string"
+                },
+                "year": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "posterId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "memberships": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "icon": {
+                        "type": "string"
+                      },
+                      "rank": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "active": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["id", "name", "icon", "rank", "active"]
+                  }
+                },
+                "revision": {
+                  "type": "string",
+                  "minLength": 64,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "englishTitle",
+                "year",
+                "posterId",
+                "memberships",
+                "revision"
+              ]
+            }
+          },
+          "hasNext": {
+            "type": "boolean"
+          },
+          "planets": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "active": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["id", "name", "active"]
+            }
+          }
+        },
+        "required": ["items", "hasNext", "planets"]
+      },
+      "CatalogContextEntityDetailInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["person", "organization"]
+          }
+        },
+        "required": ["id", "kind"],
+        "additionalProperties": false
+      },
+      "CatalogContextEntityDetailCall": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["entityContextDetail"]
+          },
+          "data": {
+            "$ref": "#/components/schemas/CatalogContextEntityDetailInput"
+          }
+        },
+        "required": ["operation", "data"],
+        "additionalProperties": false
+      },
+      "CatalogContextEntitySaveInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["person", "organization"]
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "draft": {
+            "$ref": "#/components/schemas/CatalogContextEntityDraft"
+          }
+        },
+        "required": ["id", "kind", "revision", "draft"],
+        "additionalProperties": false
+      },
+      "CatalogContextEntitySaveCall": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["entityContextSave"]
+          },
+          "data": {
+            "$ref": "#/components/schemas/CatalogContextEntitySaveInput"
+          }
+        },
+        "required": ["operation", "data"],
+        "additionalProperties": false
+      },
+      "CatalogContextEntityOptionsInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["person", "organization"]
+          },
+          "q": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          }
+        },
+        "required": ["id", "kind", "q", "page"],
+        "additionalProperties": false
+      },
+      "CatalogContextEntityOptionsCall": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["entityContextOptions"]
+          },
+          "data": {
+            "$ref": "#/components/schemas/CatalogContextEntityOptionsInput"
+          }
+        },
+        "required": ["operation", "data"],
+        "additionalProperties": false
+      },
+      "CatalogContextImagesInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["person", "organization", "planet"]
+          },
+          "q": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "enum": ["logo", "profile", "banner"]
+          }
+        },
+        "required": ["id", "kind", "q", "role"],
+        "additionalProperties": false
+      },
+      "CatalogContextImagesCall": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["entityContextImages"]
+          },
+          "data": {
+            "$ref": "#/components/schemas/CatalogContextImagesInput"
+          }
+        },
+        "required": ["operation", "data"],
+        "additionalProperties": false
+      },
+      "CatalogContextPlanetDetailInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "CatalogContextPlanetDetailCall": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["planetContextDetail"]
+          },
+          "data": {
+            "$ref": "#/components/schemas/CatalogContextPlanetDetailInput"
+          }
+        },
+        "required": ["operation", "data"],
+        "additionalProperties": false
+      },
+      "CatalogContextPlanetSaveInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "draft": {
+            "$ref": "#/components/schemas/CatalogContextPlanetDraft"
+          },
+          "membership": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "revision": {
+                  "type": "string",
+                  "minLength": 64,
+                  "maxLength": 64
+                },
+                "destination": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["id", "revision", "destination"],
+              "additionalProperties": false
+            },
+            "maxItems": 50
+          }
+        },
+        "required": ["id", "revision", "draft"],
+        "additionalProperties": false
+      },
+      "CatalogContextPlanetSaveCall": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["planetContextSave"]
+          },
+          "data": {
+            "$ref": "#/components/schemas/CatalogContextPlanetSaveInput"
+          }
+        },
+        "required": ["operation", "data"],
+        "additionalProperties": false
+      },
+      "CatalogContextPlanetWorksInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "q": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "members": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": ["string", "null"],
+            "maxLength": 36
+          }
+        },
+        "required": ["id", "q", "page"],
+        "additionalProperties": false
+      },
+      "CatalogContextPlanetWorksCall": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["planetContextWorks"]
+          },
+          "data": {
+            "$ref": "#/components/schemas/CatalogContextPlanetWorksInput"
+          }
+        },
+        "required": ["operation", "data"],
+        "additionalProperties": false
+      },
       "CatalogEditorCall": {
         "oneOf": [
+          {
+            "$ref": "#/components/schemas/CatalogContextEntityDetailCall"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogContextEntitySaveCall"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogContextEntityOptionsCall"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogContextImagesCall"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogContextPlanetDetailCall"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogContextPlanetSaveCall"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogContextPlanetWorksCall"
+          },
           {
             "$ref": "#/components/schemas/CatalogAwardListCall"
           },
@@ -14258,6 +15205,10 @@
               },
               "storedMedia": {
                 "type": "boolean"
+              },
+              "torrentPlayback": {
+                "type": "boolean",
+                "description": "True when native leases are compiled in, the private cache is open, and an add-on is configured. Does not verify network or source availability. Returned only on request."
               }
             }
           }

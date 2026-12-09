@@ -32,6 +32,7 @@ import io.nahhasio.client.api.model.WorkViewerState
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.coroutines.CancellationException
@@ -55,6 +56,7 @@ internal enum class ViewerError(val message: String) {
     NoLinkedFile("لا يوجد ملف متاح لهذا الإصدار في مكتبة المنزل."),
     NoTorrentSource("لم يجد المزوّد مصدر تورنت متاحًا لهذا الإصدار."),
     TorrentUnavailable("مصادر التورنت غير متاحة من خادم المنزل الآن. تحقّق من إعداد المزوّدين أو جرّب ملفًا من المنزل."),
+    TorrentPlaybackDisabled("خادم المنزل يعرض مصادر التورنت، لكن تشغيلها غير مفعّل عليه. جرّب ملفًا من المنزل."),
     SourceChanged("لم يعد هذا المصدر صالحًا. أعد البحث عن المصادر."),
     NoSourceMapping("لا يحمل هذا الإصدار معرّفًا صالحًا للبحث. جرّب التشغيل من المنزل."),
     PlaybackBusy("يشغّل الخادم فيديو آخر أو ينهي تشغيله. أعد المحاولة بعد قليل."),
@@ -68,6 +70,7 @@ internal enum class ViewerError(val message: String) {
     InvalidInput("تحقّق من البريد الإلكتروني وكلمة المرور."),
     InvalidResponse("أعاد الخادم بيانات غير متوافقة مع هذا الإصدار."),
     LogoutFailed("انتهت الجلسة على هذا الجهاز، وتعذّر تأكيد إنهائها على الخادم."),
+    EditorConflict("تغيّر السجل أو أحد الأعمال المرتبطة. لم يُحفظ الطلب؛ أعد فتح المحرّر للمراجعة."),
     ProgressConflict("تغيّر تقدّم المشاهدة على جهاز آخر. لم يُستبدل تقدّم الخادم."),
     ProgressUnsaved("تعذّر حفظ تقدّم المشاهدة على الخادم."),
 }
@@ -81,10 +84,11 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
     private val artworkRequests = Semaphore(4)
     private var accessToken: String? = null
     private var artworkVariants = false
+    private var torrentPlaybackAvailable: Boolean? = null
 
     suspend fun login(email: String, password: String): ViewerIdentity {
         val expected = library.serverId ?: throw ViewerException(ViewerError.Identity)
-        val result = transport { ServerProbe(client).check(library.origin) }
+        val result = transport { ServerProbe(client).check(library.origin, requestTorrentPlayback = true) }
         if (result == ProbeResult.Unavailable) throw ViewerException(ViewerError.Connection)
         if (result == ProbeResult.UnsupportedApi) throw ViewerException(ViewerError.InvalidResponse)
         if (result !is ProbeResult.Found || !expected.equals(result.server.serverId, ignoreCase = true)) {
@@ -99,6 +103,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             throw ViewerException(ViewerError.InvalidResponse)
         }
         accessToken = reply.token
+        torrentPlaybackAvailable = result.server.capabilities?.torrentPlayback
         return ViewerIdentity(reply.user.name, reply.user.accountId.takeIf(::isServerId), reply.user.isAdmin)
     }
 
@@ -126,6 +131,9 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             if (keys.isNotEmpty() || filters.count > 0) parameter("filters", buildJsonObject {
                 put("minimumRating", filters.minimumRating)
                 put("maximumRating", filters.maximumRating)
+                if (filters.minimumScores.isNotEmpty()) putJsonObject("minimumScores") {
+                    filters.minimumScores.forEach { (criterion, value) -> put(criterion.key, value) }
+                }
                 putJsonArray("facets") {
                     keys.forEach { key ->
                         val base = fixed.filter { it.key == key }
@@ -296,6 +304,9 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     suspend fun startTorrent(target: LinkedTarget, sourceId: String): TorrentPlaybackLease {
         require(opaqueId(sourceId))
+        if (accessToken != null && torrentPlaybackAvailable == false) {
+            throw ViewerException(ViewerError.TorrentPlaybackDisabled)
+        }
         return request(HttpMethod.Post, "/api/v1/works/${target.workId}/torrent-playback", torrent = true, configure = {
             contentType(ContentType.Application.Json)
             setBody(json.encodeToString(TorrentSourceSelection(
@@ -373,6 +384,15 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
     }
 
+    suspend fun artworkEditor(operation: StudioOperation, data: JsonObject): kotlinx.serialization.json.JsonElement =
+        request(HttpMethod.Post, "/api/v1/admin/editor", contextualEditor = operation.isContextual, configure = {
+            timeout { requestTimeoutMillis = 50_000 }
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("operation", operation.wire); put("data", data) }.toString())
+        }) {
+            decode<JsonObject>(32 * 1024 * 1024)["result"] ?: throw ViewerException(ViewerError.InvalidResponse)
+        }
+
     suspend fun logout() {
         if (accessToken == null) return
         try {
@@ -396,6 +416,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         expectedStatus: Int = 200,
         torrent: Boolean = false,
         tracking: Boolean = false,
+        contextualEditor: Boolean = false,
         configure: HttpRequestBuilder.() -> Unit = {},
         consume: suspend HttpResponse.() -> T,
     ): T = transport {
@@ -418,7 +439,8 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                         "stale_source" -> ViewerError.SourceChanged
                         "playback_busy" -> ViewerError.PlaybackBusy
                         "playback_expired" -> ViewerError.PlaybackExpired
-                        else -> ViewerError.TorrentUnavailable
+                        else -> if (path.endsWith("/torrent-sources")) ViewerError.TorrentUnavailable
+                        else ViewerError.TransferUnavailable
                     }
                 } else null
                 throw ViewerException(reason ?: when (it.status.value) {
@@ -433,6 +455,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     422 -> if (torrent) ViewerError.NoSourceMapping else ViewerError.InvalidResponse
                     429 -> ViewerError.RateLimited
                     409 -> when {
+                        contextualEditor -> ViewerError.EditorConflict
                         tracking -> ViewerError.ProgressConflict
                         expectedStatus == 206 -> ViewerError.InvalidResponse
                         else -> ViewerError.Connection

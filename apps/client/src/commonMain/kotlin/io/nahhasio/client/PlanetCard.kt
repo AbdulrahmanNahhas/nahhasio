@@ -25,9 +25,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun PlanetCard(
     name: String, icon: String, primary: String, secondary: String, artwork: ImageBitmap?,
-    modifier: Modifier = Modifier, workCount: Int? = null, open: () -> Unit,
+    modifier: Modifier = Modifier, workCount: Int? = null, planetId: String? = null, open: () -> Unit,
 ) {
     val tint = planetColor(primary) ?: Color(0xFF804669)
     val accent = planetColor(secondary) ?: Color(0xFF30172D)
@@ -56,13 +56,16 @@ internal fun PlanetCard(
     val pressed by interaction.collectIsPressedAsState()
     val highlighted = hovered || (focused && LocalViewerKeyboardNavigation.current)
     val overlay = LocalCardOverlay.current
+    val edit = contextEditAction(ContextKind.Planet, planetId)
     val token = remember { Any() }
     val focus = remember { FocusRequester() }
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val (pending, lift) = rememberCardLiftPress {
         overlay?.show(CardLift(
             token, bounds.pressedCardBounds(), 16f / 9f, 520.dp, name, workCount?.let { "$it عمل" } ?: "كوكب",
-            listOf(CardLiftAction("افتح صفحة الكوكب", ViewerGlyph.Orbit, open)), { focus.requestFocus() },
+            listOf(CardLiftAction("افتح صفحة الكوكب", ViewerGlyph.Orbit, open)) +
+                listOfNotNull(edit),
+            { focus.requestFocus() },
         ) { PlanetArtwork(name, icon, tint, accent, artwork, true, it.fillMaxSize(), workCount) })
     }
     val scale by animateFloatAsState(
@@ -95,6 +98,14 @@ internal fun PlanetEmblem(icon: String, primary: String, secondary: String, artw
 }
 
 @Composable
+internal fun PlanetCardPreview(name: String, icon: String, primary: String, secondary: String, artwork: ImageBitmap?,
+    modifier: Modifier = Modifier,
+) {
+    PlanetArtwork(name, icon, planetColor(primary) ?: Color(0xFF804669), planetColor(secondary) ?: Color(0xFF30172D),
+        artwork, false, modifier.aspectRatio(16f / 9f))
+}
+
+@Composable
 private fun PlanetArtwork(
     name: String, icon: String, tint: Color, accent: Color, artwork: ImageBitmap?,
     highlighted: Boolean, modifier: Modifier, workCount: Int? = null, emblem: Boolean = false,
@@ -103,7 +114,7 @@ private fun PlanetArtwork(
         border = BorderStroke(1.dp, if (highlighted) lerp(tint, Color.White, .35f) else tint)) {
         Box(contentAlignment = if (emblem) Alignment.Center else Alignment.BottomStart) {
             artwork?.let {
-                Image(it, null, Modifier.matchParentSize().then(if (emblem) Modifier.blur(24.dp) else Modifier),
+                Image(it, null, Modifier.matchParentSize().then(if (emblem) Modifier.blur(12.dp) else Modifier),
                     contentScale = ContentScale.Crop,
                     colorFilter = ColorFilter.tint(lerp(tint, accent, .35f), BlendMode.Color))
             }
@@ -113,7 +124,7 @@ private fun PlanetArtwork(
                 1f to Color(0xF40C0810),
             )))
             if (emblem) {
-                Box(Modifier.matchParentSize().background(Color(0x65080410)))
+                Box(Modifier.matchParentSize().background(Color(0x3D080410)))
                 PlanetIcon(icon, 48)
             } else {
                 val compact = workCount != null
@@ -142,5 +153,5 @@ private fun PlanetIcon(icon: String, size: Int) {
     else ViewerIcon(ViewerGlyph.Orbit, Color.White, Modifier.size((size - 5).dp))
 }
 
-private fun planetColor(value: String): Color? =
+internal fun planetColor(value: String): Color? =
     value.removePrefix("#").takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000L or it) }

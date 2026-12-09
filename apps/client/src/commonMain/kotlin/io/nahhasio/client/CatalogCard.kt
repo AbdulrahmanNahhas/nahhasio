@@ -189,8 +189,30 @@ internal fun CatalogCard(
     open: () -> Unit,
 ) {
     val appearance = display.card
+    val openArtworkStudio = LocalOpenArtworkStudio.current
     val part = installment
     val title = catalogCardTitle(work, part, appearance.originalTitle)
+    var confirmWatched by remember(work.id, part?.id) { mutableStateOf(false) }
+    if (confirmWatched && entry != null) {
+        var summary by remember { mutableStateOf<WorkWatchChange?>(null) }
+        var failure by remember { mutableStateOf(false) }
+        LaunchedEffect(entry.work.id, entry.installment?.id) {
+            try {
+                summary = model.browseWatchChange(entry, title)
+                failure = summary == null
+            } catch (_: ViewerException) {
+                failure = true
+            }
+        }
+        val change = summary
+        if (change != null) WorkWatchConfirmation(change, !enabled, dismiss = { confirmWatched = false }) {
+            confirmWatched = false
+            model.setBrowseWatched(entry)
+        } else ViewerConfirmation("تحديث حالة المشاهدة", "تأكيد", ViewerGlyph.Check, false,
+            dismiss = { confirmWatched = false }, confirm = {}, canConfirm = false) {
+            Text(if (failure) "تعذّر تحميل نطاق التغيير." else "جارٍ حساب الحلقات والإصدارات…")
+        }
+    }
     val facts = cardFacts(work, part)
     val poster = part?.poster ?: work.poster
     val banner = part?.banner ?: work.banner
@@ -230,10 +252,14 @@ internal fun CatalogCard(
                 actions = buildList {
                     add(CardLiftAction("فتح العمل", ViewerGlyph.Browse, open))
                     openReleases?.let { add(CardLiftAction("الحلقات والإصدارات", ViewerGlyph.Layers, it)) }
-                    add(CardLiftAction("حفظ في مكتبة الجهاز", ViewerGlyph.Plus, null))
+                    if (openArtworkStudio == null) add(CardLiftAction("حفظ في مكتبة الجهاز", ViewerGlyph.Plus, null))
                     if (entry != null) {
                         val label = if (entry.watchState == "watched") "إلغاء علامة المشاهدة" else "وضع علامة تمت مشاهدته"
-                        add(CardLiftAction(label, ViewerGlyph.Check) { model.setBrowseWatched(entry) })
+                        add(CardLiftAction(label, ViewerGlyph.Check) { confirmWatched = true })
+                    }
+                    openArtworkStudio?.let { edit ->
+                        add(CardLiftAction("استوديو الصور", ViewerGlyph.Artwork) { edit(work.id) })
+                        add(CardLiftAction("حفظ في مكتبة الجهاز", ViewerGlyph.Bookmark, null))
                     }
                 },
                 restoreFocus = { cardFocus.requestFocus() },

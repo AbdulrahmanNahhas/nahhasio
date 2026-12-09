@@ -217,6 +217,6 @@ same review semantics in structured fields, JSON and bulk editing.
   the existing server checks.
 
 For acceptance, exercise a complete manual film, a clean provider film import, and a long series
-requiring review. Count duplicate typing and trips between pages on the same fixture. Then try
+requiring review. Count duplicate typing and trips between pages on the same local catalog. Then try
 a private record, a stale review, an interrupted job, an image with existing assignments, and
 a narrow window. Use these journeys to choose which queue or editor improvements to promote.

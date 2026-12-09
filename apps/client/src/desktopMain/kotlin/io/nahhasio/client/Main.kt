@@ -17,6 +17,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -39,24 +40,28 @@ import org.jetbrains.skia.Codec
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.Image
 import java.awt.FileDialog
+import java.awt.Dialog
+import java.awt.KeyboardFocusManager
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 fun main(args: Array<String>) {
     when (args.singleOrNull()) {
         "--playback-proof-smoke" -> runPlaybackProof()
+        "--component-preview", "--review-catalog" ->
+            error("Synthetic visual previews were removed; use nahhasio-compose-local.")
         "--local-catalog" -> runClient(SavedLibrary(
             "http://127.0.0.1:23103", "مكتبة التطوير المحلية", "97900000-0000-4000-8000-000000000001",
         ))
-        "--review-catalog" -> {
-            val origin = checkNotNull(System.getenv("NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN"))
-            require(origin.startsWith("http://127.0.0.1:") && serverOrigin(origin) == origin)
-            runClient(SavedLibrary(origin, "مكتبة العرض التجريبي", "97900000-0000-4000-8000-000000000001"))
-        }
         else -> runClient()
     }
 }
 
 private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
     var windowViewer by remember { mutableStateOf<ViewerViewModel?>(null) }
+    var studioVisible by remember { mutableStateOf(false) }
     var local by remember { mutableStateOf<DesktopPlayback.Local?>(null) }
     val brand = remember {
         ViewerViewModel::class.java.getResourceAsStream("/brand/nahhasio.png")?.use {
@@ -84,7 +89,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
             } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && local != null) {
                 local = null
                 true
-            } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && viewer?.state?.value?.canGoBack == true) {
+            } else if (!studioVisible && it.key == Key.Escape && it.type == KeyEventType.KeyDown && viewer?.state?.value?.canGoBack == true) {
                 viewer.back()
                 true
             } else {
@@ -130,8 +135,29 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                             ) { Text("فتح فيديو") }
                         }
                     } else {
+                        val scope = rememberCoroutineScope()
                         ViewerScreen(
                             state, viewer, brand, ::decodeDesktopImage,
+                            onStudioVisibility = { studioVisible = it },
+                            pickArtwork = { complete ->
+                                val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+                                val picker = if (owner is Dialog) FileDialog(owner, "اختر صورة", FileDialog.LOAD)
+                                    else FileDialog(window, "اختر صورة", FileDialog.LOAD)
+                                val file = try { picker.isVisible = true; picker.files.firstOrNull() }
+                                    finally { picker.dispose() }
+                                if (file == null) complete(Result.success(null))
+                                else scope.launch {
+                                    complete(withContext(Dispatchers.IO) {
+                                        try {
+                                            val upload = file.inputStream().use { readStudioUpload(file.name, it) }
+                                            Result.success(StudioDraft.Upload(upload, decodeStudioDesktopImage(upload.bytes)
+                                                ?: error("تعذّرت معاينة الصورة، أو أن أبعادها تتجاوز الحد المدعوم.")))
+                                        }
+                                        catch (error: IllegalStateException) { Result.failure(error) }
+                                        catch (_: IOException) { Result.failure(IllegalStateException("تعذّرت قراءة الملف.")) }
+                                    })
+                                }
+                            },
                             player = if (desktopPlayerAvailable) {
                                 { remote, initialPosition, reportPosition, close ->
                                     val playback = remember(remote) { DesktopPlayback.Remote(remote) }
@@ -161,6 +187,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                             partial = picker?.choices?.partial == true,
                                             load = viewer::loadPlayerSources,
                                             play = viewer::selectPlayerSource,
+                                            retry = if (remote.isTorrent && picker?.selectedId != null) viewer::retryPlayerSource else null,
                                             playLinked = state.work?.let { route ->
                                                 val part = route.detail?.installments?.firstOrNull { it.id == route.installmentId }
                                                 if (remote.isTorrent && (route.episode?.hasMediaFile ?: part?.hasMediaFile) == true) {
@@ -233,4 +260,21 @@ private fun decodeDesktopImage(bytes: ByteArray): ImageBitmap? = runCatching {
         }
     }
     Image.makeFromEncoded(bytes).use { it.toComposeImageBitmap() }
+}.getOrNull()
+
+private fun decodeStudioDesktopImage(bytes: ByteArray): ImageBitmap? = runCatching {
+    val (width, height) = Data.makeFromBytes(bytes).use { data ->
+        Codec.makeFromData(data).use { codec -> codec.imageInfo.let { it.width to it.height } }
+    }
+    require(width > 0 && height > 0 && width.toLong() * height <= 24_000_000)
+    val scale = minOf(1f, 960f / maxOf(width, height))
+    val w = (width * scale).toInt().coerceAtLeast(1)
+    val h = (height * scale).toInt().coerceAtLeast(1)
+    Image.makeFromEncoded(bytes).use { image ->
+        org.jetbrains.skia.Surface.makeRasterN32Premul(w, h).use { surface ->
+            surface.canvas.scale(w.toFloat() / width, h.toFloat() / height)
+            surface.canvas.drawImage(image, 0f, 0f)
+            surface.makeImageSnapshot().use { it.toComposeImageBitmap() }
+        }
+    }
 }.getOrNull()

@@ -22,6 +22,20 @@
       "when": 1793953128703,
       "tag": "0002_editorial_languages",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796635497429,
+      "tag": "0003_contextual_editors",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796654331389,
+      "tag": "0004_derive_planet_artwork",
+      "breakpoints": true
     }
   ]
 }

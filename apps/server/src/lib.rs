@@ -5,7 +5,13 @@ mod database;
 mod media;
 mod subtitles;
 mod torrent;
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::get,
+};
 pub use media::run_worker as run_media_worker;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -22,8 +28,9 @@ pub fn router(pool: PgPool) -> Router {
 
 pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
     let catalog = database::routes(pool.clone(), token);
+    let (torrent_routes, torrent_playback) = torrent::routes(pool.clone());
     let client = catalog::routes(pool.clone())
-        .merge(torrent::routes(pool.clone()))
+        .merge(torrent_routes)
         .route_layer(axum::middleware::from_fn_with_state(
             pool.clone(),
             auth::require_viewer,
@@ -31,7 +38,10 @@ pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
     let admin = admin::routes(pool.clone());
     let auth = auth::routes(pool.clone());
     Router::new()
-        .route("/api/v1/server/info", get(server_info))
+        .route(
+            "/api/v1/server/info",
+            get(move |State(pool), headers| server_info(pool, headers, torrent_playback)),
+        )
         .route("/api/health/live", get(live))
         .route("/api/health/ready", get(ready))
         .with_state(pool.clone())
@@ -56,15 +66,47 @@ pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
         )
 }
 
-async fn server_info(State(pool): State<PgPool>) -> Result<Json<serde_json::Value>, StatusCode> {
+async fn server_info(
+    pool: PgPool,
+    headers: HeaderMap,
+    torrent_playback: bool,
+) -> Result<Response, StatusCode> {
     let (id, name): (String, String) =
         sqlx::query_as("select id::text,name from server_instance where singleton")
             .fetch_one(&pool)
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(Json(
-        serde_json::json!({"product":"nahhasio","serverId":id,"name":name,"version":env!("CARGO_PKG_VERSION"),"apiVersion":1,"capabilities":{"artworkVariants":true,"rememberedAccounts":true,"storedMedia":std::env::var_os("NAHHASIO_LIBRARY_ROOT").is_some()}}),
-    ))
+    let mut capabilities = serde_json::json!({
+        "artworkVariants": true,
+        "rememberedAccounts": true,
+        "storedMedia": std::env::var_os("NAHHASIO_LIBRARY_ROOT").is_some(),
+    });
+    // Older React clients strictly parse the original capability object.
+    if headers
+        .get_all("prefer")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|value| {
+            value
+                .trim()
+                .eq_ignore_ascii_case("include=torrent-playback")
+        })
+    {
+        capabilities["torrentPlayback"] = torrent_playback.into();
+    }
+    Ok((
+        [(header::VARY, "Prefer")],
+        Json(serde_json::json!({
+            "product": "nahhasio",
+            "serverId": id,
+            "name": name,
+            "version": env!("CARGO_PKG_VERSION"),
+            "apiVersion": 1,
+            "capabilities": capabilities,
+        })),
+    )
+        .into_response())
 }
 
 #[derive(Serialize)]

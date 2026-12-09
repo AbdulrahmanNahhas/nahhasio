@@ -1,9 +1,9 @@
 package io.nahhasio.client
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,13 +27,16 @@ import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.READ
+import kotlin.math.sqrt
 
 internal sealed interface DesktopPlayback {
     class Remote(val playback: ServerPlayback) : DesktopPlayback
     class Local(val path: Path) : DesktopPlayback
 
     fun open(): DesktopMediaSource = when (this) {
-        is Remote -> DesktopMediaSource(playback.size, playback.read, retryConnection = true)
+        is Remote -> DesktopMediaSource(
+            playback.size, playback.read, retryConnection = true, torrent = playback.isTorrent,
+        )
         is Local -> {
             require(Files.isRegularFile(path))
             val channel = FileChannel.open(path, READ)
@@ -58,11 +63,14 @@ internal class DesktopMediaSource(
     private val cancelInput: () -> Unit = {},
     private val closeInput: () -> Unit = {},
     private val retryConnection: Boolean = false,
+    private val torrent: Boolean = false,
 ) {
     init { require(size > 0) }
     private val job = Job()
     private var start = -1L
+    private var nextOffset = -1L
     private var chunk = ByteArray(0)
+    private var readAhead = true
     @Volatile var error: ViewerError? = null
         private set
     @Volatile var reconnecting = false
@@ -76,12 +84,21 @@ internal class DesktopMediaSource(
         return try {
             if (start < 0 || offset < start || offset - start > chunk.size.toLong() - length) {
                 chunk = runBlocking(job + Dispatchers.IO) {
-                    val count = minOf(256L * 1024, size - offset).toInt()
+                    // A small decoder probe or seek should not block on extra verified pieces.
+                    // Keep the larger read-ahead once the decoder is reading sequentially.
+                    val wanted = if (torrent && (!readAhead || offset != nextOffset)) length.toLong() else 256L * 1024
+                    var count = minOf(wanted, size - offset).toInt()
                     val bytes = try {
                         readRange(offset, count)
                     } catch (failure: ViewerException) {
                         val waiting = failure.reason == ViewerError.TorrentBufferTimeout
                         if (!retryConnection || (!waiting && failure.reason != ViewerError.Connection)) throw failure
+                        // A speculative range can span an extra piece even if the decoder's
+                        // required bytes are ready. Retry demand only and stop speculating on this lease.
+                        if (torrent && waiting && count > length) {
+                            readAhead = false
+                            count = length
+                        }
                         waitingForPieces = waiting
                         reconnecting = !waiting
                         try {
@@ -97,7 +114,7 @@ internal class DesktopMediaSource(
                 start = offset
             }
             val index = (offset - start).toInt()
-            chunk.copyOfRange(index, index + length)
+            chunk.copyOfRange(index, index + length).also { nextOffset = offset + length }
         } catch (_: CancellationException) {
             null
         } catch (failure: Exception) {
@@ -178,13 +195,19 @@ internal fun DesktopPlayer(
     var status by remember(playback) { mutableStateOf(PlayerStatus()) }
     var reconnecting by remember(playback) { mutableStateOf(false) }
     var tracks by remember(playback) { mutableStateOf(emptyList<PlayerTrack>()) }
+    var videoInfo by remember(playback) { mutableStateOf<String?>(null) }
     var volume by remember { mutableStateOf(1f) }
     var speed by remember { mutableStateOf(1.0) }
+    var captions by remember { mutableStateOf(PlayerCaptionStyle()) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(handle, volume, speed) {
         if (handle != 0L) {
             NativeProof.setPlaybackOption(handle, false, volume.toDouble() * 100)
             NativeProof.setPlaybackOption(handle, true, speed)
         }
+    }
+    LaunchedEffect(handle, captions) {
+        if (handle != 0L) NativeProof.setCaptionStyle(handle, captions.size, captions.delayMs, captions.yellow, captions.bold)
     }
     LaunchedEffect(playback) {
         try {
@@ -196,14 +219,22 @@ internal fun DesktopPlayer(
                     var lastReported = Double.NaN
                     var trackSampleAt = System.nanoTime()
                     while (isActive) {
+                        val size = desktopSoftwareFrameSize(viewport)
                         val (next, sample) = withContext(Dispatchers.IO) {
-                            val image = pollFrame(native, source)?.let(::frameImage)
+                            val image = pollFrame(native, source, size.width, size.height)?.let {
+                                frameImage(it, size.width, size.height)
+                            }
                             image to playerStatus(native)
                         }
                         status = sample.copy(buffering = sample.buffering || source.waitingForPieces)
                         reconnecting = source.reconnecting
                         if (sample.duration > 0 && System.nanoTime() >= trackSampleAt) {
-                            tracks = withContext(Dispatchers.IO) { playerTracks(native) }
+                            val needVideoInfo = videoInfo == null
+                            val (currentTracks, currentVideo) = withContext(Dispatchers.IO) {
+                                playerTracks(native) to if (needVideoInfo) NativeProof.videoInfo(native) else null
+                            }
+                            tracks = currentTracks
+                            if (currentVideo != null) videoInfo = currentVideo
                             trackSampleAt = System.nanoTime() + 750_000_000L
                         }
                         if (pendingResume && sample.duration > 0) {
@@ -244,17 +275,22 @@ internal fun DesktopPlayer(
         workLogo = workLogo, episodeContext = episodeContext, summary = summary, openingArtwork = openingArtwork,
         volume = volume, changeVolume = { volume = it },
         speed = speed, changeSpeed = { speed = it },
-        controlsVisible = { if (handle != 0L) NativeProof.raiseSubtitles(handle, it) },
+        captionStyle = captions, changeCaptionStyle = { captions = it },
+        videoInfo = videoInfo?.let { "⁦$it⁩" },
+        // Chrome visibility must not change authored cue geometry.
+        controlsVisible = {},
     ) {
-        bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }) {
+            bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        }
     }
 }
 
 internal fun playerTracks(handle: Long): List<PlayerTrack> = NativeProof.tracks(handle).orEmpty().mapNotNull { track ->
-    val parts = track?.split(":") ?: return@mapNotNull null
+    val parts = track?.split(":", limit = 5) ?: return@mapNotNull null
     val id = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
-    if (parts.size != 4) return@mapNotNull null
-    PlayerTrack(parts[0] == "s", id, parts[2], parts[3] == "1")
+    if (parts.size !in 4..5) return@mapNotNull null
+    PlayerTrack(parts[0] == "s", id, parts[2], parts[3] == "1", parts.getOrElse(4) { "" })
 }
 
 internal fun playerStatus(handle: Long): PlayerStatus = NativeProof.status(handle).let {
@@ -263,9 +299,17 @@ internal fun playerStatus(handle: Long): PlayerStatus = NativeProof.status(handl
 
 private fun Double.toFiniteTime(): Double = if (isFinite() && this >= 0) this else 0.0
 
-internal fun pollFrame(handle: Long, source: DesktopMediaSource): ByteArray? {
+internal fun desktopSoftwareFrameSize(viewport: IntSize): IntSize {
+    val (width, height) = viewport
+    if (width < 16 || height <= 0) return IntSize(640, 360)
+    // Bound the CPU copy path to at most 1080p worth of pixels, including tall and ultrawide displays.
+    val scale = minOf(1.0, 1920.0 / width, 1920.0 / height, sqrt(1920.0 * 1080 / (width.toDouble() * height)))
+    return IntSize(((width * scale).toInt() / 16 * 16).coerceAtLeast(16), (height * scale).toInt().coerceAtLeast(1))
+}
+
+internal fun pollFrame(handle: Long, source: DesktopMediaSource, width: Int = 640, height: Int = 360): ByteArray? {
     try {
-        return NativeProof.frame(handle).also {
+        return NativeProof.frameSized(handle, width, height).also {
             source.error?.let { reason -> throw ViewerException(reason) }
         }
     } catch (failure: Exception) {

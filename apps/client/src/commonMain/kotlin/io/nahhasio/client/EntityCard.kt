@@ -40,9 +40,10 @@ internal enum class EntityCardKind { Person, Studio }
 internal fun EntityCard(
     label: String, kind: EntityCardKind, art: ImageBitmap?, open: (() -> Unit)?,
     modifier: Modifier = Modifier, details: String = "", aspectRatio: Float? = null,
-    metadata: @Composable ColumnScope.() -> Unit = {},
+    entityId: String? = null, metadata: @Composable ColumnScope.() -> Unit = {},
 ) {
     val studio = kind == EntityCardKind.Studio
+    val edit = contextEditAction(if (studio) ContextKind.Studio else ContextKind.Person, entityId)
     val logoBackground by rememberEntityBackground(studio, art)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -56,7 +57,8 @@ internal fun EntityCard(
         if (open != null) overlay?.show(CardLift(
             token, bounds.pressedCardBounds(), ratio, 310.dp, label, details,
             listOf(CardLiftAction(if (studio) "افتح الاستوديو" else "افتح صفحة الصانع",
-                if (studio) ViewerGlyph.Studio else ViewerGlyph.People, open)),
+                if (studio) ViewerGlyph.Studio else ViewerGlyph.People, open)) +
+                listOfNotNull(edit),
             { focus.requestFocus() },
         ) { EntityArtwork(label, studio, art, logoBackground, false, it.fillMaxSize()) })
     }

@@ -19,6 +19,12 @@ async function json(response: Response, status = 200): Promise<unknown> {
 }
 const info = ServerInfoSchema.parse(await json(await request("/api/v1/server/info")));
 assert.equal(info.serverId, "97900000-0000-4000-8000-000000000001");
+assert.equal(info.capabilities?.torrentPlayback, undefined); // Strict older clients see the old shape.
+const torrentInfo = await request("/api/v1/server/info", {
+  headers: { Prefer: "include=torrent-playback" },
+});
+assert.match(torrentInfo.headers.get("vary") ?? "", /\bprefer\b/i);
+assert.equal(ServerInfoSchema.parse(await json(torrentInfo)).capabilities?.torrentPlayback, true);
 
 const work = "97100000-0000-4000-8000-000000000001";
 const statePath = `/api/v1/works/${work}/state`;
@@ -38,8 +44,47 @@ async function login(email: string) {
 }
 const member = await login("resume@demo.local");
 const headers = { Authorization: `Bearer ${member.token}` };
+const privateArtwork = "/api/v1/artwork/97300000-0000-4000-8000-000000000004";
+const sharedArtwork = "/api/v1/artwork/97300000-0000-4000-8000-000000000001";
 try {
   assert.equal((await request("/api/v1/admin/media", { headers })).status, 403);
+  assert.equal((await request(privateArtwork, { headers })).status, 404);
+  const shared = await request(sharedArtwork, { headers });
+  assert.equal(shared.status, 200);
+  const sharedTag = shared.headers.get("etag");
+  assert.ok(sharedTag);
+  assert.ok((await shared.arrayBuffer()).byteLength > 0);
+  const revalidated = await request(sharedArtwork, {
+    headers: { ...headers, "If-None-Match": sharedTag },
+  });
+  assert.equal(revalidated.status, 304);
+  assert.equal((await revalidated.arrayBuffer()).byteLength, 0);
+  const artworkAdmin = await login("admin@demo.local");
+  const artworkAdminHeaders = { Authorization: `Bearer ${artworkAdmin.token}` };
+  try {
+    const privateImage = await request(privateArtwork, { headers: artworkAdminHeaders });
+    assert.equal(privateImage.status, 200);
+    assert.match(privateImage.headers.get("cache-control") ?? "", /\bno-cache\b/);
+    const privateTag = privateImage.headers.get("etag");
+    assert.ok(privateTag);
+    assert.ok((await privateImage.arrayBuffer()).byteLength > 0);
+    const conditional = { "If-None-Match": privateTag };
+    assert.equal((await request(privateArtwork, { headers: conditional })).status, 401);
+    const denied = await request(privateArtwork, { headers: { ...headers, ...conditional } });
+    assert.equal(denied.status, 404);
+    assert.equal(denied.headers.get("etag"), null);
+    const notModified = await request(privateArtwork, {
+      headers: { ...artworkAdminHeaders, ...conditional },
+    });
+    assert.equal(notModified.status, 304);
+    assert.equal((await notModified.arrayBuffer()).byteLength, 0);
+  } finally {
+    assert.equal(
+      (await request("/api/v1/auth/logout", { method: "POST", headers: artworkAdminHeaders }))
+        .status,
+      204,
+    );
+  }
   const state = WorkViewerStateSchema.parse(await json(await request(statePath, { headers })));
   assert.equal(state.workId, work);
 

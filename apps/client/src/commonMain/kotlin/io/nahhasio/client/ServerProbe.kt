@@ -1,6 +1,7 @@
 package io.nahhasio.client
 
 import io.ktor.client.HttpClient
+import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpStatusCode
@@ -27,8 +28,10 @@ internal class ServerProbe(private val client: HttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
     private val maximumResponseBytes = 64 * 1024
 
-    suspend fun check(origin: String): ProbeResult =
-        client.prepareGet("$origin/api/v1/server/info").execute { response ->
+    suspend fun check(origin: String, requestTorrentPlayback: Boolean = false): ProbeResult =
+        client.prepareGet("$origin/api/v1/server/info") {
+            if (requestTorrentPlayback) header("Prefer", "include=torrent-playback")
+        }.execute { response ->
             when (response.status) {
                 HttpStatusCode.OK -> {
                     val bytes = response.bodyAsChannel().readBuffer(maximumResponseBytes + 1L).readByteArray()

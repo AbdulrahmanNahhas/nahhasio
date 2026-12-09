@@ -135,6 +135,8 @@ async fn rust_planet_api_preserves_authorization_revisions_and_atomicity() {
     work_acceptance(&api, &pool).await;
     awards_acceptance(&api, &pool).await;
     artwork_acceptance(&api).await;
+    artwork_studio_acceptance(&api).await;
+    contextual_editor_acceptance(&api, &pool).await;
     let facets = inspection(&api, "/api/v1/catalog/facets?view=works&privacy=all").await;
     let genres = facets["groups"]
         .as_array()
@@ -765,6 +767,303 @@ async fn artwork_acceptance(api: &Router) {
         .0,
         StatusCode::BAD_REQUEST
     );
+}
+
+async fn artwork_studio_acceptance(api: &Router) {
+    let upload = |name, png| json!({"fileName":name,"role":"poster","ownerName":"Studio fixture","dataUrl":format!("data:image/png;base64,{png}")});
+    let first = upload(
+        "studio-previous.png",
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+    );
+    let replacement = upload(
+        "studio-replacement.png",
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAC0//8FHgKzrhaeSgAAAABJRU5ErkJggg==",
+    );
+    for (operation, input) in [("assets", json!({})), ("upload", replacement.clone())] {
+        assert_eq!(
+            call(api, operation, input, Some(false)).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let first = ok(api, "upload", first).await;
+    let replacement = ok(api, "upload", replacement).await;
+    assert_ne!(first["id"], replacement["id"]);
+    for image in [&first, &replacement, &first] {
+        let before = ok(api, "read", json!({"ids":[WORK_TWO]})).await;
+        let page = ok(api, "assets", json!({"q":image["path"],"pageSize":36})).await;
+        let picked = page["items"].as_array().unwrap().first().unwrap();
+        assert_eq!(picked["id"], image["id"]);
+        assert_eq!(picked["health"], "healthy");
+        let projection = json!({"schemaVersion":1,"fields":["media"],"records":[
+            {"id":WORK_TWO,"media":{"poster":picked["path"]}}
+        ]});
+        let review = ok(
+            api,
+            "review",
+            json!({"json":projection.to_string(),"originals":[{"id":WORK_TWO,"revision":before[0]["revision"]}]}),
+        )
+        .await;
+        assert_eq!(review["records"][0]["changes"][0]["path"], "media.poster");
+        assert_eq!(review["records"][0]["changes"][0]["after"], picked["path"]);
+        ok(api, "save", json!({"ticket":review["ticket"]})).await;
+        let after = ok(api, "read", json!({"ids":[WORK_TWO]})).await;
+        assert_eq!(after[0]["document"]["media"]["poster"], picked["path"]);
+    }
+    let replacement_detail = ok(api, "assetDetail", json!({"id":replacement["id"]})).await;
+    assert_eq!(replacement_detail["asset"]["health"], "healthy");
+    assert_eq!(replacement_detail["assignments"][0]["isPrimary"], false);
+}
+
+async fn contextual_editor_acceptance(api: &Router, pool: &PgPool) {
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+    let image = ok(
+        api,
+        "upload",
+        json!({
+            "role":"profile","fileName":"context.png","ownerName":"Context fixture",
+            "dataUrl":format!("data:image/png;base64,{png}")
+        }),
+    )
+    .await;
+    for kind in ["person", "organization"] {
+        let created = ok(
+            api,
+            "entitySave",
+            json!({
+                "id":null,"revision":null,"kind":kind,
+                "draft":{"name":format!("Context {kind}"),"sortName":format!("Context {kind}"),
+                    "description":"","aliases":[],"credits":[],"profileAssetId":null}
+            }),
+        )
+        .await;
+        let id = created["id"].as_str().unwrap();
+        let target = json!({"id":id,"kind":kind});
+        assert_eq!(
+            call(api, "entityContextDetail", target.clone(), Some(false))
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        let before = ok(api, "entityContextDetail", target.clone()).await;
+        let mut changed = before["draft"].clone();
+        changed["description"] = json!("مسودة معتمدة");
+        changed["translations"] =
+            json!([{"language":"en","name":"Context","description":"Translated"}]);
+        changed["urls"] = json!([{"label":"Reference","url":"https://example.invalid/reference"}]);
+        changed["profileAssetId"] = image["id"].clone();
+        if kind == "person" {
+            changed["birthDate"] = json!("1979-01-02");
+            changed["birthPlace"] = json!("مكان الميلاد");
+        } else {
+            changed["foundedOn"] = json!("1980-03-04");
+            changed["country"] = json!("بلد");
+        }
+        let options = ok(
+            api,
+            "entityContextOptions",
+            json!({"id":id,"kind":kind,"q":"Rust","page":1}),
+        )
+        .await;
+        assert!(!options["items"].as_array().unwrap().is_empty());
+        if let Some(role) = options["roles"].as_array().unwrap().first() {
+            let item = &options["items"][0];
+            changed["credits"] = json!([{"workId":item["id"],"workTitle":item["title"],
+                "roleId":role["id"],"roleName":role["name"],"roleLabel":role["label"],
+                "position":0,"isPrimary":false,"languages":[]}]);
+        }
+        let request = json!({"id":id,"kind":kind,"revision":before["revision"],"draft":changed});
+        assert_eq!(
+            call(api, "entityContextSave", request.clone(), Some(false))
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        let after = ok(api, "entityContextSave", request.clone()).await;
+        assert_eq!(after["draft"], changed);
+        assert_ne!(after["revision"], before["revision"]);
+        assert_eq!(
+            call(api, "entityContextSave", request, Some(true)).await.0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            ok(api, "entityContextDetail", target).await["draft"],
+            changed
+        );
+    }
+
+    let planet = ok(
+        api,
+        "planetSave",
+        json!({"id":null,"revision":null,"draft":draft("context-planet")}),
+    )
+    .await;
+    let id = planet["id"].as_str().unwrap();
+    let target = json!({"id":id});
+    let before = ok(api, "planetContextDetail", target.clone()).await;
+    let works = ok(
+        api,
+        "planetContextWorks",
+        json!({"id":id,"q":"","page":1,"members":false}),
+    )
+    .await;
+    let candidate = works["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|work| work["id"] == WORK_TWO)
+        .unwrap();
+    let mut changed = before["draft"].clone();
+    changed["primaryColor"] = json!("#456789");
+    changed["englishName"] = json!("Context planet");
+    changed["translations"] = json!([{"language":"ja","name":"名前","description":""}]);
+    let mut request = json!({"id":id,"revision":before["revision"],"draft":changed,
+        "membership":[{"id":candidate["id"],"revision":"a".repeat(64),"destination":id}]});
+    assert_eq!(
+        call(api, "planetContextSave", request.clone(), Some(true))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(ok(api, "planetContextDetail", target.clone()).await, before);
+    assert_eq!(members(pool, id).await, 0);
+    request["membership"][0]["revision"] = candidate["revision"].clone();
+    assert_eq!(
+        call(api, "planetContextSave", request.clone(), Some(false))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    ok(
+        api,
+        "assetAssign",
+        json!({"assetId":image["id"],"ownerKind":"title","ownerId":WORK_TWO,
+        "role":"banner","expectedPrimaryId":null,"expectedPrimaryAssetId":null}),
+    )
+    .await;
+    let refreshed = ok(
+        api,
+        "planetContextWorks",
+        json!({"id":id,"q":"","page":1,"members":false}),
+    )
+    .await;
+    request["membership"][0]["revision"] = refreshed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|work| work["id"] == WORK_TWO)
+        .unwrap()["revision"]
+        .clone();
+    let after = ok(api, "planetContextSave", request).await;
+    assert_eq!(after["draft"], changed);
+    assert_eq!(after["fallbackImage"], image["id"]);
+    assert_eq!(members(pool, id).await, 1);
+    let planet_page = ok(
+        api,
+        "planetContextWorks",
+        json!({"id":id,"q":"","page":1,"members":true}),
+    )
+    .await;
+    let item = &planet_page["items"][0];
+    assert_eq!(item["id"], WORK_TWO);
+    let next = ok(
+        api,
+        "planetSave",
+        json!({"id":null,"revision":null,"draft":draft("context-destination")}),
+    )
+    .await;
+    let next_id = next["id"].as_str().unwrap();
+    let next_detail = ok(api, "planetContextDetail", json!({"id":next_id})).await;
+    ok(
+        api,
+        "planetContextSave",
+        json!({"id":id,"revision":after["revision"],"draft":changed,
+        "membership":[{"id":item["id"],"revision":item["revision"],"destination":next_id}]}),
+    )
+    .await;
+    assert_eq!(members(pool, id).await, 0);
+    assert_eq!(members(pool, next_id).await, 1);
+    let next_works = ok(
+        api,
+        "planetContextWorks",
+        json!({"id":next_id,"q":"","page":1,"members":true}),
+    )
+    .await;
+    let next_item = &next_works["items"][0];
+    let from_next = ok(
+        api,
+        "planetContextWorks",
+        json!({"id":id,"q":"","page":1,"members":false,"source":next_id}),
+    )
+    .await;
+    assert!(
+        from_next["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|work| work["id"] == WORK_TWO)
+    );
+    let unassigned = ok(
+        api,
+        "planetContextWorks",
+        json!({"id":id,"q":"","page":1,"members":false,"source":"unassigned"}),
+    )
+    .await;
+    assert!(
+        !unassigned["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|work| work["id"] == WORK_TWO)
+    );
+    assert_eq!(
+        call(
+            api,
+            "planetContextWorks",
+            json!({"id":id,"q":"","page":1,"members":false,"source":"malformed"}),
+            Some(true)
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let latest = ok(api, "planetContextDetail", json!({"id":next_id})).await;
+    assert_eq!(latest["revision"], next_detail["revision"]);
+    ok(
+        api,
+        "planetContextSave",
+        json!({"id":next_id,"revision":latest["revision"],"draft":latest["draft"],
+        "membership":[{"id":next_item["id"],"revision":next_item["revision"],"destination":null}]}),
+    )
+    .await;
+    assert_eq!(members(pool, next_id).await, 0);
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("set transaction read write")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("insert into account_content_policies(account_id,audience,age,sexuality_risk,behavioral_risk,theology_risk)
+        values('91000000-0000-4000-8000-000000000002','adult','18+','high','high','high')")
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let visible = api
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/v1/artwork/{}", image["id"].as_str().unwrap()))
+                .header("authorization", format!("Bearer {}", token(false)))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(visible.status(), StatusCode::OK);
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("set transaction read write")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("delete from account_content_policies where account_id='91000000-0000-4000-8000-000000000002'")
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
 }
 
 async fn awards_acceptance(api: &Router, pool: &PgPool) {

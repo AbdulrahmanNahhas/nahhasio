@@ -1,5 +1,8 @@
 # Verification guide
 
+For iterative Compose desktop UI checks, use [Hot Reload MCP](compose-hot-reload.md) against
+Shadow's persistent local catalog. This is not a substitute for normal tests or installed acceptance.
+
 [Documentation index](../README.md) · [Development](getting-started.md) · [Deployment](../operations/deployment.md)
 
 **On this page:** [Browser fixtures](#1-browser-fixtures-and-ordinary-checks) · [Native build](#2-fresh-native-application) · [Native smoke](#3-isolated-native-smoke) · [Acceptance](#4-acceptance-and-reporting)
@@ -113,16 +116,31 @@ controls. Measure the public HTML, CSS, script and images independently of the s
 
 Run the [Compose desktop suite and disposable viewer runner](../../apps/client/README.md).
 The runner exercises the Kotlin transport with a synthetic Rust/PostgreSQL server and a loopback
-seeder; it does not prove public-peer availability or installed playback. Check the release
-artifact separately: torrent lease routes depend on the `torrent-playback` build feature and
-the private cache configuration. The current server image recipe does not enable that feature.
+seeder; it does not prove public-peer availability or installed playback. Use
+`devenv shell -- bash bin/test-compose-viewer --server-only` for HTTP and torrent cases without
+Gradle. The desktop fixture run isolates its test outputs and project cache from the normal
+Compose build. The server image recipe enables `torrent-playback`; separately verify the built
+image, private cache setup and add-on configuration. Request `Prefer: include=torrent-playback` on
+`GET /api/v1/server/info` for the configured capability without changing the legacy response.
 
 TypeScript regeneration and the Compose compatibility comparison test the declared contract,
 not all Rust response behavior. The disposable viewer runner validates login, viewer state,
 media redaction and range delivery against the real Rust server with generated TypeScript schemas.
+It covers shared and private-only artwork, authorized 304s and denied conditional requests.
 It also checks that a member cannot access admin inventory and that merged media routes emit
 template-based traces. Keep Android assembly, Android playback and physical TV input as separate
 verification results.
+
+For an isolated libmpv OpenGL check, run
+`devenv --profile compose shell -- bash bin/test-compose-opengl --require-hwdec`. This renders a
+generated clip to a headless EGL framebuffer and checks changing pixels, resizing the framebuffer,
+seeking and reopening with a new context. `--software-decode` disables mpv hardware decoding
+without choosing the OpenGL driver. This probe does not exercise Compose overlays, a window
+compositor, audio output, zero-copy decoding or an installed artifact.
+On Shadow on 2026-12-05, the probe passed both NVIDIA RTX 5060 Laptop GPU rendering with mpv
+`vulkan-copy` decoding and Mesa llvmpipe with software decoding. Both paths showed changing
+pixels at both framebuffer sizes and after seek and reopen. Keep the software-frame Compose
+player path until the actual player surface and overlays pass on the target window backends.
 
 The Compose CI job runs the desktop tests and a lightweight Kotlin whitespace check. Run it
 locally with JDK 21:
@@ -425,8 +443,8 @@ subtitles, resize and fullscreen.
 The November 6 review adds `episode-media.spec.ts` (six file states, focus restoration, mixed
 seasons, unsaved-episode guards and language inheritance) and `media-tour.spec.ts` (folder/upload/
 YouTube mapping, jobs, saved works, videos and storage). Set `NAHHASIO_UI_TEST_PORT=23113` while
-reviewing the interactive local UI; `NAHHASIO_MEDIA_SCREENSHOTS=1` writes ignored fixture captures
-under `data/previews/`. The disposable media runner also restarts the worker with an expired
+reviewing the interactive local UI. Visual screenshots use the real local catalog, not test
+fixtures. The disposable media runner also restarts the worker with an expired
 verification lease after upload publication and verifies redundant staging cleanup. Permanent
 purge retains history while leaving active inventory, coverage and missing-file counts. The catalog
 runner rehearses the additive editorial language migration and API union/inheritance behavior.
@@ -457,6 +475,6 @@ selection rejection without changing real client state.
 
 Production browser fixtures now build into `apps/linux/ui/.playwright-build/<port>/`, independently
 of `ui/dist` used by Flatpak packaging. Parallel package builds cannot delete the preview's assets.
-Set `NAHHASIO_UI_SCREENSHOTS=1` for optional general diagnostic/pixel captures; media-tour captures
-retain their `NAHHASIO_MEDIA_SCREENSHOTS=1` switch. Runtime assertions remain enabled without images.
+Fixture screenshot switches are disabled; review and capture the real local catalog instead.
+Runtime assertions remain enabled without images.
 The signing CI runs real GPG-verified application/AppStream pulls for both Alpha and RC branches.

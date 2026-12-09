@@ -1,10 +1,10 @@
 # Rootless Fedora Atomic installation
 
-This bundle installs the catalog server and PostgreSQL only. The Linux Flatpak runs as a
-normal desktop application on the TV PC or another LAN machine. There is no website, Jellyfin
-service or server torrent worker. The subsequent media source checkpoint adds a separate
-rootless Rust import worker and original-file streaming; it needs independent installed acceptance. Installation does not need
-Nix, Cargo, Node or the source checkout once the release installer/operations artifacts exist.
+This bundle installs the catalog server and PostgreSQL. The Linux Flatpak runs as a normal
+desktop application on the TV PC or another LAN machine. There is no website or Jellyfin service.
+Original-file streaming and the separate rootless media import worker have their own acceptance.
+The server image recipe compiles native torrent leases into the API process, not a second service.
+Installation does not need Nix, Cargo, Node or a source checkout.
 
 Implementation is ready for installation acceptance; no Fedora installation is claimed by the
 source/static checks. Do not run installation commands against the laptop's development database.
@@ -52,8 +52,14 @@ with the release. `bin/nahhasio-server-install` is the source-checkout convenien
 Set optional TMDB, Fanart and OpenSubtitles credentials in the installed private
 `config/server.env` file. The server Quadlet already loads it. Restart the server service
 after changing values. See [private provider configuration](../../docs/operations/runbook.md#private-provider-configuration)
-for the variable names and precedence. The native app reads custom torrent endpoint
-settings from its own environment.
+for the variable names and precedence. The legacy native app reads its own custom torrent endpoints.
+Compose torrent discovery instead uses private `NAHHASIO_SERVER_TORRENT_ADDONS` on the API. For
+a test deployment, also provide `NAHHASIO_TORRENT_CACHE_ROOT`: an absolute, writable, dedicated
+container volume owned by the API user (UID 10001 in the image), mode 0700, with adequate space.
+Do not use the small container `/tmp` or a managed library directory for this cache.
+`GET /api/v1/server/info` with `Prefer: include=torrent-playback` reports whether a feature-enabled
+server opened that cache and has a configured add-on; it does not certify external connectivity.
+The recipe does not enable torrent playback on an installed host by itself.
 
 ## Prepare an installation
 

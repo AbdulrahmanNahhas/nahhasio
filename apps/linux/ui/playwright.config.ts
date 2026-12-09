@@ -1,4 +1,6 @@
 import { defineConfig } from "@playwright/test";
+if (process.env.NAHHASIO_UI_SCREENSHOTS === "1" || process.env.NAHHASIO_MEDIA_SCREENSHOTS === "1")
+  throw new Error("Synthetic test screenshots are disabled; review Shadow's real local catalog.");
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 const port = Number(process.env.NAHHASIO_UI_TEST_PORT ?? 23110);
 if (!Number.isInteger(port) || port < 1024 || port > 65535)

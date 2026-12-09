@@ -9,14 +9,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "playback_gl_window.h"
 
-enum { WIDTH = 640, HEIGHT = 360, FRAME_BYTES = WIDTH * HEIGHT * 4 };
+enum { MAX_SW_EDGE = 1920, MAX_SW_PIXELS = 1920 * 1080 };
 enum { PROP_POSITION = 1, PROP_DURATION, PROP_PAUSE, PROP_BUFFERED, PROP_BUFFERING };
 
 struct proof {
     mpv_handle *player;
     mpv_render_context *render;
     void *pixels;
+    size_t pixel_capacity;
+    int frame_width;
+    int frame_height;
     JavaVM *vm;
     jobject source;
     jmethodID read;
@@ -89,20 +93,28 @@ static int media_open(void *cookie, char *uri, mpv_stream_cb_info *info) {
     return 0;
 }
 
-static int start(struct proof *proof, const char *path) {
+static int start(struct proof *proof, const mpv_opengl_init_params *gl, int hw) {
     proof->player = mpv_create();
     int status = proof->player ? 0 : MPV_ERROR_NOMEM;
     const char *options[][2] = {
         {"config", "no"}, {"load-scripts", "no"}, {"ytdl", "no"},
         {"access-references", "no"}, {"demuxer", "lavf"},
-        {"sub-auto", "no"}, {"audio-file-auto", "no"},
-        {"audio", "auto"}, {"hwdec", "no"}, {"vo", "libmpv"},
+        {"sub-auto", "no"}, {"sub-ass-override", "no"}, {"audio-file-auto", "no"},
+        {"slang", "ar,ara,en,eng"}, {"subs-fallback", "yes"},
+        {"sub-font-size", "48"},
+        {"audio", "auto"}, {"hwdec", hw ? "auto-copy" : "no"}, {"vo", "libmpv"},
         {"keep-open", "yes"},
         {"video-timing-offset", "0"},
     };
     for (size_t i = 0; status >= 0 && i < sizeof(options) / sizeof(*options); i++) {
         status = mpv_set_option_string(proof->player, options[i][0], options[i][1]);
     }
+    // The host currently presents an SDR sRGB framebuffer; let mpv tone-map
+    // HDR sources rather than interpreting their transfer function as SDR.
+    if (status >= 0 && gl)
+        status = mpv_set_option_string(proof->player, "target-prim", "bt.709");
+    if (status >= 0 && gl)
+        status = mpv_set_option_string(proof->player, "target-trc", "srgb");
     char *keys[] = {"protocol_whitelist", "format_whitelist"};
     mpv_node values[] = {
         {.format = MPV_FORMAT_STRING, .u.string = "nahhasio-media"},
@@ -125,25 +137,25 @@ static int start(struct proof *proof, const char *path) {
     if (status >= 0)
         status = mpv_observe_property(proof->player, PROP_BUFFERING, "paused-for-cache", MPV_FORMAT_FLAG);
     mpv_render_param render[] = {
-        {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_SW},
+        {MPV_RENDER_PARAM_API_TYPE, gl ? MPV_RENDER_API_TYPE_OPENGL : MPV_RENDER_API_TYPE_SW},
+        {gl ? MPV_RENDER_PARAM_OPENGL_INIT_PARAMS : MPV_RENDER_PARAM_INVALID, (void *)gl},
         {MPV_RENDER_PARAM_INVALID, NULL},
     };
     if (status >= 0) status = mpv_render_context_create(&proof->render, proof->player, render);
-    const char *command[] = {"loadfile", path, "replace", NULL};
+    const char *command[] = {"loadfile", "nahhasio-media://source", "replace", NULL};
     return status < 0 ? status : mpv_command_async(proof->player, 0, command);
 }
 
-JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openMedia(
-    JNIEnv *env, jobject self, jobject source, jlong size
+static jlong open_media(
+    JNIEnv *env, jobject source, jlong size, const mpv_opengl_init_params *gl, int hw
 ) {
-    (void)self;
     const char *numeric = setlocale(LC_NUMERIC, NULL);
     if (!numeric || strcmp(numeric, "C") != 0 || !source || size <= 0) {
         fail(env, "Invalid media playback environment");
         return 0;
     }
     struct proof *proof = calloc(1, sizeof(*proof));
-    if (!proof || posix_memalign(&proof->pixels, 64, FRAME_BYTES) != 0) {
+    if (!proof) {
         release(proof);
         fail(env, "Could not allocate media player");
         return 0;
@@ -153,7 +165,7 @@ JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openMedia(
     proof->read = (*env)->GetMethodID(env, type, "read", "(JI)[B");
     if (proof->read) proof->source = (*env)->NewGlobalRef(env, source);
     int status = proof->source && (*env)->GetJavaVM(env, &proof->vm) == JNI_OK
-        ? start(proof, "nahhasio-media://source") : MPV_ERROR_GENERIC;
+        ? start(proof, gl, hw) : MPV_ERROR_GENERIC;
     if (status >= 0) return (jlong)(intptr_t)proof;
     jobject ref = proof->source;
     release(proof);
@@ -162,11 +174,18 @@ JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openMedia(
     return 0;
 }
 
-JNIEXPORT jbyteArray JNICALL Java_io_nahhasio_client_NativeProof_frame(
-    JNIEnv *env, jobject self, jlong handle
+JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openMedia(
+    JNIEnv *env, jobject self, jobject source, jlong size
 ) {
     (void)self;
-    struct proof *proof = (struct proof *)(intptr_t)handle;
+    return open_media(env, source, size, NULL, 0);
+}
+
+jlong nahhasio_gl_open(JNIEnv *env, jobject source, jlong size, const mpv_opengl_init_params *gl, int hw) {
+    return open_media(env, source, size, gl, hw);
+}
+
+static int update_player(JNIEnv *env, struct proof *proof) {
     mpv_event *event;
     while ((event = mpv_wait_event(proof->player, 0))->event_id != MPV_EVENT_NONE) {
         if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
@@ -187,13 +206,87 @@ JNIEXPORT jbyteArray JNICALL Java_io_nahhasio_client_NativeProof_frame(
         const mpv_event_end_file *end = event->data;
         if (end->reason == MPV_END_FILE_REASON_ERROR) {
             fail(env, mpv_error_string(end->error));
-            return NULL;
+            return -1;
         }
     }
-    if (!(mpv_render_context_update(proof->render) & MPV_RENDER_UPDATE_FRAME)) return NULL;
+    return !!(mpv_render_context_update(proof->render) & MPV_RENDER_UPDATE_FRAME);
+}
 
-    int size[] = {WIDTH, HEIGHT};
-    size_t stride = WIDTH * 4;
+int nahhasio_gl_frame(JNIEnv *env, jlong handle, int fbo, int width, int height, int redraw) {
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    int fresh = update_player(env, proof);
+    if (fresh < 0 || (!fresh && !redraw)) return fresh;
+    const mpv_opengl_fbo target = {.fbo = fbo, .w = width, .h = height};
+    int block = 0;
+    mpv_render_param render[] = {
+        {MPV_RENDER_PARAM_OPENGL_FBO, (void *)&target},
+        {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
+        {MPV_RENDER_PARAM_INVALID, NULL},
+    };
+    int result = mpv_render_context_render(proof->render, render);
+    if (result < 0) {
+        fail(env, mpv_error_string(result));
+        return -1;
+    }
+    return fresh;
+}
+
+char *nahhasio_gl_property(jlong handle, const char *name) {
+    return mpv_get_property_string(((struct proof *)(intptr_t)handle)->player, name);
+}
+
+JNIEXPORT jstring JNICALL Java_io_nahhasio_client_NativeProof_videoInfo(
+    JNIEnv *env, jobject self, jlong handle
+) {
+    (void)self;
+    if (!handle) return NULL;
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    int64_t width = 0, height = 0;
+    if (mpv_get_property(proof->player, "video-params/w", MPV_FORMAT_INT64, &width) < 0 ||
+        mpv_get_property(proof->player, "video-params/h", MPV_FORMAT_INT64, &height) < 0) return NULL;
+    double fps = 0.0;
+    mpv_get_property(proof->player, "container-fps", MPV_FORMAT_DOUBLE, &fps);
+    char *codec = mpv_get_property_string(proof->player, "video-codec");
+    const char *format = codec && strspn(codec, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == strlen(codec)
+        ? codec : "";
+    char details[96];
+    if (isfinite(fps) && fps > 0 && fps < 1000)
+        snprintf(details, sizeof(details), "%lld x %lld | %.3f fps%s%.24s", (long long)width, (long long)height,
+            fps, *format ? " | " : "", format);
+    else
+        snprintf(details, sizeof(details), "%lld x %lld%s%.24s", (long long)width, (long long)height,
+            *format ? " | " : "", format);
+    mpv_free(codec);
+    return (*env)->NewStringUTF(env, details);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_io_nahhasio_client_NativeProof_frameSized(
+    JNIEnv *env, jobject self, jlong handle, jint width, jint height
+) {
+    (void)self;
+    if (width <= 0 || width > MAX_SW_EDGE || height <= 0 || height > MAX_SW_EDGE ||
+        width % 16 != 0 || width * height > MAX_SW_PIXELS) {
+        fail(env, "Invalid software framebuffer size");
+        return NULL;
+    }
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    int updated = update_player(env, proof);
+    if (updated < 0 || (!updated && (!proof->frame_width ||
+        (proof->frame_width == width && proof->frame_height == height)))) return NULL;
+
+    int size[] = {width, height};
+    size_t stride = (size_t)width * 4;
+    size_t bytes = stride * height;
+    if (bytes > proof->pixel_capacity) {
+        void *pixels = NULL;
+        if (posix_memalign(&pixels, 64, bytes) != 0) {
+            fail(env, "Could not allocate software framebuffer");
+            return NULL;
+        }
+        free(proof->pixels);
+        proof->pixels = pixels;
+        proof->pixel_capacity = bytes;
+    }
     int block = 0;
     mpv_render_param render[] = {
         {MPV_RENDER_PARAM_SW_SIZE, size},
@@ -208,8 +301,10 @@ JNIEXPORT jbyteArray JNICALL Java_io_nahhasio_client_NativeProof_frame(
         fail(env, mpv_error_string(status));
         return NULL;
     }
-    jbyteArray pixels = (*env)->NewByteArray(env, FRAME_BYTES);
-    if (pixels) (*env)->SetByteArrayRegion(env, pixels, 0, FRAME_BYTES, proof->pixels);
+    proof->frame_width = width;
+    proof->frame_height = height;
+    jbyteArray pixels = (*env)->NewByteArray(env, (jsize)bytes);
+    if (pixels) (*env)->SetByteArrayRegion(env, pixels, 0, (jsize)bytes, proof->pixels);
     return pixels;
 }
 
@@ -237,14 +332,18 @@ JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_seek(
     mpv_command_async(proof->player, 0, command);
 }
 
-JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_close(
-    JNIEnv *env, jobject self, jlong handle
-) {
-    (void)self;
+void nahhasio_gl_close(JNIEnv *env, jlong handle) {
     struct proof *proof = (struct proof *)(intptr_t)handle;
     jobject source = proof ? proof->source : NULL;
     release(proof);
     if (source) (*env)->DeleteGlobalRef(env, source);
+}
+
+JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_close(
+    JNIEnv *env, jobject self, jlong handle
+) {
+    (void)self;
+    nahhasio_gl_close(env, handle);
 }
 
 JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_control(
@@ -266,6 +365,22 @@ static mpv_node *entry_value(mpv_node_list *map, const char *key) {
         if (strcmp(map->keys[i], key) == 0) return &map->values[i];
     }
     return NULL;
+}
+
+JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_setCaptionStyle(
+    JNIEnv *env, jobject self, jlong handle, jint size, jint delay_ms, jboolean yellow, jboolean bold
+) {
+    (void)env;
+    (void)self;
+    if (!handle || size < 24 || size > 80 || delay_ms < -5000 || delay_ms > 5000) return;
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    double font_size = size, delay = delay_ms / 1000.0;
+    int heavy = !!bold;
+    const char *color = yellow ? "#FFFF80" : "#FFFFFF";
+    mpv_set_property_async(proof->player, 0, "sub-font-size", MPV_FORMAT_DOUBLE, &font_size);
+    mpv_set_property_async(proof->player, 0, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
+    mpv_set_property_async(proof->player, 0, "sub-bold", MPV_FORMAT_FLAG, &heavy);
+    mpv_set_property_async(proof->player, 0, "sub-color", MPV_FORMAT_STRING, &color);
 }
 
 JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_setPlaybackOption(
@@ -315,9 +430,17 @@ JNIEXPORT jobjectArray JNICALL Java_io_nahhasio_client_NativeProof_tracks(
                 else { tag[0] = 0; break; }
             }
         }
-        char text[64];
-        snprintf(text, sizeof(text), "%c:%d:%s:%d", kind, (int)id->u.int64, tag,
-            selected && selected->format == MPV_FORMAT_FLAG && selected->u.flag);
+        mpv_node *codec = entry_value(map, "codec");
+        char format[32] = {0};
+        if (codec && codec->format == MPV_FORMAT_STRING) {
+            const char *allowed = "abcdefghijklmnopqrstuvwxyz0123456789_-";
+            size_t length = strspn(codec->u.string, allowed);
+            if (length < sizeof(format) && codec->u.string[length] == '\0')
+                memcpy(format, codec->u.string, length);
+        }
+        char text[80];
+        snprintf(text, sizeof(text), "%c:%d:%s:%d:%s", kind, (int)id->u.int64, tag,
+            selected && selected->format == MPV_FORMAT_FLAG && selected->u.flag, format);
         jstring value = (*env)->NewStringUTF(env, text);
         if (!value) break;
         (*env)->SetObjectArrayElement(env, result, i, value);
@@ -339,16 +462,5 @@ JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_selectTrack(
     if (id == 0) strcpy(track, "no");
     else snprintf(track, sizeof(track), "%d", id);
     const char *command[] = {"set", subtitle ? "sid" : "aid", track, NULL};
-    mpv_command_async(proof->player, 0, command);
-}
-
-JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_raiseSubtitles(
-    JNIEnv *env, jobject self, jlong handle, jboolean raised
-) {
-    (void)env;
-    (void)self;
-    if (!handle) return;
-    struct proof *proof = (struct proof *)(intptr_t)handle;
-    const char *command[] = {"set", "sub-pos", raised ? "79" : "100", NULL};
     mpv_command_async(proof->player, 0, command);
 }

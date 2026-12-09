@@ -7,7 +7,57 @@ use sha2::{Digest, Sha256};
 use sqlx::{AssertSqlSafe, PgConnection, types::Json};
 use std::collections::BTreeSet;
 
-const WORK: &str = "jsonb_build_object('id',t.id,'title',coalesce(nullif(t.title_ar,''),t.canonical_title),'englishTitle',t.canonical_title,'year',t.release_year,'posterId',(select a.asset_id from media_asset_assignments a where a.title_id=t.id and a.role='poster' order by a.is_primary desc,a.id limit 1),'memberships',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name_ar,'icon',p.icon,'rank',m.featured_rank) order by p.id) from title_planets m join planets p on p.id=m.planet_id where m.title_id=t.id),'[]'::jsonb))";
+pub const ARTWORK: &str = "(select a.asset_id
+    from title_planets m join titles t on t.id=m.title_id
+    left join installments i on i.title_id=t.id and
+        (i.release_date<=current_date or (i.release_date is null and i.status in ('completed','airing')))
+    join media_asset_assignments a on a.role='banner' and a.is_primary and
+        (a.title_id=t.id or a.installment_id=i.id)
+    where m.planet_id=p.id and p.is_active and not t.is_private and t.workflow_status in ('draft','published')
+    order by coalesce(i.release_date, case when t.release_year between 1 and 9999 then make_date(t.release_year,1,1) end) desc nulls last,
+        (a.installment_id is not null) desc, i.position desc nulls last, t.id, a.id limit 1)";
+
+pub(crate) async fn context_works(
+    c: &mut PgConnection,
+    planet: &str,
+    q: &str,
+    page: u32,
+    members: bool,
+    source: Option<&str>,
+) -> Result<Value> {
+    let query = format!(
+        "select jsonb_build_object('value',{WORK},'updatedAt',t.updated_at::text) from titles t
+         where exists(select 1 from title_planets m where m.title_id=t.id and m.planet_id=$1::uuid)=$4
+           and ($5::text is null or ($5='unassigned' and not exists(select 1 from title_planets m where m.title_id=t.id))
+               or ($5<>'unassigned' and exists(select 1 from title_planets m where m.title_id=t.id and m.planet_id::text=$5)))
+           and ($2='' or strpos(lower(concat_ws(' ',t.canonical_title,t.title_ar)),lower($2))>0
+                or exists(select 1 from title_aliases a where a.title_id=t.id and strpos(lower(a.title),lower($2))>0))
+         order by t.sort_title,t.id limit 25 offset $3"
+    );
+    let rows = sqlx::query_scalar::<_, Json<Value>>(AssertSqlSafe(query))
+        .bind(planet)
+        .bind(q)
+        .bind(i64::from(page - 1) * 24)
+        .bind(members)
+        .bind(source)
+        .fetch_all(&mut *c)
+        .await?;
+    let has_next = rows.len() > 24;
+    let items = rows
+        .into_iter()
+        .take(24)
+        .map(|row| decode_work(row.0))
+        .collect::<Result<Vec<_>>>()?;
+    let planets = sqlx::query_scalar::<_,Json<Value>>(
+        "select jsonb_build_object('id',id,'name',name_ar,'active',is_active) from planets where id<>$1::uuid
+         order by display_order,id limit 500",
+    ).bind(planet).fetch_all(c).await?;
+    Ok(
+        json!({"items":items, "hasNext":has_next,"planets":planets.into_iter().map(|row|row.0).collect::<Vec<_>>()}),
+    )
+}
+
+const WORK: &str = "jsonb_build_object('id',t.id,'title',coalesce(nullif(t.title_ar,''),t.canonical_title),'englishTitle',t.canonical_title,'year',t.release_year,'posterId',(select a.asset_id from media_asset_assignments a where a.title_id=t.id and a.role='poster' order by a.is_primary desc,a.id limit 1),'memberships',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name_ar,'icon',p.icon,'rank',m.featured_rank,'active',p.is_active) order by p.id) from title_planets m join planets p on p.id=m.planet_id where m.title_id=t.id),'[]'::jsonb))";
 const WORK_FILTER: &str = "($1::uuid is null and not exists(select 1 from title_planets m where m.title_id=t.id) or $1::uuid is not null and exists(select 1 from title_planets m where m.title_id=t.id and m.planet_id=$1::uuid)) and ($2='' or strpos(lower(concat_ws(' ',t.canonical_title,t.title_ar)),lower($2))>0 or exists(select 1 from title_aliases a where a.title_id=t.id and strpos(lower(a.title),lower($2))>0))";
 
 #[derive(Deserialize)]
@@ -260,6 +310,96 @@ async fn work(connection: &mut PgConnection, id: &str) -> Result<Value> {
 
 /// Run reads in a repeatable-read read-only transaction; writes in serializable read-write.
 /// The API must lock/revalidate the admin session before passing its actor account ID.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContextMembership {
+    id: String,
+    revision: String,
+    #[serde(deserialize_with = "nullable")]
+    destination: Option<String>,
+}
+
+// One work has at most one planet. Apply only the explicit destination reviewed by the client.
+pub(crate) async fn context_membership(
+    c: &mut PgConnection,
+    planet: &str,
+    edits: Vec<ContextMembership>,
+    actor: &str,
+) -> Result<()> {
+    if edits.is_empty() {
+        return Ok(());
+    }
+    if edits.len() > 50 {
+        return Err(invalid("يمكن مراجعة خمسين تغيير انتماء في عملية واحدة."));
+    }
+    let mut ids = BTreeSet::new();
+    for edit in &edits {
+        uuid(&edit.id)?;
+        if edit.revision.len() != 64 || !ids.insert(edit.id.to_ascii_lowercase()) {
+            return Err(invalid(
+                "الاختيار يحتوي على أعمال مكررة أو مراجعة غير صالحة.",
+            ));
+        }
+    }
+    sqlx::query("select id from titles where id=any($1::text[]::uuid[]) order by id for update")
+        .bind(ids.into_iter().collect::<Vec<_>>())
+        .execute(&mut *c)
+        .await?;
+    for edit in edits {
+        let before = work(c, &edit.id).await?;
+        if before["revision"] != edit.revision {
+            return Err(conflict("تغيّر أحد الأعمال؛ أعد تحميل الاختيار قبل الحفظ."));
+        }
+        let current = before["memberships"]
+            .as_array()
+            .expect("membership array")
+            .first()
+            .and_then(|row| row["id"].as_str());
+        let next = edit.destination.as_deref();
+        if current == next || (current != Some(planet) && next != Some(planet)) {
+            return Err(conflict("حدد انتقالًا يخص هذا الكوكب."));
+        }
+        if let Some(destination) = next {
+            uuid(destination)?;
+            let active = sqlx::query_scalar::<_, bool>(
+                "select is_active from planets where id=$1::uuid for share",
+            )
+            .bind(destination)
+            .fetch_optional(&mut *c)
+            .await?;
+            if active != Some(true) {
+                return Err(conflict("كوكب الوجهة غير نشط أو لم يعد موجودًا."));
+            }
+        }
+        sqlx::query("delete from title_planets where title_id=$1::uuid")
+            .bind(&edit.id)
+            .execute(&mut *c)
+            .await?;
+        if let Some(destination) = next {
+            sqlx::query("insert into title_planets(title_id,planet_id) values($1::uuid,$2::uuid)")
+                .bind(&edit.id)
+                .bind(destination)
+                .execute(&mut *c)
+                .await?;
+        }
+        sqlx::query("update titles set updated_at=clock_timestamp() where id=$1::uuid")
+            .bind(&edit.id)
+            .execute(&mut *c)
+            .await?;
+        let after = work(c, &edit.id).await?;
+        record(
+            c,
+            actor,
+            &edit.id,
+            "title_planets",
+            "move",
+            &after["memberships"],
+            &json!({"before":before["memberships"],"after":after["memberships"]}),
+        )
+        .await?;
+    }
+    Ok(())
+}
 pub async fn execute(
     connection: &mut PgConnection,
     request: Request,

@@ -215,9 +215,8 @@ struct Envelope {
     streams: Vec<Value>,
 }
 
-fn stream_url(input: &Search, base: &str, config: Option<&str>) -> Result<url::Url, Error> {
-    let identifier = input.identifier()?;
-    let mut url = url::Url::parse(base).map_err(|_| configuration_error())?;
+pub(crate) fn addon_url(base: &str) -> Result<url::Url, Error> {
+    let url = url::Url::parse(base).map_err(|_| configuration_error())?;
     if !url.has_host()
         || !(url.scheme() == "https"
             || url.scheme() == "http" && url.host_str() == Some("127.0.0.1"))
@@ -228,6 +227,12 @@ fn stream_url(input: &Search, base: &str, config: Option<&str>) -> Result<url::U
     {
         return Err(configuration_error());
     }
+    Ok(url)
+}
+
+fn stream_url(input: &Search, base: &str, config: Option<&str>) -> Result<url::Url, Error> {
+    let identifier = input.identifier()?;
+    let mut url = addon_url(base)?;
     let kind = match input.kind {
         Kind::Movie => "movie",
         Kind::Series => "series",

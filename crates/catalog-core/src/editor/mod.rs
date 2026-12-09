@@ -1,6 +1,7 @@
 //! Shared editor services. The caller owns authorization and the transaction boundary.
 mod assets;
 mod awards;
+pub mod context;
 mod entities;
 mod providers;
 mod references;

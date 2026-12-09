@@ -49,7 +49,7 @@ import dev.chrisbanes.haze.HazeState
 
 internal enum class ViewerGlyph { Home, Browse, Search, Account, Back, Chevron, Mail, Server, Lock, Check, Calendar, Orbit, Episodes, Music, Studio, Award, People, Download,
     Poster, Banner, Type, Table, Reset, Close, Settings, More, Layers, Plus, Play, Pause, Forward, Info, Star, Bookmark, Eye,
-    Heart, External, Link, Chat, Sort, FilledPlay, Tick, Swords, Book, Warning, Note, Clock }
+    Heart, External, Link, Chat, Sort, FilledPlay, Tick, Swords, Book, Warning, Note, Clock, Upload, Artwork }
 
 @Composable
 internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = Modifier.size(20.dp)) {
@@ -98,6 +98,8 @@ internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = M
                 circle(18, 9, 2f); drawArc(color, 270f, 90f, false, p(14, 14), Size(8 * unit, 12 * unit), style = Stroke(stroke))
             }
             ViewerGlyph.Download -> { line(12, 3, 12, 15); line(8, 11, 12, 15); line(16, 11, 12, 15); line(4, 16, 4, 21); line(4, 21, 20, 21); line(20, 21, 20, 16) }
+            ViewerGlyph.Upload -> { line(12, 3, 12, 15); line(8, 7, 12, 3); line(16, 7, 12, 3); line(4, 16, 4, 21); line(4, 21, 20, 21); line(20, 21, 20, 16) }
+            ViewerGlyph.Artwork -> { rect(3, 4, 18, 16); line(3, 17, 9, 11); line(9, 11, 13, 15); line(13, 15, 16, 12); line(16, 12, 21, 17); rect(14, 7, 2, 2) }
             ViewerGlyph.Layers -> {
                 line(3, 10, 12, 4); line(12, 4, 21, 10); line(21, 10, 12, 16); line(12, 16, 3, 10)
                 line(3, 15, 12, 21); line(12, 21, 21, 15)

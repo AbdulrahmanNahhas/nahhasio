@@ -9,8 +9,13 @@ This guide owns product decisions. See [Deployment](../operations/deployment.md)
 
 **Decision (2026-12-04):** Compose owns all regular user-facing workflows on Linux, Android,
 and Android TV. `apps/website` will become the authenticated, admin-only dashboard. The Rust
-server and PostgreSQL are shared by both. There will be no separate web viewer and no admin
-implementation in Compose.
+server and PostgreSQL are shared by both. There will be no separate web viewer.
+
+**Artwork Studio exception (2026-12-06):** Compose owns contextual artwork editing for authorized
+administrators, including an artwork gallery entered from the Studio. The server continues to own
+provider integrations, imports, authorization, and reviewed writes. Comprehensive administration
+remains in the admin website. This exception does not move metadata, account, or server
+administration into Compose.
 
 Complete and accept the Compose viewer migration **before implementing the admin website**.
 Until the website is accepted, keep the current GTK/React administration workflows, dependencies,
@@ -64,16 +69,18 @@ starts a video download. **Download to device** retains device-owned video. **Do
 is an explicit acquisition job that retains server media. **Play** selects an available source.
 These actions have distinct state, ownership and recovery rules.
 
-Torrent streaming runs on the client only. The server acquires torrents only after an explicit
-Download to server request. Whole-work files-only policy suppresses torrent actions; there are
+Legacy GTK torrent playback runs on the device. Compose uses a short-lived, authorized transfer
+on the server and decodes the original bytes on the device. Play does not retain server media
+or create a download job. Whole-work files-only policy suppresses torrent actions; there are
 no per-part/episode overrides initially. Existing files enter an explicit reviewed import. Same-filesystem moves avoid copying video;
 copy is optional, and uploads always preserve the device original. Imported files use managed
 roots under `~/Nahhasio`; source names are normalized only after episode identity is reviewed.
 
 Stored media is delivered by Nahhasio with authenticated byte-range requests, through a
 native-only relay to mpv. Jellyfin is retired. Server copies are allowed for any work; files-only
-is a separate whole-work restriction on internet sources. No transcoding, remote-home access,
-unattended server torrent streaming or generic URL downloader ships in this media workflow. Explicit server acquisition remains an admin operation.
+is a separate whole-work restriction on internet sources. No transcoding, remote-home access
+or generic URL downloader ships in this media workflow. Durable server acquisition remains an
+explicit admin operation, separate from a playback lease.
 
 Admin imports support existing server folders, resumable native-picked uploads, and reviewed
 YouTube videos/playlists. A separate rootless worker owns acquisition, probing and publication.

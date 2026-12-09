@@ -25,21 +25,48 @@ to select the relevant workflow and guides.
   and operational procedures in their owning docs. After meaningful milestones, update the
   applicable roadmap checkpoint with completed work, remaining gaps and actual verification.
 
+## Parallel sessions and reporting
+
+- For Compose desktop UI implementation and review, use the [Compose UI skill](.agents/skills/nahhasio-compose-ui/SKILL.md)
+  and the [Hot Reload MCP workflow](docs/development/compose-hot-reload.md). Agree on one owner
+  for the hot window; do not attach a second controller or take over another session's window.
+  When useful, let Ash watch verification in the actual app: reload, navigate to the affected
+  screen, and exercise the changed interaction. Do not drive unrelated pages for show.
+- When separate OpenCode sessions work in parallel, the engineering session owns application logic,
+  backend, architecture, playback internals, testing, roadmap, and project documentation. The UI/UX
+  session owns visual design, interaction, and presentation. Read across that boundary for context;
+  coordinate shared files, tests, and contract changes before editing them. Recheck Git status,
+  preserve the other session's work, and do not stop or restart its processes.
+- For the next Compose work, use the [accepted UI checkpoint and handoff](docs/project/compose-migration.md#accepted-desktop-ui-and-next-work).
+  Keep contextual editors and viewer migration in separate sessions. Keep Browse Filters and
+  Global Search together; Builder owns player and torrent work. Coordinate shared files and the
+  hot window before making cross-lane changes.
+- End every response in Rune with a concise Markdown summary covering task status, completed work,
+  remaining work, verification performed, the next step, and whether Ash's review or approval is
+  needed. Distinguish observed results from pending checks.
+
 ## Product boundaries
 
+- For Compose UI, follow the [Compose design rules](docs/desktop/design-rules.md#compose-design-rules).
+  Build adaptive Arabic RTL layouts with shared Nahhasio controls and surfaces. Do not introduce
+  stock purple primary buttons, unstyled Material dialogs, or page-local copies of shared controls.
+  Audit the affected page, sections, and components before changing them; preserve accepted designs
+  and verify the result at wide and narrow sizes on Shadow's real catalog.
 - `apps/client` is the Compose replacement. Follow the [0.2.1 foundation and playback proof](docs/project/compose-migration.md#021-foundation-and-playback-proof).
   Keep shared state, networking and UI in Kotlin and native media and server policy in Rust.
   Keep OS APIs in platform adapters. Establish the shared Android target and app host early;
   Linux remains the primary release target. Use React as a functional and visual reference, not
   a pixel-copy requirement. Improve Compose during migration, taking useful cues from Nuvio
-  while preserving Nahhasio's Arabic RTL identity. Use synthetic data for agent-driven UI tools.
+  while preserving Nahhasio's Arabic RTL identity. All application previews, visual reviews,
+  agent-driven UI tools and screenshots use Shadow's real local catalog. Synthetic data is
+  permitted only in isolated automated tests, never as a visual-review catalog.
 - Start installed Linux test Flatpak verification early; development proofs are not installed
   acceptance. Follow the [0.5.0 delivery plan](docs/project/0.2x-plan.md) for release and retirement.
 - Follow the [product boundary](docs/project/overview.md#product-ownership): Compose owns regular
-  user workflows, `apps/website` will own administration only, and the Rust server serves both.
-  Do not build a web viewer, port admin to Compose, or begin admin website implementation before
-  Compose viewer acceptance. Keep existing GTK/React admin workflows and dependencies until their
-  replacement is accepted.
+  user workflows and the contextual, administrator-only Artwork Studio. `apps/website` will own
+  comprehensive administration, and the Rust server serves both. Do not build a web viewer or
+  begin implementation of the admin website before Compose viewer acceptance. Keep existing
+  GTK/React admin workflows and dependencies until their replacement is accepted.
 - `apps/linux/ui` still contains the GTK/WebKit viewer and administration UI and a local
   browser preview. `apps/website` still builds the static product site. See the
   [development map](docs/development/getting-started.md#repository-map) and

@@ -15,6 +15,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nahhasio.client.api.model.CatalogEntry
+import io.nahhasio.client.api.model.FacetOption
 import io.nahhasio.client.api.model.HomeViewingItem
 import io.nahhasio.client.api.model.WorkSummary
 
@@ -37,6 +38,14 @@ internal fun Home(
     val recent = feed?.recentEpisodes.orEmpty()
     val recommended = feed?.recommendations?.items.orEmpty()
     val upcoming = feed?.upcoming.orEmpty()
+    val planets = remember(state.planets) { state.planets.orEmpty().matchingPlanets("").filter { it.count > 0 }.take(8) }
+    val studioOptions = state.entities(EntityDirectory.Studios, includeHidden = false)
+    val peopleOptions = state.entities(EntityDirectory.People, includeHidden = false)
+    val studios = remember(studioOptions) { homeEntities(studioOptions, EntityDirectory.Studios) }
+    val people = remember(peopleOptions) { homeEntities(peopleOptions, EntityDirectory.People) }
+    LaunchedEffect(model, feed != null) {
+        if (feed != null) model.loadHomeDirectories()
+    }
     val episodeWidth = if (layout.narrow) 228.dp else 304.dp
     val posterWidth = if (layout.narrow) 143.dp else 180.dp
     LazyColumn(
@@ -103,11 +112,24 @@ internal fun Home(
                 }
             }
         }
-        if (feed != null) {
-            item(key = "home-planets") { HomeDirectoryLink(ViewerDestination.Planets, layout, model, "تصفّح عوالم المكتبة وأعمالها") }
-            item(key = "home-awards") { HomeComingSoon(ViewerDestination.Awards, layout, model) }
-            item(key = "home-studios") { HomeDirectoryLink(ViewerDestination.Studios, layout, model, "تصفّح الاستوديوهات وأعمالها") }
-            item(key = "home-people") { HomeDirectoryLink(ViewerDestination.People, layout, model, "تصفّح الصنّاع والأعمال التي شاركوا فيها") }
+        if (planets.isNotEmpty()) item(key = "home-planets") {
+            ViewerShelf(ViewerDestination.Planets.label, layout, open = { model.navigate(ViewerDestination.Planets) }) {
+                items(planets, key = { it.id }) { planet ->
+                    PlanetCard(planet.nameAr, planet.icon, planet.primaryColor, planet.secondaryColor,
+                        planetBitmap(planet, model, decodeImage), Modifier.width(episodeWidth), workCount = planet.count, planetId = planet.id) {
+                        ViewerRoute.Detail.of(ViewerDetail.Planet, planet.id, planet.nameAr)?.let(model::navigate)
+                    }
+                }
+            }
+        }
+        if (studios.isNotEmpty()) item(key = "home-studios") {
+            HomeEntityShelf(EntityDirectory.Studios, studios, layout, model, decodeImage)
+        }
+        if (people.isNotEmpty()) item(key = "home-people") {
+            HomeEntityShelf(EntityDirectory.People, people, layout, model, decodeImage)
+        }
+        if (feed != null) item(key = "home-discover") {
+            HomeDirectoryLink(ViewerDestination.Calendar, layout, model, "تصفّح مواعيد الحلقات وإصدارات المكتبة")
         }
         if (state.busy && feed == null) item(key = "home-loading") {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = layout.gutter))
@@ -145,6 +167,7 @@ private fun HomeEpisode(
     item: HomeViewingItem, resume: Boolean, width: Dp, busy: Boolean,
     model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
 ) {
+    val artworkAction = episodeArtworkAction(item.work.id, item.installmentId, item.episodeId)
     val duration = item.durationSeconds?.takeIf { it > 0 }
     val progress = if (resume) duration?.let { (item.positionSeconds.toFloat() / it).coerceIn(0f, 1f) } else null
     val remaining = if (resume) duration?.minus(item.positionSeconds)?.takeIf { it > 0 } else null
@@ -162,15 +185,30 @@ private fun HomeEpisode(
             add(CardLiftAction(if (item.isPlayed) "إلغاء علامة المشاهدة" else "وضع علامة تمت مشاهدته", ViewerGlyph.Check) {
                 model.setHomeWatched(item)
             })
+            artworkAction?.let { add(it) }
         }, Modifier.width(width), enabled = !busy, open = open)
 }
 
 private fun homeDate(date: String?): String =
     date?.takeIf(String::isNotBlank)?.let { "⁦$it⁩" }.orEmpty()
 
+private fun homeEntities(entities: List<FacetOption>, directory: EntityDirectory) =
+    entities.matchingEntities(directory.options()).sortedByDescending(FacetOption::hasDirectoryArtwork).take(10)
+
 @Composable
-private fun HomeComingSoon(destination: ViewerDestination, layout: ViewerLayout, model: ViewerViewModel) =
-    HomeDirectoryLink(destination, layout, model, "قريبًا في تطبيق نحّاسيو")
+private fun HomeEntityShelf(
+    directory: EntityDirectory, entities: List<FacetOption>, layout: ViewerLayout, model: ViewerViewModel,
+    decodeImage: (ByteArray) -> ImageBitmap?,
+) {
+    ViewerShelf(directory.destination.label, layout, open = { model.navigate(directory.destination) }) {
+        items(entities, key = { it.value }) { entity ->
+            val bitmap by rememberCatalogBitmapId(entity.artworkId, entityArtworkWidth, model, decodeImage)
+            val target = ViewerRoute.Detail.of(directory.detail, entity.value, entity.label)
+            EntityCard(entity.label, directory.kind, bitmap, target?.let { { model.navigate(it) } },
+                Modifier.width(if (layout.narrow) 116.dp else 146.dp), details = "⁦${entity.count}⁩ عمل", entityId = entity.value)
+        }
+    }
+}
 
 @Composable
 private fun HomeDirectoryLink(destination: ViewerDestination, layout: ViewerLayout, model: ViewerViewModel, caption: String) {

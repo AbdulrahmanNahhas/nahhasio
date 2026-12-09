@@ -2,9 +2,12 @@ package io.nahhasio.client
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodedPath
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -100,7 +103,8 @@ class DesktopViewerServerTest {
             val planet = assertNotNull(detail.planets).matchingPlanets("Orbit المدار").single()
             assertEquals(1, planet.count)
             assertEquals(work.id, detail.entityWorks?.results?.items?.single()?.work?.id)
-            assertNotNull(withContext(Dispatchers.Main) { viewer.planetCover(planet) })
+            assertNotNull(planet.artworkId)
+            assertEquals(planet.artworkId, reference.artworkId)
             withContext(Dispatchers.Main) { viewer.updateEntityWorks(BrowseSort.Title, includeHidden = true) }
             assertEquals(2, viewer.idle().entityWorks?.results?.total)
             withContext(Dispatchers.Main) { viewer.back() }
@@ -112,7 +116,7 @@ class DesktopViewerServerTest {
             val index = viewer.idle()
             val empty = index.planets.orEmpty().matchingPlanets(index.planetQuery).single()
             assertEquals(0, empty.count)
-            assertNull(withContext(Dispatchers.Main) { viewer.planetCover(empty) })
+            assertNull(empty.artworkId)
             withContext(Dispatchers.Main) {
                 viewer.navigate(assertNotNull(ViewerRoute.Detail.of(ViewerDetail.Planet, empty.id, empty.nameAr)))
             }
@@ -236,6 +240,55 @@ class DesktopViewerServerTest {
     }
 
     @Test
+    fun distinguishesDisabledTorrentPlaybackFromDiscoveryAndSupportsOlderServers() = runBlocking {
+        val library = fixtureLibrary()
+        val fixture = ViewerApi(library, desktopHttpClient())
+        val target = try {
+            fixture.login("admin@demo.local", "demo12345")
+            val work = fixture.work("97100000-0000-4000-8000-000000000001")
+            val part = work.installments.single()
+            assertNotNull(LinkedTarget.from(work, part.id, part.episodes[1].id))
+        } finally {
+            try {
+                fixture.logout()
+            } finally {
+                fixture.close()
+            }
+        }
+        for (capability in listOf(false, null)) {
+            var starts = 0
+            val api = ViewerApi(library, HttpClient(MockEngine { request ->
+                when (request.url.encodedPath) {
+                    "/api/v1/server/info" -> {
+                        assertEquals("include=torrent-playback", request.headers["Prefer"])
+                        val capabilities = if (capability == false) ""","capabilities":{"torrentPlayback":false}""" else ""
+                        respond("""{"product":"nahhasio","name":"Fixture","version":"0.2.0","apiVersion":1,
+                            "serverId":"${library.serverId}"$capabilities}""")
+                    }
+                    "/api/v1/auth/login" -> respond("""{"token":"fixture-token","expiresAt":"2026-12-06T00:00:00Z",
+                        "user":{"id":"fixture","name":"Fixture","email":"fixture@example.test","role":"admin",
+                        "accountId":"${library.serverId}","kind":"admin","avatarKey":"","bio":"","isAdmin":true,
+                        "updatedAt":"2026-12-06T00:00:00Z"}}""")
+                    "/api/v1/works/${target.workId}/torrent-playback" -> {
+                        starts++
+                        respond("""{"code":"source_unavailable"}""", HttpStatusCode.ServiceUnavailable)
+                    }
+                    else -> error("Unexpected request: ${request.url.encodedPath}")
+                }
+            }))
+            try {
+                api.login("fixture@example.test", "fixture-password")
+                val failure = assertFailsWith<ViewerException> { api.startTorrent(target, "a".repeat(48)) }
+                assertEquals(if (capability == false) ViewerError.TorrentPlaybackDisabled else ViewerError.TransferUnavailable,
+                    failure.reason)
+                assertEquals(if (capability == false) 0 else 1, starts)
+            } finally {
+                api.close()
+            }
+        }
+    }
+
+    @Test
     fun playsCatalogTorrentAndPreservesEpisodeChoiceAndPosition() = runBlocking {
         val library = fixtureLibrary()
         assertTrue(desktopPlayerAvailable)
@@ -276,6 +329,9 @@ class DesktopViewerServerTest {
                 val tracks = playerTracks(native)
                 val audio = tracks.single { !it.subtitle && it.language == "ara" }
                 val subtitle = tracks.single { it.subtitle && it.language == "ara" }
+                assertEquals("mov_text", subtitle.codec)
+                assertTrue(subtitle.active)
+                assertTrue(NativeProof.videoInfo(native)?.contains("480 x 270") == true)
                 NativeProof.selectTrack(native, false, audio.id)
                 NativeProof.selectTrack(native, true, subtitle.id)
                 withTimeout(6_000) {
@@ -308,13 +364,20 @@ class DesktopViewerServerTest {
             assertEquals(false, viewer.state.value.torrent?.visible)
             // The drawer keeps the session alive until the alternate is selected.
             playback.keepAlive()
+            withContext(Dispatchers.Main) { viewer.retryPlayerSource() }
+            val retried = withTimeout(24_000) { viewer.state.first { !it.busy } }
+            assertNull(retried.error)
+            val sameSource = assertNotNull(retried.playback)
+            assertEquals(choice.id, retried.torrent?.selectedId)
+            assertTrue(retried.playbackStart >= 11.0)
+            sameSource.keepAlive()
             withContext(Dispatchers.Main) { viewer.selectPlayerSource(alternate.id) }
             val reopened = withTimeout(24_000) { viewer.state.first { !it.busy } }
             assertNull(reopened.error)
             assertNotNull(reopened.playback)
             assertTrue(reopened.playbackStart >= 11.0)
             assertEquals(alternate.id, reopened.torrent?.selectedId)
-            assertTrue(assertFailsWith<ViewerException> { playback.keepAlive() }.reason in
+            assertTrue(assertFailsWith<ViewerException> { sameSource.keepAlive() }.reason in
                 setOf(ViewerError.NotFound, ViewerError.PlaybackExpired))
             withContext(Dispatchers.Main) { viewer.nextEpisode() }
             val next = viewer.idle()
@@ -347,7 +410,7 @@ class DesktopViewerServerTest {
         val started = viewer.idle()
         assertNull(started.error)
         val part = assertNotNull(started.work?.detail).installments.single()
-        assertEquals(part.episodes.first().id, started.work?.episode?.id)
+        assertEquals(part.episodes.first().id, started.work.episode?.id)
         assertNotNull(started.playback)
         val episode = part.episodes[1]
         withContext(Dispatchers.Main) {
@@ -400,6 +463,35 @@ class DesktopViewerServerTest {
             }
             NativeProof.control(native, 0)
             awaitStatus { it.paused }
+            val subtitle = playerTracks(native).single { it.subtitle && it.language == "ara" }
+            NativeProof.selectTrack(native, true, subtitle.id)
+            NativeProof.seek(native, 4.0)
+            awaitStatus { it.position in 3.9..4.2 && it.paused }
+            val resized = assertNotNull(pollFrame(native, source, 1280, 720))
+            assertEquals(1280 * 720 * 4, resized.size)
+            assertEquals(1280, frameImage(resized, 1280, 720).width)
+            assertTrue(playerStatus(native).paused)
+            NativeProof.setCaptionStyle(native, 72, 0, true, true)
+            withTimeout(6_000) {
+                var recolored = false
+                while (!recolored) {
+                    pollFrame(native, source, 1280, 720)?.let { frame ->
+                        var yellowPixels = 0
+                        // Compare RGB only; rgb0's fourth byte is padding.
+                        for (y in 480 until 710) for (x in 320 until 960) {
+                            val i = (y * 1280 + x) * 4
+                            val red = frame[i].toInt() and 255
+                            val green = frame[i + 1].toInt() and 255
+                            val blue = frame[i + 2].toInt() and 255
+                            if (red > 200 && green > 200 && blue < 165 && (resized[i + 2].toInt() and 255) > blue + 28) {
+                                yellowPixels++
+                            }
+                        }
+                        recolored = yellowPixels >= 24
+                    }
+                    delay(16)
+                }
+            }
             NativeProof.seek(native, 12.0)
             awaitStatus { it.position in 11.9..12.2 && it.paused }
             NativeProof.control(native, 0)
@@ -595,7 +687,7 @@ class DesktopViewerServerTest {
         val workState = viewer.idle()
         assertNull(workState.error)
         val work = assertNotNull(workState.work?.detail)
-        assertEquals(installment.id, workState.work?.installmentId)
+        assertEquals(installment.id, workState.work.installmentId)
         val episode = work.installments.single().episodes.first()
         withContext(Dispatchers.Main) { viewer.openEpisode(episode.id) }
         assertEquals(episode.id, viewer.state.value.work?.episode?.id)
@@ -722,6 +814,56 @@ class DesktopViewerServerTest {
             assertEquals("watched", updated.watchState)
         } finally {
             release.complete(Unit)
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+        }
+    }
+
+    @Test
+    fun playsAnExactEpisodeFromWorkAndReturnsToTheReleaseList() = runBlocking {
+        val library = fixtureLibrary()
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(library)
+                login("resume@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            withContext(Dispatchers.Main) {
+                viewer.openWork("97100000-0000-4000-8000-000000000001", showReleases = true)
+            }
+            val part = assertNotNull(viewer.idle().work?.detail).installments.single()
+            val linked = part.episodes[1]
+            withContext(Dispatchers.Main) { viewer.playEpisodeFromWork(part.id, linked.id, restart = true) }
+            val playing = viewer.idle()
+            assertEquals(linked.id, playing.work?.episode?.id)
+            assertEquals(true, playing.work?.inlineEpisode)
+            assertEquals(false, assertNotNull(playing.playback).isTorrent)
+            withContext(Dispatchers.Main) {
+                viewer.reportPosition(6.0)
+                viewer.back()
+            }
+            assertEquals(true, viewer.state.value.work?.showReleases)
+            assertNull(viewer.state.value.work?.episode)
+            withContext(Dispatchers.Main) { viewer.playEpisodeFromWork(part.id, linked.id) }
+            assertEquals(6.0, viewer.idle().playbackStart)
+            withContext(Dispatchers.Main) { viewer.back() }
+
+            val withoutFile = part.episodes[2]
+            withContext(Dispatchers.Main) { viewer.playEpisodeFromWork(part.id, withoutFile.id) }
+            val choosing = viewer.idle()
+            assertEquals(withoutFile.id, choosing.torrent?.target?.episodeId)
+            assertEquals(true, choosing.torrent?.visible)
+            assertNull(choosing.playback)
+            withContext(Dispatchers.Main) { viewer.back() }
+            assertNull(viewer.state.value.work?.episode)
+            assertEquals(true, viewer.state.value.work?.showReleases)
+
+            withContext(Dispatchers.Main) { viewer.openEpisode(linked.id) }
+            assertEquals(false, viewer.state.value.work?.inlineEpisode)
+            assertEquals(linked.id, viewer.state.value.work?.episode?.id)
+        } finally {
             withContext(Dispatchers.Main) { viewer.logout() }
             viewer.idle()
         }

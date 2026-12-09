@@ -195,9 +195,43 @@ def check(root, origin):
     print("Torrent API: authorization, stale mapping, outage/retry, verified seek ranges, renewal, cancellation, no-peer timeout and revocation cleanup passed")
 
 
+def public_addon(root):
+    # WebTorrent's published CC-licensed Big Buck Bunny torrent. Select the MP4,
+    # not the adjacent caption or poster. Do not supply web seeds or a local peer.
+    # https://webtorrent.io/free-torrents
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            if self.path != f"/{SECRET}/stream/series/tt1234567:1:2.json":
+                self.send_error(404)
+                return
+            body = json.dumps({"streams": [{
+                "infoHash": "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c",
+                "fileIdx": 1,
+                "name": "Big Buck Bunny",
+                "sources": ["tracker:udp://tracker.opentrackr.org:1337"],
+            }]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        temporary = root / "addons.tmp"
+        temporary.write_text(json.dumps([{
+            "name": "Public test", "url": f"http://127.0.0.1:{server.server_port}", "config": SECRET,
+        }]))
+        temporary.rename(root / "addons.json")
+        server.serve_forever()
+
+
 if __name__ == "__main__":
     root = Path(sys.argv[2])
     if sys.argv[1] == "addon":
         addon(root, sys.argv[3])
+    elif sys.argv[1] == "public-addon":
+        public_addon(root)
     elif sys.argv[1] == "check":
         check(root, sys.argv[3])

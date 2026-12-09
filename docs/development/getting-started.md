@@ -99,8 +99,9 @@ A newly initialized catalog starts empty and has two local accounts:
 `admin@demo.local` and `friend@demo.local`, both initially using `demo12345`. These are public
 local-development credentials, never production accounts. Subsequent starts apply pending schema
 migrations only to this recognized demo database; they do not reseed or reset your edits, passwords,
-tracking or saved accounts. For generated works and artwork, use a disposable test fixture rather
-than the persistent local catalog. The compiled server itself still never migrates or seeds.
+tracking or saved accounts. Synthetic works and artwork are restricted to isolated automated
+tests; visual review and screenshots use the real local catalog. The compiled server itself still
+never migrates or seeds.
 
 The explicit development launchers prepare managed video/import/trash/journal directories beneath
 `data/development-local/demo/`. The media worker refuses any database without the fixed synthetic
@@ -166,8 +167,10 @@ Use `devenv --profile browser up` for PostgreSQL, the local API and Vite without
 With that stack running, `devenv --profile compose shell -- nahhasio-compose-local` opens Compose
 against the same catalog.
 Stop any previously running profile before switching, so fixed ports and the cluster are not
-started twice. The browser and desktop profiles share the same persistent synthetic catalog.
-Sign in with a demo account to use real catalog and admin services without launching GTK.
+started twice. The local browser and desktop profiles share a persistent catalog with a synthetic
+development server identity. An existing catalog can contain real works; a new one starts with
+local accounts and no works. Agent-driven visual checks use the real local catalog; isolated
+automated tests use disposable fixtures.
 The browser adapter defaults to the fixed synthetic server identity on port 23103, through a
 loopback-only Vite proxy with host/origin checks. For an explicitly selected real library, set
 `env.NAHHASIO_BROWSER_SERVER_URL`, `env.NAHHASIO_BROWSER_SERVER_ID` (its verified UUID), and,
@@ -178,7 +181,7 @@ HTTPS with normal certificate/hostname verification; the server identity is chec
 credentials are sent. The certificate is read by Vite, never installed into system/browser trust.
 The preview remains on Shadow; no website is deployed on the selected server. Real-library
 edits affect that server, as shown in the preview banner. Remove the local overrides and restart
-the browser profile to return to the synthetic catalog. Authorization remains enforced by the Rust API.
+the browser profile to return to the persistent local catalog. Authorization remains enforced by the Rust API.
 Session tokens stay in memory: reloading requires signing in again, and browser remembering is
 unavailable. Non-secret Browse and subtitle preferences are scoped to the verified server and account in this browser.
 From Episodes, open a released title to use the Watch page and the shared source picker. The

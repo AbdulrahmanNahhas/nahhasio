@@ -109,6 +109,20 @@ def viewer_contract(document):
     for optional_addition in ("banner", "summary"):
         if optional_addition not in installment["required"]:
             installment["properties"].pop(optional_addition, None)
+    # Older clients omit the preference; the HTTP fixture checks the unextended response.
+    server_info = paths["/api/v1/server/info"]["get"]
+    preference = {
+        "name": "Prefer",
+        "in": "header",
+        "description": "Send include=torrent-playback to request the optional torrent playback capability.",
+        "schema": {"type": "string"},
+    }
+    server_capabilities = schemas["ServerInfo"]["properties"]["capabilities"]
+    if preference in server_info.get("parameters", []) and "torrentPlayback" not in server_capabilities.get("required", []):
+        server_info["parameters"].remove(preference)
+        if not server_info["parameters"]:
+            del server_info["parameters"]
+        server_capabilities["properties"].pop("torrentPlayback", None)
     security = {
         "default": document.get("security"),
         "schemes": document["components"]["securitySchemes"],

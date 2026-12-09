@@ -3,7 +3,10 @@ name: nahhasio-desktop-ui
 description: Implement or review Nahhasio's shared React viewer and admin UI in apps/linux/ui. Use for Arabic RTL screens, desktop and narrow interactions, TanStack navigation and queries, and the typed native bridge.
 ---
 
-# Develop the shared client UI
+# Maintain the legacy React viewer and admin UI
+
+This skill owns `apps/linux/ui`, not `apps/client` or the future admin website. For
+`apps/client` and Hot Reload MCP, use the [Compose UI skill](../nahhasio-compose-ui/SKILL.md).
 
 Keep existing React admin workflows and dependencies in place. The [admin-only website](../../../docs/project/catalog-admin-plan.md#admin-website-cutover) is a separate effort after Compose viewer acceptance.
 
@@ -23,5 +26,7 @@ Keep existing React admin workflows and dependencies in place. The [admin-only w
    Preserve CSP, scoped assets, and the packaged `nahhasio://app/` boundary. Rust owns sessions,
    playback and storage. The localhost browser adapter has a separate capability set.
 5. Verify through the relevant [project checks](../../../docs/development/testing.md).
-   For visible changes inspect wide and narrow fixtures, missing artwork, long Arabic text,
-   focus return and RTL keyboard order. Report browser, native and installed checks distinctly.
+   For visual reviews and screenshots use Shadow's real local catalog, not synthetic preview
+   fixtures. Inspect wide and narrow layouts, missing artwork, long Arabic text, focus return
+   and RTL keyboard order. Synthetic data remains allowed in isolated automated tests only.
+   Report browser, native and installed checks distinctly.

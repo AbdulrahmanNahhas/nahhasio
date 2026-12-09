@@ -14,6 +14,7 @@ internal data class WorkRoute(
     val viewing: io.nahhasio.client.api.model.WorkViewerState? = null,
     val pendingEpisodeId: String? = null,
     val backFromEpisodeTo: ViewerDestination? = null,
+    val inlineEpisode: Boolean = false,
 )
 
 internal data class TorrentPicker(

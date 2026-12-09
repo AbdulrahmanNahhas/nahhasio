@@ -113,7 +113,7 @@ private fun EntityDirectoryPage(
             val target = ViewerRoute.Detail.of(directory.detail, entity.value, entity.label)
             EntityCard(entity.label, directory.kind, bitmap, target?.let { { model.navigate(it) } },
                 details = "${entity.count} عمل",
-                aspectRatio = (16f / 9).takeIf { studio && options.alternateShape },
+                entityId = entity.value, aspectRatio = (16f / 9).takeIf { studio && options.alternateShape },
             ) {
                 val labels = entity.roles.orEmpty().joinToString(" · ") { it.label }
                 if (labels.isNotBlank()) DiscoveryCaption(labels)
@@ -139,6 +139,7 @@ private fun PlanetsPage(
     state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, grid: LazyGridState, decodeImage: (ByteArray) -> ImageBitmap?,
 ) {
     val planets = state.planets
+    LaunchedEffect(model) { model.refreshPlanetArtworkIfNeeded() }
     val matches = remember(planets, state.planetQuery) { planets.orEmpty().matchingPlanets(state.planetQuery) }
     val columns = when {
         layout.width < 345.dp -> 1
@@ -153,7 +154,7 @@ private fun PlanetsPage(
         }
         items(matches, key = { it.id }) { planet ->
             val bitmap = planetBitmap(planet, model, decodeImage)
-            PlanetCard(planet.nameAr, planet.icon, planet.primaryColor, planet.secondaryColor, bitmap, workCount = planet.count) {
+            PlanetCard(planet.nameAr, planet.icon, planet.primaryColor, planet.secondaryColor, bitmap, workCount = planet.count, planetId = planet.id) {
                 ViewerRoute.Detail.of(ViewerDetail.Planet, planet.id, planet.nameAr)?.let(model::navigate)
             }
         }
@@ -166,12 +167,8 @@ private fun PlanetsPage(
 }
 
 @Composable
-private fun planetBitmap(planet: CatalogPlanet, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?): ImageBitmap? {
-    val coverId by produceState<String?>(null, planet.id, planet.count, model) {
-        value = null
-        value = model.planetCover(planet)
-    }
-    return rememberCatalogBitmapId(coverId, 640, model, decodeImage).value
+internal fun planetBitmap(planet: CatalogPlanet, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?): ImageBitmap? {
+    return rememberCatalogBitmapId(planet.artworkId, 640, model, decodeImage).value
 }
 
 @Composable
@@ -184,6 +181,11 @@ private fun EntityWorksPage(
     val entity = directory?.let { state.entities(it, includeHidden).firstOrNull { item -> item.value == route.id } }
     val planet = if (route.kind == ViewerDetail.Planet) state.planets?.firstOrNull { it.id == route.id } else null
     val name = planet?.nameAr ?: entity?.label ?: route.title ?: route.kind.label
+    val edit = contextEditAction(when (directory?.kind) {
+        EntityCardKind.Studio -> ContextKind.Studio
+        EntityCardKind.Person -> ContextKind.Person
+        null -> ContextKind.Planet
+    }, route.id)
     val results = works?.results
     val sort = works?.sort ?: BrowseSort.Latest
     val display = remember { BrowseDisplay().editCard { copy(title = true, metadata = true, status = false) } }
@@ -191,8 +193,12 @@ private fun EntityWorksPage(
         fullWidth("header") {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 val previous = state.history.lastOrNull()
-                WorkBack(model::back, if (previous?.route == ViewerRoute.Page(route.destination) && previous.work == null)
-                    "العودة إلى ${route.destination.label}" else "رجوع")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    WorkBack(model::back, if (previous?.route == ViewerRoute.Page(route.destination) && previous.work == null)
+                        "العودة إلى ${route.destination.label}" else "رجوع")
+                    Spacer(Modifier.weight(1f))
+                    edit?.invoke?.let { WorkButton(edit.label, edit.glyph, it, enabled = !state.busy) }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val artworkSize = if (layout.narrow) 78.dp else 128.dp
                     if (directory != null) {
@@ -206,6 +212,9 @@ private fun EntityWorksPage(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(name, Modifier.semantics { heading() },
                             style = MaterialTheme.typography.headlineLarge)
+                        (planet?.description ?: entity?.description)?.takeIf(String::isNotBlank)?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         DiscoveryBadges(entity?.roles.orEmpty().map { it.label })
                         results?.let { DiscoveryCaption("${it.total} عمل في المكتبة") }
                     }
@@ -295,6 +304,7 @@ private fun EpisodeDirectoryPage(
 private fun EpisodeDirectoryCard(
     item: HomeViewingItem, busy: Boolean, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
 ) {
+    val artworkAction = episodeArtworkAction(item.work.id, item.installmentId, item.episodeId)
     val open = { model.openViewingItem(item, resume = !item.isPlayed) }
     val number = item.episodeNumber?.takeIf(String::isNotBlank)?.let(::episodeLabel)
     val title = item.episodeTitle?.takeIf(String::isNotBlank) ?: number ?: item.installmentTitle
@@ -311,7 +321,7 @@ private fun EpisodeDirectoryCard(
             CardLiftAction(if (item.isPlayed) "إلغاء علامة المشاهدة" else "تعيين كمُشاهد", ViewerGlyph.Check) {
                 model.setEpisodeDirectoryWatched(item)
             },
-        ), enabled = !busy, directoryCard = true, open = open,
+        ) + listOfNotNull(artworkAction), enabled = !busy, directoryCard = true, open = open,
     )
 }
 

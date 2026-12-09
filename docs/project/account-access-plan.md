@@ -14,7 +14,10 @@ account workspace can add additional policy controls after the server boundary i
 ## What is present in 0.2.0 source
 
 - The [viewer guard](../../apps/server/src/auth/mod.rs) currently accepts unrestricted viewers,
-  protects private work and artwork reads, and denies restricted policies until filtering exists.
+  protects private work reads and denies restricted policies until filtering exists. The artwork
+  handler checks asset visibility before reading bytes or returning a 304. A member can see an
+  asset shared with a visible work, but not a private-only or unassigned asset. HTTP caches
+  must revalidate before reuse; device or offline storage has its own policy.
   The [write guard](../../apps/server/src/auth/write.rs) also checks and locks the unrestricted
   policy for viewer mutations. Replacing the blanket denial requires real scoped reads and
   writes across every affected entry point.

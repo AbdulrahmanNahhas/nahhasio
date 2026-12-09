@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Reuse the release manifest's reviewed source/hash instead of maintaining another dependency pin.
-: "${NAHHASIO_CI_NATIVE_ROOT:?Select the CI dependency installation directory}"
+: "${NAHHASIO_NATIVE_ROOT:?Select the native dependency installation directory}"
 read -r source_url source_sha < <(python3 - <<'PY'
 import json
 with open('packaging/flatpak/io.nahhasio.Linux.json') as stream:
@@ -20,7 +20,7 @@ printf '%s  %s\n' "$source_sha" "$task_source/libtorrent.tar.gz" | sha256sum --c
 tar -xzf "$task_source/libtorrent.tar.gz" -C "$task_source" --strip-components=1
 cmake -S "$task_source" -B "$task_source/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX="$NAHHASIO_CI_NATIVE_ROOT" \
+  -DCMAKE_INSTALL_PREFIX="$NAHHASIO_NATIVE_ROOT" \
   -DCMAKE_INSTALL_LIBDIR=lib \
   -DBUILD_SHARED_LIBS=ON \
   -DCMAKE_CXX_STANDARD=17 \

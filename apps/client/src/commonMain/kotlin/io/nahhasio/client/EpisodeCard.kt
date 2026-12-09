@@ -85,8 +85,6 @@ internal fun EpisodeCard(
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val preview = rememberCardPreview(enabled)
-    val playInteraction = remember { MutableInteractionSource() }
-    val playFocused by playInteraction.collectIsFocusedAsState()
     val hovered = preview.hovered
     val focused by interactions.collectIsFocusedAsState()
     val keyboard = LocalViewerKeyboardNavigation.current
@@ -136,22 +134,20 @@ internal fun EpisodeCard(
             }.cardSecondaryClick(onLift).then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
                 .combinedClickable(
                     interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button,
+                    onClickLabel = if (workCard || onPlay == null) "تفاصيل الحلقة" else if (details.watched) "إعادة المشاهدة" else "خيارات المشاهدة أو التشغيل",
                     onLongClickLabel = "خيارات المشاهدة", onLongClick = if (actions.isNotEmpty()) onLift else null,
                     onClick = open,
                 ), outlined = highlighted, playHint = !workCard && !directoryCard && highlighted, showWatchedBadge = showWatchedBadge,
                 directoryCard = directoryCard)
             if (onDetails != null) {
                 WorkIconButton("تفاصيل الحلقة", ViewerGlyph.Info, onDetails,
-                    Modifier.align(Alignment.TopEnd).padding(8.dp).size(34.dp), enabled = enabled)
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(ViewerSurfaceTokens.touchTarget), enabled = enabled)
             }
             if (onPlay != null && enabled && highlighted && !lifted) {
-                val label = if (details.watched) "إعادة مشاهدة الحلقة" else "تشغيل الحلقة"
-                Surface(onClick = onPlay, interactionSource = playInteraction, shape = CircleShape,
-                    modifier = Modifier.align(Alignment.Center).size(48.dp)
-                        .pointerHoverIcon(PointerIcon.Hand).viewerButtonMotion(playInteraction)
-                        .hoverable(playInteraction).semantics { contentDescription = label },
+                Surface(onClick = onPlay, shape = CircleShape, modifier = Modifier.align(Alignment.Center).size(48.dp)
+                    .semantics { contentDescription = if (details.watched) "إعادة المشاهدة" else "تشغيل الحلقة" },
                     color = Color(0xE6131316), contentColor = Color.White,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = if (playFocused) .7f else .24f))) {
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = .24f))) {
                     Box(contentAlignment = Alignment.Center) {
                         ViewerIcon(if (details.watched) ViewerGlyph.Reset else ViewerGlyph.FilledPlay, Color.White, Modifier.size(22.dp))
                     }
@@ -170,7 +166,7 @@ internal fun EpisodeCard(
             if (workCard) WorkIconButton(
                 if (details.watched) "إلغاء مشاهدة الحلقة" else "تعيين الحلقة كمُشاهدة",
                 ViewerGlyph.Tick, { toggleWatched?.invoke() },
-                Modifier.size(34.dp), enabled = toggleWatched != null, active = details.watched,
+                Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = toggleWatched != null, active = details.watched,
             )
         }
         if (workCard) {

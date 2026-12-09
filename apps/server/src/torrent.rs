@@ -59,22 +59,29 @@ struct Service {
     playback: playback::Playback,
 }
 
-pub fn routes(pool: PgPool) -> Router {
+pub fn routes(pool: PgPool) -> (Router, bool) {
     let configuration = std::env::var("NAHHASIO_SERVER_TORRENT_ADDONS").unwrap_or_default();
+    #[cfg(feature = "torrent-playback")]
+    let playback = playback::Playback::from_environment();
+    #[cfg(feature = "torrent-playback")]
+    let available = playback.available() && sources::has_configured_addon(&configuration);
+    #[cfg(not(feature = "torrent-playback"))]
+    let available = false;
     let router = Router::new().route(
         "/api/v1/works/{work}/torrent-sources",
         get(discover).post(select),
     );
     #[cfg(feature = "torrent-playback")]
     let router = playback::routes(router);
-    router.with_state(Service {
+    let router = router.with_state(Service {
         pool,
         configuration: configuration.into(),
         batches: Arc::default(),
         requests: Arc::new(Semaphore::new(4)),
         #[cfg(feature = "torrent-playback")]
-        playback: playback::Playback::from_environment(),
-    })
+        playback,
+    });
+    (router, available)
 }
 
 #[derive(Deserialize, PartialEq, Eq)]

@@ -1,6 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use axum::{
+    Extension,
     body::Body,
     extract::{Path as RoutePath, Query, State},
     http::{HeaderMap, StatusCode, header},
@@ -9,11 +10,13 @@ use axum::{
 use sqlx::PgPool;
 
 use super::{ApiError, ApiResult, validate_id};
+use crate::auth::User;
 
 const MAX_ARTWORK_BYTES: i64 = 10 * 1024 * 1024;
 // The installed read-only container has a 64 MiB /tmp. Leave room for concurrent writes.
 const THUMBNAIL_CACHE_BUDGET: u64 = 32 * 1024 * 1024;
 const THUMBNAIL_REVISION: &str = "v2";
+const ARTWORK_CACHE_CONTROL: &str = "private, no-cache";
 
 // Paths come from registered assets, never from a client-supplied filesystem path.
 // Canonical containment also rejects symlinks leading outside the configured media root.
@@ -46,6 +49,7 @@ async fn registered_path(path: &str) -> ApiResult<PathBuf> {
 
 pub(super) async fn serve(
     State(pool): State<PgPool>,
+    Extension(user): Extension<User>,
     RoutePath(id): RoutePath<String>,
     Query(variant): Query<Variant>,
     headers: HeaderMap,
@@ -53,9 +57,24 @@ pub(super) async fn serve(
     validate_id(&id)?;
     let width = variant.width()?;
     let (path, mime, size, revision) = sqlx::query_as::<_, (String, String, i32, String)>(
-        "select path,mime_type,byte_size,sha256 from media_assets where id=$1::uuid",
+        "select a.path,a.mime_type,a.byte_size,a.sha256 from media_assets a
+         where a.id=$1::uuid and ($2 or exists (
+             select 1 from media_asset_assignments m
+             left join episodes e on e.id=m.episode_id
+             left join installments i on i.id=coalesce(m.installment_id,e.installment_id)
+             where m.asset_id=a.id and exists (
+                 select 1 from titles t
+                 where not t.is_private and t.workflow_status in ('draft','published')
+                   and t.id=coalesce(m.title_id,i.title_id)
+                 union all
+                 select 1 from contributions c join titles t on t.id=c.title_id
+                 where c.entity_id=m.entity_id
+                   and not t.is_private and t.workflow_status in ('draft','published')
+             )
+         ))",
     )
     .bind(id)
+    .bind(user.is_admin)
     .fetch_optional(&pool)
     .await?
     .ok_or(ApiError(StatusCode::NOT_FOUND, "Artwork not found"))?;
@@ -79,7 +98,7 @@ pub(super) async fn serve(
         return Err(ApiError(StatusCode::NOT_FOUND, "Artwork unavailable"));
     }
     let etag = format!("\"{revision}-{width}-{THUMBNAIL_REVISION}\"");
-    // The enclosing authentication middleware runs before even a conditional response.
+    // Authorization must precede both file access and conditional responses.
     if headers
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
@@ -88,7 +107,8 @@ pub(super) async fn serve(
         return Response::builder()
             .status(StatusCode::NOT_MODIFIED)
             .header(header::ETAG, &etag)
-            .header(header::CACHE_CONTROL, "private, max-age=60")
+            .header(header::CACHE_CONTROL, ARTWORK_CACHE_CONTROL)
+            .header(header::VARY, "Authorization")
             .body(Body::empty())
             .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Artwork unavailable"));
     }
@@ -128,7 +148,8 @@ pub(super) async fn serve(
         .header("x-artwork-revision", revision)
         .header("x-artwork-widths", "320,640,1280,1920")
         .header(header::CONTENT_TYPE, mime)
-        .header(header::CACHE_CONTROL, "private, max-age=3600")
+        .header(header::CACHE_CONTROL, ARTWORK_CACHE_CONTROL)
+        .header(header::VARY, "Authorization")
         .header("x-content-type-options", "nosniff")
         .body(Body::from(bytes))
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Artwork unavailable"))

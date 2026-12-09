@@ -166,7 +166,7 @@ export const rpcInputs = {
   }),
   ingest: z.strictObject({
     url: z.string().url(),
-    role: z.enum(["poster", "banner", "logo", "still"]),
+    role: z.enum(["poster", "banner", "logo", "profile", "still"]),
     ownerName: z.string().min(1).max(200),
   }),
   upload: z.strictObject({

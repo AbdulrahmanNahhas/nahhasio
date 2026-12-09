@@ -50,14 +50,16 @@ internal fun WorkPage(
 ) {
     val title = detail.titleAr?.takeIf(String::isNotBlank) ?: detail.canonicalTitle
     LaunchedEffect(route.id) { if (route.viewing == null) model.loadWorkViewing(route.id) }
-    val episode = route.episode
+    val episode = route.episode.takeUnless { route.inlineEpisode }
     val part = detail.installments.firstOrNull { it.id == route.installmentId } ?: detail.installments.firstOrNull()
-    val gutter = if (layout.wide) 48.dp else layout.gutter
+    val gutter = layout.gutter
     val film = detail.installments.singleOrNull()?.takeIf { it.kind == Installment.Kind.movie && it.episodes.isEmpty() }
     val fullList = route.showReleases && episode == null && film == null
     val pageList = if (episode == null) workList else episodeList
     var pendingWatch by remember(route.id, part?.id, episode?.id, fullList) { mutableStateOf<WorkWatchChange?>(null) }
-    val requestWatch: (WorkWatchChange) -> Unit = { if (!state.busy) pendingWatch = it }
+    val requestWatch: (WorkWatchChange) -> Unit = { change ->
+        if (!state.busy) pendingWatch = route.viewing?.let { change.withScope(detail, it) } ?: change
+    }
     pendingWatch?.let { change ->
         WorkWatchConfirmation(change, state.busy, dismiss = { pendingWatch = null }) {
             pendingWatch = null
@@ -95,8 +97,9 @@ internal fun WorkPage(
     val detailGlass = if (layout.compactNavigation) rememberHazeState() else null
     androidx.compose.runtime.CompositionLocalProvider(LocalDetailGlass provides detailGlass) {
     Box(Modifier.fillMaxSize()) {
-    WorkBackdrop(episode?.still ?: detail.banner, model, decodeImage,
-        if (detailGlass != null && (fullList || episode != null)) Modifier.hazeSource(detailGlass) else Modifier)
+    if (!fullList) WorkBackdrop(episode?.still ?: detail.banner, model, decodeImage,
+        if (detailGlass != null && (fullList || episode != null)) Modifier.hazeSource(detailGlass) else Modifier,
+        crossfade = episode != null)
     LazyColumn(
         modifier = Modifier.fillMaxSize(), state = pageList,
         contentPadding = PaddingValues(bottom = 36.dp),
@@ -104,27 +107,26 @@ internal fun WorkPage(
     ) {
         item(key = "work-header") {
             if (fullList) {
-                Row(Modifier.fillMaxWidth().padding(start = gutter, end = gutter, top = 26.dp),
+                Row(Modifier.fillMaxWidth().padding(start = gutter, end = gutter, top = if (layout.narrow) 16.dp else 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    EpisodeListBack(model::back,
+                        if (route.releasesFromOverview) "العودة إلى العمل" else "العودة إلى المكتبة")
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(if (episodeCount > 0) "الحلقات" else "الإصدارات",
                             Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
                         Text("⁨$title⁩", style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    WorkBack(model::back, if (route.releasesFromOverview) "العودة إلى العمل" else "العودة إلى المكتبة")
                 }
             } else if (episode != null && part != null) {
-                val index = orderedEpisodes.indexOfFirst { it.id == episode.id }
-                EpisodeStage(detail, part, episode, orderedEpisodes.getOrNull(index - 1),
-                    if (index >= 0) orderedEpisodes.getOrNull(index + 1) else null, route.viewing, choice,
+                EpisodeStage(detail, part, episode, orderedEpisodes, route.viewing, choice,
                     state.busy, gutter, model, decodeImage,
                     when (route.backFromEpisodeTo) {
                         ViewerDestination.Calendar -> "العودة إلى التقويم"
                         ViewerDestination.Episodes -> "العودة إلى الحلقات"
                         else -> if (route.showReleases) "العودة إلى الحلقات" else "العودة إلى العمل"
                     },
-                    openSources, requestWatch)
+                    openSources, requestWatch, viewportHeight = layout.height)
             } else {
                 WorkMasthead(detail, title, part, choice, canPlay, state.busy, layout,
                     model, decodeImage, viewing = route.viewing, canEdit = state.viewerIsAdmin,
@@ -171,10 +173,10 @@ internal fun WorkPage(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            val columns = workEpisodeColumns(layout)
+            val columns = ((layout.width - gutter * 2 + 16.dp) / 300.dp).toInt().coerceIn(1, 4)
             val rows = releaseEpisodes.chunked(columns)
             items(rows.size, key = { "episodes-${rows[it].first().id}" }) { index ->
-                Box(Modifier.padding(horizontal = gutter).padding(bottom = 18.dp)) {
+                Box(Modifier.padding(horizontal = gutter).padding(bottom = 4.dp)) {
                     WorkEpisodeRow(rows[index], columns, detail, part, route.viewing, model, decodeImage, canPlay, state.busy,
                         requestWatch, hideWatchedBadge = false)
                 }
@@ -191,7 +193,20 @@ internal fun WorkPage(
     }
 }
 
-private fun workEpisodeColumns(layout: ViewerLayout) = if (layout.narrow) 1 else if (layout.wide) 3 else 2
+private fun workEpisodeColumns(layout: ViewerLayout) = when {
+    layout.wide -> 3
+    layout.narrow -> 1
+    else -> 2
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EpisodeListBack(back: () -> Unit, label: String) {
+    TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
+        WorkIconButton(label, ViewerGlyph.Back, back, Modifier.size(ViewerSurfaceTokens.touchTarget))
+    }
+}
 
 @Composable
 private fun WorkActionMenu(
@@ -316,7 +331,7 @@ private fun WorkReleaseSection(
     }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (fullList) {
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = Color(0xB51A1A20),
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, viewerLine)) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -371,13 +386,16 @@ private fun WorkEpisodeRow(
     model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean, busy: Boolean,
     requestWatch: (WorkWatchChange) -> Unit, hideWatchedBadge: Boolean = true,
 ) {
+    val studio = LocalOpenEpisodeArtwork.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         for (entry in row) key(entry.id) {
             val selection = if (canPlay) detail.playbackChoice(part.id, entry.id) else null
             val unit = viewing?.units?.firstOrNull { it.installmentId == part.id && it.episodeId == entry.id }
             val watched = unit?.isPlayed == true
-            val open = { model.openEpisode(entry.id) }
-            val play = selection?.let { { model.playWork(part.id, entry.id, restart = watched) } }
+            val details = { model.openEpisode(entry.id) }
+            val play = selection?.let { choice ->
+                if (choice.linked) ({ model.playEpisodeFromWork(part.id, entry.id, restart = watched) }) else details
+            }
             val toggle = { requestWatch(WorkWatchChange(entry.displayTitle(), unit?.isPlayed != true, part.id, entry.id)) }
             EpisodeCard(
                 EpisodeCardDetails(detail.displayTitle(), entry.displayTitle(), episodeLabel(entry.number), entry.still ?: detail.banner,
@@ -386,14 +404,20 @@ private fun WorkEpisodeRow(
                     badge = "قريبًا".takeIf { entry.releaseState == Episode.ReleaseState.upcoming },
                     summary = entry.summary, runtime = entry.runtimeMinutes, watched = watched),
                 model, decodeImage, buildList {
-                    add(CardLiftAction("عرض الحلقة", ViewerGlyph.Info, open))
+                    add(CardLiftAction("تفاصيل الحلقة", ViewerGlyph.Info, details))
                     if (play != null) add(CardLiftAction(if (watched) "إعادة المشاهدة" else "المشاهدة",
                         if (watched) ViewerGlyph.Reset else ViewerGlyph.Play, play))
+                    studio?.let { edit ->
+                        add(CardLiftAction("تحرير صورة الحلقة", ViewerGlyph.Artwork) {
+                            edit(StudioTarget(detail.id, StudioSlot(StudioRole.Still, part.id, entry.id)))
+                        })
+                    }
                 }, Modifier.weight(1f), enabled = !busy, workCard = true,
                 showWatchedBadge = !hideWatchedBadge,
                 onPlay = play,
+                onDetails = details.takeIf { play != null },
                 toggleWatched = toggle.takeIf { unit?.isReleased == true && !busy },
-                open = open,
+                open = details,
             )
         }
         repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -408,6 +432,7 @@ private fun WorkMasthead(
     onInfo: (WorkInfoSheet) -> Unit, openSources: (() -> Unit)?, requestWatch: (WorkWatchChange) -> Unit,
 ) {
     val bg = MaterialTheme.colorScheme.background
+    val openArtworkStudio = LocalOpenArtworkStudio.current
     val artwork = detail.banner
     val completed = workFullyWatched(viewing)
     val selectedUnit = choice?.let { target ->
@@ -444,12 +469,10 @@ private fun WorkMasthead(
         val backModifier = Modifier.align(Alignment.TopStart).padding(horizontal = gutter, vertical = 16.dp)
         if (glass != null) WorkBack(model::back, "رجوع", backModifier)
         else WorkButton("العودة إلى المكتبة", ViewerGlyph.Back, model::back, backModifier)
-        if (canEdit) {
-            // TODO: Connect the owner/editor route in the admin migration.
-            OutlinedButton(onClick = {}, enabled = false,
-                modifier = Modifier.align(Alignment.TopEnd).padding(horizontal = gutter, vertical = 16.dp)) {
-                Text(if (layout.narrow) "تحرير" else "تحرير العمل")
-            }
+        if (canEdit && openArtworkStudio != null) {
+            WorkButton(if (layout.narrow) "الصور" else "استوديو الصور", ViewerGlyph.Artwork,
+                { openArtworkStudio(detail.id) },
+                Modifier.align(Alignment.TopEnd).padding(horizontal = gutter, vertical = 16.dp), enabled = !busy)
         }
         val main: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier,

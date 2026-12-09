@@ -7,7 +7,8 @@
 Source inventory reviewed on 2026-11-29 against the 0.2.0 checkout at `feb334b` and its
 working tree. This is a product-level inventory. For specific controls and known limitations use
 the linked behavior, API and operations guides. Planned features and installed acceptance are
-recorded separately below.
+recorded separately below. For current Compose development evidence and cutover gaps, use the
+[Compose migration checkpoint](compose-migration.md#progress-checkpoint).
 
 ## Implemented viewer and account features
 

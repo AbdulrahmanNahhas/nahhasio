@@ -999,7 +999,7 @@
     "type": "object",
     "properties": {
       "url": { "type": "string", "format": "uri" },
-      "role": { "type": "string", "enum": ["poster", "banner", "logo", "still"] },
+      "role": { "type": "string", "enum": ["poster", "banner", "logo", "profile", "still"] },
       "ownerName": { "type": "string", "minLength": 1, "maxLength": 200 }
     },
     "required": ["url", "role", "ownerName"],

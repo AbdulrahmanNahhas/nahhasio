@@ -439,6 +439,7 @@ export const PlanetSchema = z.strictObject({
   slug: z.string(),
   nameAr: z.string(),
   nameEn: z.string().nullable(),
+  artworkId: z.string().uuid().nullable().optional(),
   icon: z.string(),
   description: z.string(),
   primaryColor: z.string(),
@@ -563,10 +564,12 @@ export const WorkPageSchema = z.strictObject({
 export type WorkPage = z.infer<typeof WorkPageSchema>;
 
 export const CatalogPlanetSchema = z.strictObject({
+  description: z.string().nullable().optional(),
   id: z.string().uuid(),
   slug: z.string(),
   nameAr: z.string(),
   nameEn: z.string().nullable(),
+  artworkId: z.string().uuid().nullable().optional(),
   icon: z.string(),
   primaryColor: z.string(),
   secondaryColor: z.string(),
@@ -725,6 +728,7 @@ export const CatalogPageSchema = z.strictObject({
 export type CatalogPage = z.infer<typeof CatalogPageSchema>;
 
 export const FacetOptionSchema = z.strictObject({
+  description: z.string().nullable().optional(),
   entityCreatedAt: z.string().optional(),
   artworkId: z.string().uuid().nullable().optional(),
   value: z.string(),
@@ -1375,7 +1379,7 @@ export type CatalogSeasonCall = z.infer<typeof CatalogSeasonCallSchema>;
 
 export const CatalogIngestInputSchema = z.strictObject({
   url: z.string(),
-  role: z.enum(["poster", "banner", "logo", "still"]),
+  role: z.enum(["poster", "banner", "logo", "profile", "still"]),
   ownerName: z.string().min(1).max(200),
 });
 export type CatalogIngestInput = z.infer<typeof CatalogIngestInputSchema>;
@@ -1894,6 +1898,263 @@ export const CatalogPreviewResultSchema = z.strictObject({
 });
 export type CatalogPreviewResult = z.infer<typeof CatalogPreviewResultSchema>;
 
+export const CatalogContextEntityDraftSchema = z.strictObject({
+  urls: z
+    .array(
+      z.strictObject({
+        label: z.string().min(1).max(100),
+        url: z.string().max(2000),
+      }),
+    )
+    .optional(),
+  relations: z
+    .array(
+      z.strictObject({
+        id: z.union([z.string().uuid(), z.null()]),
+        entityId: z.string().uuid(),
+        entityName: z.string().min(1).max(300),
+        direction: z.enum(["outgoing", "incoming"]),
+        relationType: z.string().min(1).max(100),
+        occurredOn: z.union([z.iso.date(), z.null()]),
+        description: z.string().max(20000),
+      }),
+    )
+    .optional(),
+  name: z.string().min(1).max(300),
+  sortName: z.string().min(1).max(300),
+  description: z.string().max(20000),
+  aliases: z.array(
+    z.strictObject({
+      id: z.union([z.string().uuid(), z.null()]),
+      alias: z.string().min(1).max(300),
+      language: z.union([z.string().max(30), z.null()]),
+    }),
+  ),
+  profileAssetId: z.union([z.string().uuid(), z.null()]),
+  credits: z.array(
+    z.strictObject({
+      workId: z.string().uuid(),
+      workTitle: z.string(),
+      roleId: z.string().uuid(),
+      roleName: z.string(),
+      roleLabel: z.string(),
+      position: z.number().int().min(0).max(1000000),
+      isPrimary: z.boolean(),
+      languages: z.array(z.string()).optional(),
+    }),
+  ),
+  translations: z
+    .array(
+      z.strictObject({
+        language: z.string().min(2).max(35),
+        name: z.string().max(300),
+        description: z.string().max(20000),
+      }),
+    )
+    .optional(),
+  birthDate: z.union([z.iso.date(), z.null()]).optional(),
+  deathDate: z.union([z.iso.date(), z.null()]).optional(),
+  birthPlace: z.union([z.string().max(300), z.null()]).optional(),
+  foundedOn: z.union([z.iso.date(), z.null()]).optional(),
+  country: z.union([z.string().max(100), z.null()]).optional(),
+});
+export type CatalogContextEntityDraft = z.infer<typeof CatalogContextEntityDraftSchema>;
+
+export const CatalogContextPlanetDraftSchema = z.strictObject({
+  slug: z.string(),
+  name: z.string().min(1).max(300),
+  englishName: z.union([z.string().max(300), z.null()]),
+  icon: z.string().min(1).max(64),
+  description: z.string().max(20000),
+  primaryColor: z.string(),
+  secondaryColor: z.string(),
+  displayOrder: z.number().int().min(0).max(1000000),
+  active: z.boolean(),
+  translations: z
+    .array(
+      z.strictObject({
+        language: z.string().min(2).max(35),
+        name: z.string().max(300),
+        description: z.string().max(20000),
+      }),
+    )
+    .optional(),
+});
+export type CatalogContextPlanetDraft = z.infer<typeof CatalogContextPlanetDraftSchema>;
+
+export const CatalogContextEntityResultSchema = z.strictObject({
+  revision: z.string().min(64).max(64),
+  draft: CatalogContextEntityDraftSchema,
+  fallbackImage: z.union([z.string().uuid(), z.null()]),
+});
+export type CatalogContextEntityResult = z.infer<typeof CatalogContextEntityResultSchema>;
+
+export const CatalogContextPlanetResultSchema = z.strictObject({
+  revision: z.string().min(64).max(64),
+  draft: CatalogContextPlanetDraftSchema,
+  fallbackImage: z.union([z.string().uuid(), z.null()]),
+});
+export type CatalogContextPlanetResult = z.infer<typeof CatalogContextPlanetResultSchema>;
+
+export const CatalogContextEntityOptionsResultSchema = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      id: z.string().uuid(),
+      title: z.string(),
+      titleAr: z.union([z.string(), z.null()]),
+      posterId: z.string().uuid().nullable(),
+      year: z.number().int().nullable(),
+    }),
+  ),
+  roles: z.array(
+    z.strictObject({
+      id: z.string().uuid(),
+      name: z.string(),
+      label: z.string(),
+      active: z.boolean(),
+    }),
+  ),
+  hasNext: z.boolean(),
+});
+export type CatalogContextEntityOptionsResult = z.infer<
+  typeof CatalogContextEntityOptionsResultSchema
+>;
+
+export const CatalogContextPlanetWorksResultSchema = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      id: z.string().uuid(),
+      title: z.string(),
+      englishTitle: z.string(),
+      year: z.union([z.number(), z.null()]),
+      posterId: z.union([z.string().uuid(), z.null()]),
+      memberships: z.array(
+        z.strictObject({
+          id: z.string().uuid(),
+          name: z.string(),
+          icon: z.string(),
+          rank: z.union([z.number().int().min(-9007199254740991).max(9007199254740991), z.null()]),
+          active: z.boolean(),
+        }),
+      ),
+      revision: z.string().min(64).max(64),
+    }),
+  ),
+  hasNext: z.boolean(),
+  planets: z.array(
+    z.strictObject({
+      id: z.string().uuid(),
+      name: z.string(),
+      active: z.boolean(),
+    }),
+  ),
+});
+export type CatalogContextPlanetWorksResult = z.infer<typeof CatalogContextPlanetWorksResultSchema>;
+
+export const CatalogContextEntityDetailInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  kind: z.enum(["person", "organization"]),
+});
+export type CatalogContextEntityDetailInput = z.infer<typeof CatalogContextEntityDetailInputSchema>;
+
+export const CatalogContextEntityDetailCallSchema = z.strictObject({
+  operation: z.enum(["entityContextDetail"]),
+  data: CatalogContextEntityDetailInputSchema,
+});
+export type CatalogContextEntityDetailCall = z.infer<typeof CatalogContextEntityDetailCallSchema>;
+
+export const CatalogContextEntitySaveInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  kind: z.enum(["person", "organization"]),
+  revision: z.string().min(64).max(64),
+  draft: CatalogContextEntityDraftSchema,
+});
+export type CatalogContextEntitySaveInput = z.infer<typeof CatalogContextEntitySaveInputSchema>;
+
+export const CatalogContextEntitySaveCallSchema = z.strictObject({
+  operation: z.enum(["entityContextSave"]),
+  data: CatalogContextEntitySaveInputSchema,
+});
+export type CatalogContextEntitySaveCall = z.infer<typeof CatalogContextEntitySaveCallSchema>;
+
+export const CatalogContextEntityOptionsInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  kind: z.enum(["person", "organization"]),
+  q: z.string().max(200),
+  page: z.number().int().min(1).max(100000),
+});
+export type CatalogContextEntityOptionsInput = z.infer<
+  typeof CatalogContextEntityOptionsInputSchema
+>;
+
+export const CatalogContextEntityOptionsCallSchema = z.strictObject({
+  operation: z.enum(["entityContextOptions"]),
+  data: CatalogContextEntityOptionsInputSchema,
+});
+export type CatalogContextEntityOptionsCall = z.infer<typeof CatalogContextEntityOptionsCallSchema>;
+
+export const CatalogContextImagesInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  kind: z.enum(["person", "organization", "planet"]),
+  q: z.string().min(1).max(200),
+  role: z.enum(["logo", "profile", "banner"]),
+});
+export type CatalogContextImagesInput = z.infer<typeof CatalogContextImagesInputSchema>;
+
+export const CatalogContextImagesCallSchema = z.strictObject({
+  operation: z.enum(["entityContextImages"]),
+  data: CatalogContextImagesInputSchema,
+});
+export type CatalogContextImagesCall = z.infer<typeof CatalogContextImagesCallSchema>;
+
+export const CatalogContextPlanetDetailInputSchema = z.strictObject({
+  id: z.string().uuid(),
+});
+export type CatalogContextPlanetDetailInput = z.infer<typeof CatalogContextPlanetDetailInputSchema>;
+
+export const CatalogContextPlanetDetailCallSchema = z.strictObject({
+  operation: z.enum(["planetContextDetail"]),
+  data: CatalogContextPlanetDetailInputSchema,
+});
+export type CatalogContextPlanetDetailCall = z.infer<typeof CatalogContextPlanetDetailCallSchema>;
+
+export const CatalogContextPlanetSaveInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  revision: z.string().min(64).max(64),
+  draft: CatalogContextPlanetDraftSchema,
+  membership: z
+    .array(
+      z.strictObject({
+        id: z.string().uuid(),
+        revision: z.string().min(64).max(64),
+        destination: z.union([z.string().uuid(), z.null()]),
+      }),
+    )
+    .optional(),
+});
+export type CatalogContextPlanetSaveInput = z.infer<typeof CatalogContextPlanetSaveInputSchema>;
+
+export const CatalogContextPlanetSaveCallSchema = z.strictObject({
+  operation: z.enum(["planetContextSave"]),
+  data: CatalogContextPlanetSaveInputSchema,
+});
+export type CatalogContextPlanetSaveCall = z.infer<typeof CatalogContextPlanetSaveCallSchema>;
+
+export const CatalogContextPlanetWorksInputSchema = z.strictObject({
+  id: z.string().uuid(),
+  q: z.string().max(200),
+  page: z.number().int().min(1).max(100000),
+  members: z.boolean().optional(),
+  source: z.string().max(36).nullable().optional(),
+});
+export type CatalogContextPlanetWorksInput = z.infer<typeof CatalogContextPlanetWorksInputSchema>;
+
+export const CatalogContextPlanetWorksCallSchema = z.strictObject({
+  operation: z.enum(["planetContextWorks"]),
+  data: CatalogContextPlanetWorksInputSchema,
+});
+export type CatalogContextPlanetWorksCall = z.infer<typeof CatalogContextPlanetWorksCallSchema>;
+
 export const CatalogAwardListInputSchema = z.strictObject({
   table: z.enum([
     "award_organizations",
@@ -2372,6 +2633,13 @@ export const CatalogEpisodeImagesCallSchema = z.strictObject({
 export type CatalogEpisodeImagesCall = z.infer<typeof CatalogEpisodeImagesCallSchema>;
 
 export const CatalogEditorCallSchema = z.union([
+  CatalogContextEntityDetailCallSchema,
+  CatalogContextEntitySaveCallSchema,
+  CatalogContextEntityOptionsCallSchema,
+  CatalogContextImagesCallSchema,
+  CatalogContextPlanetDetailCallSchema,
+  CatalogContextPlanetSaveCallSchema,
+  CatalogContextPlanetWorksCallSchema,
   CatalogAwardListCallSchema,
   CatalogAwardDetailCallSchema,
   CatalogAwardSaveCallSchema,
@@ -2913,6 +3181,7 @@ export const ServerInfoSchema = z.strictObject({
       artworkVariants: z.boolean().optional(),
       rememberedAccounts: z.boolean().optional(),
       storedMedia: z.boolean().optional(),
+      torrentPlayback: z.boolean().optional(),
     })
     .optional(),
 });

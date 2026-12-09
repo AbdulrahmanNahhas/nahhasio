@@ -22,11 +22,13 @@ Use the upstream guide for general design guidance within the approved scope.
    long titles, partial metadata, and a short phone. A single film needs useful context without
    duplicating hero controls. A completed work can reclaim the space used for ongoing progress.
 4. Use media artwork, restrained surfaces, and the established Arabic type scale. Group related
-   facts and remove repeated status, buttons, or headings. Use real catalog data or representative
-   fixtures to judge density.
-5. Implement through [nahhasio-desktop-ui](../nahhasio-desktop-ui/SKILL.md). Read the
-   [UI SDK skill](../ui-sdk/SKILL.md) and installed React docs before choosing interaction
-   behavior. Reuse the reviewed navigation, overlay, and press-feedback patterns.
+   facts and remove repeated status, buttons, or headings. Use Shadow's real local catalog for
+   visual reviews and screenshots; reserve synthetic data for isolated automated tests.
+5. Implement in [Compose](../nahhasio-compose-ui/SKILL.md) for the replacement client, or
+   [React](../nahhasio-desktop-ui/SKILL.md) for the existing viewer and admin. For React,
+   consult the [UI SDK skill](../ui-sdk/SKILL.md) before choosing interaction behavior.
+   Reuse the reviewed navigation, overlay, and press-feedback patterns.
 6. Review what appears in the first viewport, what comes next, and what actually scrolls.
-   Verify Arabic RTL, mobile order, short drawer heights, focus restoration, and empty states.
-   Report browser and native GTK evidence separately.
+   Keep an inventory of accepted surfaces, changed surfaces that need a recheck, and unfinished
+   work. Verify Arabic RTL, mobile order, short drawer heights, focus restoration, and empty states.
+   Report Compose desktop, browser, native GTK, and installed evidence separately.

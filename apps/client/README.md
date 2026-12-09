@@ -86,14 +86,15 @@ Open a film or episode with a registered server file and choose **المشاهد
 shows a preview of the selected release and has a full episode grid. Choose an episode first to
 open its exact playback target. Watch gives the whole viewport to the video. Open **الحلقات**
 for the current release, with the current episode and watched markers. Back returns to the
-selected episode and then to its release and the previous catalog page.
+selected episode when opened through Details; playback started from an episode card returns
+directly to the same Work release list.
 To play a local file without signing in, choose **فتح فيديو** on the library picker. Both
 sources use the same libmpv player and Compose controls. The local-file picker hands the
 player a read-only file source; it does not send the file to the server.
-The player consumes authenticated ranges through a private byte callback. Its overlay
-groups transport and tools on the left and volume and time on the right, with a left-to-right
-chronological timeline. Volume, mute, and speed work on desktop; planned actions are shown
-disabled. The opening screen uses the work's logo over its artwork, or the title when no logo
+The player consumes authenticated ranges through a private byte callback. It has an RTL
+title header, centered transport controls, and a left-to-right chronological timeline over the
+video. Volume, mute, and speed work on desktop; in a compact window, volume and mute live in the
+audio panel. The opening screen uses the work's logo over its artwork, or the title when no logo
 is available. A paused video switches to a separate work and episode overlay after inactivity.
 Tap the picture to toggle controls or double-tap its physical left or right half to skip ten
 seconds. Keyboard focus, scrubbing and interruptions keep controls available. Drawers open
@@ -115,7 +116,11 @@ The server must remain available. The player decodes verified bytes without savi
 download. The source's reported seed count is not a live connected-peer count. The current
 playback API exposes preparation status and failure, not live peer or transfer-rate telemetry.
 Search and filter the source page or player drawer by provider, resolution, language and
-reported dub or dual audio. Sort by reported seed count or size. Language symbols are labels,
+reported dub or dual audio. The default listing groups choices by provider; sorting by size or
+reported seed count crosses providers. The source page keeps available filters visible and wraps
+them on narrow windows. Initially it selects the best reported resolution among Arabic sources
+when available, otherwise the best reported resolution across sources. The compact in-player
+drawer still has its own filters. Language symbols are labels,
 not dub origins; inferred English is marked separately. The actual track picker remains the
 authority for audio and subtitles available on the selected file.
 Source listings come from the configured add-on, but playback discovers peers independently
@@ -125,7 +130,11 @@ this is not a decoder error. DHT lookups retry within that same bounded window.
 Once the server has metadata, the player can still be waiting for verified pieces. Small
 decoder reads return a complete range or a retryable timeout; the player retries that range
 once and reports a piece timeout separately from a lost server connection.
-Choose audio or subtitles from the player's track menus; Back returns to the episode.
+Choose embedded audio and subtitles in the player's **الصوت والترجمة** drawer. The drawer
+groups tracks by language and offers session-local subtitle delay and text appearance;
+ASS/SSA and image subtitle styling stay intact. **Space** pauses or resumes regardless of
+button focus; **Left/Right** seek back or forward ten seconds. Lock hides the transport
+except for the unlock control. Back returns to the episode.
 The preview remembers the last position and selected source within the open Work, not across
 client restarts or devices.
 
@@ -147,26 +156,15 @@ works; the disposable test runner still creates its own fixtures.
 On Niri, the Gradle launch configures AWT for the non-reparenting XWayland bridge so the
 Compose surface follows window resizes and fullscreen. This does not change the desktop session.
 
-### Disposable visual fixture
+### Visual review
 
-```sh
-devenv --profile compose shell -- bash bin/test-compose-viewer --preview
-```
+For Compose UI implementation and agent-driven inspection in Rune, use the
+[JetBrains Hot Reload MCP workflow](../../docs/development/compose-hot-reload.md).
 
-The runner starts Compose and prints a React preview URL backed by the same disposable catalog
-and synthetic landscape artwork. The review clip is generated from that artwork.
-The fixture also has studio and person credits, entries with and without artwork, two planets,
-and enough released episodes to exercise **عرض المزيد**. Try the person alias `Reem Salim`
-in **الصنّاع** or search **الكواكب** for `Orbit World`.
-In **تقويم المكتبة**, choose January 2024 to see releases grouped by day, or open **القادم**
-to see one dated announcement and one without a date.
-Sign in to either window with `admin@demo.local` / `demo12345`. For the player, open **رحلة القمر**,
-episode 2, then choose **تشغيل من المنزل** or **مصادر التورنت**. This mode binds the React
-development ports 23103 and 23110, which must be free, and never opens a family catalog.
-For Compose-only review, pass `--compose-preview` instead. It uses a free loopback port and the
-same synthetic artwork, registered video, and test torrent without starting React or altering
-the running development server.
-Closing Compose stops the temporary React, server and fixture processes.
+All application previews, agent-driven visual reviews and screenshots use Shadow's persistent
+local catalog via the [manual review launch](#manual-review-with-shadows-persistent-catalog).
+The component-only and disposable visual preview modes were removed; they must not recreate
+synthetic works or generated artwork. Use synthetic data only in isolated automated tests.
 
 Run the read-only journey and restricted-account check against a fresh synthetic catalog:
 
@@ -227,3 +225,17 @@ Use `bin/test-compose-viewer` above. It replaces the standalone desktop torrent 
 the catalog, authenticated playback lease, server range gateway and shared libmpv path.
 The fixture build uses temporary loopback-only peers and never contacts the family server
 or public peers. The local-file fullscreen regression remains a separate smoke check.
+
+On Shadow's persistent development API, discovery and playback are separate. If the source
+list fills but Play fails, check whether the running API has playback enabled:
+
+```sh
+curl -fsS -H 'Prefer: include=torrent-playback' http://127.0.0.1:23103/api/v1/server/info
+```
+
+`capabilities.torrentPlayback: false` means the current API cannot open a native playback
+lease. The current development launcher enables the Cargo feature and provisions a dedicated
+private cache when `NAHHASIO_SERVER_TORRENT_ADDONS` is set at launch. Exporting it in a
+different terminal or reloading Compose does not change the running API. Coordinate any
+restart with the owner of the development stack. A `true` capability does not prove that
+peers are reachable. For installed servers use the [server packaging guide](../../packaging/server/README.md#provider-credentials).

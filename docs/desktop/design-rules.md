@@ -2,7 +2,7 @@
 
 [Documentation index](../README.md) · [Client behavior](behavior.md) · [Agent playbook](../development/agent-playbook.md)
 
-The current product UI is `apps/linux/ui`: Arabic/RTL React/Vite with TanStack Router/Query,
+The legacy desktop UI is `apps/linux/ui`: Arabic/RTL React/Vite with TanStack Router/Query,
 Tailwind 4 and official shadcn Base UI. `components.json` uses `base-maia`/Mist; checked-in tokens
 and Aqua's reviewed source/screens are authoritative. Old purple/Nova/website palette plans are
 superseded. Preserve current design during technical changes.
@@ -10,6 +10,41 @@ superseded. Preserve current design during technical changes.
 The [Compose visual parity process](../project/compose-migration.md#visual-parity) uses this
 React app as the baseline for each ported screen. Take colors, type, composition, assets, and
 interactions from the reviewed Nahhasio implementation at the same viewport and state.
+
+## Compose design rules
+
+Compose in `apps/client` owns the replacement viewer and contextual Artwork Studio. Use reviewed
+Compose surfaces first; use the legacy client as a reference for behavior and visual identity,
+not as a pixel-copy requirement.
+
+- **Adapt the composition, not just the width.** On wide windows use available space to surface
+  useful content together; on narrow windows reflow in task order instead of stretching or shrinking
+  the desktop layout. Bound text and image widths where useful. Avoid horizontal overflow, nested
+  vertical scroll regions, tall empty wrappers, repeated labels and repeated card actions.
+- **Reuse shared controls.** Use semantic colors, typography, spacing, shapes, icons and motion.
+  Use the neutral Nahhasio action styles; do not use purple as the default primary or selected
+  treatment. Keep emphasis, selection, focus, disabled, busy and destructive states distinct.
+  Give icon-only actions accessible names, and preserve keyboard focus and usable touch targets.
+- **Choose the right surface.** Prefer inline controls for simple actions, a compact action bar
+  for pending work, and a Nahhasio-styled panel or dialog when the task needs a separate surface.
+  For confirmations, show what will change and keep the affected context visible; do not use
+  an unstyled Material alert as the default. Keep native OS pickers native.
+- **Check editor inputs in every mode.** Use the shared Nahhasio field styles for typed inputs,
+  dates and selectors, including an Arabic label and a neutral focus state. A selector should be
+  one clipped control with a pointer cursor, rather than a clickable layer over a text field.
+  Keep footer actions compact and the same height; group them at the RTL end (left), or center
+  the pair on a full-screen review.
+- **Reuse accepted patterns.** Use the Episode page for how to group image-first content and
+  secondary actions. Use Artwork Studio for source pickers, visible draft consequences,
+  side-by-side review and compact confirmation. In bulk actions, show what will actually
+  change before applying; keep focus visible for keyboard users without a persistent ring on
+  pointer interactions.
+- **Audit before consolidating.** Inventory the pages, sections, shared components and interactions
+  in scope. Mark them accepted, changed and needing recheck, or unfinished. Compare representative
+  callers before changing a shared primitive; do not redesign accepted flows as a side effect.
+  Check wide and narrow Arabic RTL, keyboard and Escape/Back, focus return, long text, missing
+  artwork, and loading, empty and error states. Use Shadow's real local catalog for visual review.
+  Report actual visual evidence separately from compile, automated tests and installed acceptance.
 
 ## Design the journey before styling
 

@@ -36,6 +36,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
@@ -56,6 +58,7 @@ internal data class CardLift(
     val details: String,
     val actions: List<CardLiftAction>,
     val restoreFocus: () -> Unit,
+    val reframeFrom: (@Composable (Modifier) -> Unit)? = null,
     val artwork: @Composable (Modifier) -> Unit,
 )
 
@@ -181,14 +184,35 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
             Box(Modifier.width(cardWidth).aspectRatio(lift.aspectRatio).onGloballyPositioned {
                 target = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
             }) {
+                val originArtwork = lift.reframeFrom
+                if (originArtwork != null) {
+                    val density = LocalDensity.current
+                    Box(Modifier.align(Alignment.Center).graphicsLayer {
+                        val progress = travel.value.coerceIn(0f, 1f)
+                        alpha = if (target.width == 0f) 0f else (1f - progress / .55f).coerceIn(0f, 1f)
+                        translationX = (lift.origin.center.x - target.center.x) * (1f - progress)
+                        translationY = (lift.origin.center.y - target.center.y) * (1f - progress)
+                        scaleX = 1f - progress * .08f
+                        scaleY = scaleX
+                    }.requiredSize(with(density) { lift.origin.width.toDp() }, with(density) { lift.origin.height.toDp() })) {
+                        originArtwork(Modifier.matchParentSize())
+                    }
+                }
                 lift.artwork(Modifier.graphicsLayer {
                     if (target.width > 0) {
                         val remaining = 1f - travel.value
                         transformOrigin = TransformOrigin.Center
                         translationX = (lift.origin.center.x - target.center.x) * remaining
                         translationY = (lift.origin.center.y - target.center.y) * remaining
-                        scaleX = 1f + (lift.origin.width / target.width - 1f) * remaining
-                        scaleY = 1f + (lift.origin.height / target.height - 1f) * remaining
+                        if (originArtwork == null) {
+                            scaleX = 1f + (lift.origin.width / target.width - 1f) * remaining
+                            scaleY = 1f + (lift.origin.height / target.height - 1f) * remaining
+                        } else {
+                            val progress = travel.value.coerceIn(0f, 1f)
+                            alpha = ((progress - .15f) / .62f).coerceIn(0f, 1f)
+                            scaleX = .88f + .12f * progress
+                            scaleY = scaleX
+                        }
                     } else alpha = 0f
                 })
             }

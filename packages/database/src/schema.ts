@@ -535,6 +535,7 @@ export const titleTags = titleLookup("title_tags", tags);
 export const titleCountries = titleLookup("title_countries", countries);
 
 export const planets = pgTable("planets", {
+  contextMetadata: jsonb("context_metadata").notNull().default({}),
   ...id,
   slug: text("slug").notNull().unique(),
   nameAr: text("name_ar").notNull(),
@@ -577,6 +578,7 @@ export const entities = pgTable(
   {
     ...id,
     kind: entityKindEnum("kind").notNull(),
+    contextMetadata: jsonb("context_metadata").notNull().default({}),
     name: text("name").notNull(),
     sortName: text("sort_name").notNull(),
     description: text("description").notNull().default(""),

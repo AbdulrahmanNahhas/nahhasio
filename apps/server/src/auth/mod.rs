@@ -408,12 +408,6 @@ pub async fn require_viewer(
                 return Err(AuthError(StatusCode::NOT_FOUND, "Work not found"));
             }
         }
-        if parts.len() == 5 && parts[3] == "artwork" {
-            let private: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM media_asset_assignments m LEFT JOIN installments i ON i.id=m.installment_id LEFT JOIN episodes e ON e.id=m.episode_id LEFT JOIN installments ei ON ei.id=e.installment_id LEFT JOIN titles t ON t.id=coalesce(m.title_id,i.title_id,ei.title_id) WHERE m.asset_id::text=$1 AND ((NOT t.is_private AND t.workflow_status in ('draft','published')) OR EXISTS(SELECT 1 FROM contributions c JOIN titles visible ON visible.id=c.title_id WHERE c.entity_id=m.entity_id AND NOT visible.is_private AND visible.workflow_status in ('draft','published'))))").bind(parts[4]).fetch_one(&pool).await.map_err(unavailable)?;
-            if private {
-                return Err(AuthError(StatusCode::NOT_FOUND, "Artwork not found"));
-            }
-        }
     }
     request.extensions_mut().insert(current);
     Ok(next.run(request).await)

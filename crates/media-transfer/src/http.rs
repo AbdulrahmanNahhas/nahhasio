@@ -96,16 +96,42 @@ impl VerifiedStream {
         let engine = self.engine.clone();
         let id = self.id.clone();
         let file = self.file.index;
+        let trace = self.trace;
         let result = tokio::task::spawn_blocking(move || {
             let _guard = (hold, permit);
-            engine.read_range(
+            let started = trace.then(Instant::now);
+            let result = engine.read_range(
                 &id,
                 file,
                 range.offset,
                 range.length as usize,
                 wait,
                 &cancel,
-            )
+            );
+            if let Some(started) = started {
+                let elapsed = started.elapsed();
+                if range.offset == 0 || elapsed >= Duration::from_millis(500) || result.is_err() {
+                    let outcome = match &result {
+                        Ok(_) => "complete",
+                        Err(crate::Error::Timeout) => "timeout",
+                        Err(crate::Error::Cancelled) => "cancelled",
+                        _ => "failed",
+                    };
+                    let peers = if matches!(&result, Err(crate::Error::Timeout)) {
+                        engine.status(&id).ok().map(|status| status.peers)
+                    } else {
+                        None
+                    };
+                    eprintln!(
+                        "torrent-decoder: offset={} length={} elapsed_ms={} outcome={outcome} connected_peers={}",
+                        range.offset,
+                        range.length,
+                        elapsed.as_millis(),
+                        peers.map_or_else(|| "-".into(), |count| count.to_string()),
+                    );
+                }
+            }
+            result
         })
         .await;
         if self.cancel.is_cancelled() {

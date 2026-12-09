@@ -113,6 +113,10 @@ fn scratch_name(name: &std::ffi::OsStr) -> bool {
 }
 
 impl Playback {
+    pub(super) fn available(&self) -> bool {
+        self.cache.is_some()
+    }
+
     pub(super) fn from_environment() -> Self {
         let cache = std::env::var_os("NAHHASIO_TORRENT_CACHE_ROOT").and_then(|root| {
             match Cache::open(root.into()) {
@@ -472,7 +476,7 @@ fn prepare(
             file,
             cancel,
             2,
-            false,
+            std::env::var_os("NAHHASIO_TORRENT_TRACE_RANGES").is_some_and(|value| value == "1"),
         )),
         resources: Some(Resources {
             _lease: lease,

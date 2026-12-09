@@ -22,14 +22,31 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.nahhasio.client.api.model.Installment
+import io.nahhasio.client.api.model.WorkDetail
+import io.nahhasio.client.api.model.WorkViewerState
 
 internal data class WorkWatchChange(
     val title: String, val watched: Boolean, val installmentId: String? = null, val episodeId: String? = null,
+    val scope: WorkWatchScope? = null,
 )
+
+internal data class WorkWatchScope(val seasons: Int, val otherInstallments: Int, val episodes: Int, val units: Int)
+
+internal fun WorkWatchChange.withScope(detail: WorkDetail, viewing: WorkViewerState): WorkWatchChange {
+    val changed = viewing.units.filter {
+        it.isReleased && it.isPlayed != watched && (installmentId == null || it.installmentId == installmentId) &&
+            (episodeId == null || it.episodeId == episodeId)
+    }
+    val parts = changed.map { it.installmentId }.toSet()
+    val seasons = detail.installments.count { it.id in parts && it.kind == Installment.Kind.season }
+    return copy(scope = WorkWatchScope(seasons, parts.size - seasons, changed.count { it.episodeId != null }, changed.size))
+}
 
 @Composable
 internal fun WorkWatchConfirmation(change: WorkWatchChange, busy: Boolean, dismiss: () -> Unit, confirm: () -> Unit) {
-    val cancelFocus = remember { FocusRequester() }
     val bulk = change.episodeId == null
     val headline = when {
         bulk && change.watched -> "تعيين الكل كمُشاهد؟"
@@ -37,25 +54,43 @@ internal fun WorkWatchConfirmation(change: WorkWatchChange, busy: Boolean, dismi
         change.watched -> "تعيين الحلقة كمُشاهدة؟"
         else -> "إلغاء مشاهدة الحلقة؟"
     }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(headline) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("⁨${change.title}⁩", style = MaterialTheme.typography.titleMedium)
-                if (bulk) Text("يسري التغيير على الحلقات والإصدارات المتاحة فقط.")
+    val scope = change.scope
+    ViewerConfirmation(headline, if (change.watched) "تعيين كمُشاهد" else "إلغاء المشاهدة",
+        ViewerGlyph.Check, busy, dismiss, confirm, canConfirm = !bulk || (scope?.units ?: 0) > 0) {
+        Text("⁨${change.title}⁩", style = MaterialTheme.typography.bodyMedium)
+        if (bulk && scope != null) {
+            if (scope.units == 0) Text("لا توجد مشاهدات تحتاج إلى تغيير.")
+            else Text(listOfNotNull(
+                "المواسم: ⁦${scope.seasons}⁩".takeIf { scope.seasons > 0 },
+                "الإصدارات الأخرى: ⁦${scope.otherInstallments}⁩".takeIf { scope.otherInstallments > 0 },
+                "الحلقات: ⁦${scope.episodes}⁩".takeIf { scope.episodes > 0 },
+            ).joinToString(" · "), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+internal fun ViewerConfirmation(
+    title: String, action: String, glyph: ViewerGlyph, busy: Boolean, dismiss: () -> Unit, confirm: () -> Unit,
+    canConfirm: Boolean = true,
+    details: @Composable ColumnScope.() -> Unit,
+) {
+    val cancelFocus = remember { FocusRequester() }
+    Dialog(onDismissRequest = { if (!busy) dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.widthIn(max = 400.dp).fillMaxWidth(.92f), shape = RoundedCornerShape(ViewerSurfaceTokens.panelRadius),
+            border = BorderStroke(1.dp, viewerLine), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                details()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    WorkButton("إلغاء", ViewerGlyph.Close, dismiss, Modifier.height(48.dp).focusRequester(cancelFocus), enabled = !busy)
+                    WorkButton(action, glyph, confirm, enabled = !busy && canConfirm, primary = true, neutralPrimary = true)
+                }
+                LaunchedEffect(Unit) { cancelFocus.requestFocus() }
             }
-        },
-        confirmButton = {
-            Button(onClick = confirm, enabled = !busy) {
-                Text(if (change.watched) "تعيين كمُشاهد" else "إلغاء المشاهدة")
-            }
-        },
-        dismissButton = {
-            TextButton(dismiss, Modifier.focusRequester(cancelFocus)) { Text("إلغاء") }
-            LaunchedEffect(Unit) { cancelFocus.requestFocus() }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -112,26 +147,30 @@ internal fun WorkSectionLink(label: String, glyph: ViewerGlyph, enabled: Boolean
 @Composable
 internal fun WorkButton(
     label: String, glyph: ViewerGlyph, onClick: () -> Unit, modifier: Modifier = Modifier,
-    enabled: Boolean = true, primary: Boolean = false,
+    enabled: Boolean = true, primary: Boolean = false, neutralPrimary: Boolean = false, compact: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val focused by source.collectIsFocusedAsState()
     val ring = focused && LocalViewerKeyboardNavigation.current
+    val colors = MaterialTheme.colorScheme
+    val neutral = primary && neutralPrimary
     val background by animateColorAsState(when {
+        neutral -> if (hovered) colors.onSurface.copy(alpha = .86f) else colors.onSurface
         primary -> if (hovered) Color(0xFF7466FF) else MaterialTheme.colorScheme.primary
         hovered -> Color(0x784F5053)
         else -> Color(0x463C3D40)
     })
     Button(onClick = onClick, enabled = enabled, interactionSource = source, shape = CircleShape,
-        modifier = modifier.heightIn(min = if (primary) 48.dp else 40.dp).workFeedback(source, enabled),
+        modifier = modifier.heightIn(min = if (primary && !compact) 48.dp else 40.dp).workFeedback(source, enabled),
         colors = ButtonDefaults.buttonColors(containerColor = background,
-            contentColor = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface),
-        border = if (primary && !ring) null else BorderStroke(1.dp, if (ring) MaterialTheme.colorScheme.primary else viewerLine),
-        contentPadding = PaddingValues(horizontal = if (primary) 21.dp else 13.dp, vertical = 7.dp)) {
-        ViewerIcon(glyph, LocalContentColor.current, Modifier.size(if (primary) 20.dp else 17.dp))
+            contentColor = if (neutral) colors.background else if (primary) colors.onPrimary else colors.onSurface),
+        border = if (primary && !ring) null else BorderStroke(1.dp,
+            if (ring && neutral) colors.background else if (ring) colors.primary else viewerLine),
+        contentPadding = PaddingValues(horizontal = if (primary && !compact) 21.dp else 13.dp, vertical = 7.dp)) {
+        ViewerIcon(glyph, LocalContentColor.current, Modifier.size(if (primary && !compact) 20.dp else 17.dp))
         Spacer(Modifier.width(8.dp))
-        Text(label, style = if (primary) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+        Text(label, style = if (primary && !compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

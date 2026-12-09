@@ -68,6 +68,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -96,12 +97,14 @@ internal fun ViewerScreen(
     brand: ImageBitmap?,
     decodeImage: (ByteArray) -> ImageBitmap?,
     player: (@Composable (ServerPlayback, Double, (Double, Double) -> Unit, () -> Unit) -> Unit)?,
+    pickArtwork: StudioFilePicker? = null,
+    onStudioVisibility: (Boolean) -> Unit = {},
 ) {
     val library = state.library ?: return
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val layout = ViewerLayout(maxWidth, maxHeight)
         if (state.viewerName == null) SignIn(state, library, brand, model, layout)
-        else ViewerContents(state, model, decodeImage, player)
+        else ViewerContents(state, model, decodeImage, player, pickArtwork, onStudioVisibility)
     }
 }
 
@@ -111,6 +114,8 @@ private fun ViewerContents(
     model: ViewerViewModel,
     decodeImage: (ByteArray) -> ImageBitmap?,
     player: (@Composable (ServerPlayback, Double, (Double, Double) -> Unit, () -> Unit) -> Unit)?,
+    pickArtwork: StudioFilePicker?,
+    onStudioVisibility: (Boolean) -> Unit,
 ) {
     val grid = rememberLazyGridState()
     // Keep discovery scroll outside the route's content so opening a card doesn't discard it.
@@ -145,7 +150,7 @@ private fun ViewerContents(
     val searchFocus = remember { FocusRequester() }
     val workList = androidx.compose.runtime.key(state.work?.id) { rememberLazyListState() }
     val releaseList = androidx.compose.runtime.key(state.work?.id) { rememberLazyListState() }
-    val episodeList = androidx.compose.runtime.key(state.work?.episode?.id) { rememberLazyListState() }
+    val episodeList = androidx.compose.runtime.key(state.work?.id, state.work?.installmentId) { rememberLazyListState() }
     var searchRequest by remember { mutableStateOf(0) }
     var handledSearch by remember { mutableStateOf(0) }
     val search: () -> Unit = {
@@ -161,6 +166,14 @@ private fun ViewerContents(
         return
     }
     var keyboardNavigation by remember { mutableStateOf(false) }
+    var contextTarget by remember { mutableStateOf<ContextTarget?>(null) }
+    val openContext: ((ContextTarget) -> Unit)? = if (state.viewerIsAdmin) ({ contextTarget = it }) else null
+    var studioOpen by remember { mutableStateOf(false) }
+    var studioTarget by remember { mutableStateOf<StudioTarget?>(null) }
+    val openStudio: ((String?) -> Unit)? = if (state.viewerIsAdmin) ({ id ->
+        studioTarget = id?.let(::StudioTarget)
+        studioOpen = true
+    }) else null
     CardOverlayHost {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .pointerInput(Unit) {
@@ -196,6 +209,12 @@ private fun ViewerContents(
                 CompositionLocalProvider(
                     LocalViewerKeyboardNavigation provides keyboardNavigation,
                     LocalFloatingBarClearance provides if (bottom) floatingBarClearance else 0.dp,
+                    LocalOpenArtworkStudio provides openStudio,
+                    LocalContextEditor provides openContext,
+                    LocalOpenEpisodeArtwork provides if (openStudio == null) null else { target ->
+                        studioTarget = target
+                        studioOpen = true
+                    },
                 ) {
                     Catalog(state, model, decodeImage, layout, player != null,
                         grid, discoveryGrid, calendarGrid, calendarDisplay, { calendarDisplay = it },
@@ -209,6 +228,20 @@ private fun ViewerContents(
                 ViewerNavigation(state, model, bottom, keyboardNavigation, haze)
             }
         }
+    }
+    contextTarget?.takeIf { state.viewerIsAdmin }?.let { target ->
+        DisposableEffect(target) {
+            onStudioVisibility(true)
+            onDispose { onStudioVisibility(false) }
+        }
+        androidx.compose.runtime.key(target) { ContextEditor(target, model, decodeImage, pickArtwork) { contextTarget = null } }
+    }
+    if (studioOpen && state.viewerIsAdmin) {
+        DisposableEffect(Unit) {
+            onStudioVisibility(true)
+            onDispose { onStudioVisibility(false) }
+        }
+        ArtworkStudio(studioTarget, model, decodeImage, pickArtwork) { studioOpen = false }
     }
 }
 
@@ -286,7 +319,7 @@ private fun Catalog(
             }
         } else {
             if (state.torrent?.visible == true) {
-                TorrentSourcePanel(state, model, layout, decodeImage)
+                TorrentSourcePage(state, model, layout, decodeImage)
                 return@Column
             }
             val detail = route.detail
@@ -303,93 +336,6 @@ private fun Catalog(
                 WorkPage(detail, route, state, model, decodeImage, layout, workList, episodeList, canPlay)
             }
         }
-    }
-}
-
-@Composable
-private fun TorrentSourcePanel(
-    state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, decodeImage: (ByteArray) -> ImageBitmap?,
-) {
-    val picker = state.torrent ?: return
-    val choices = picker.choices
-    var filters by remember(picker.target) { mutableStateOf(TorrentFilters()) }
-    val results = filters.apply(choices?.sources.orEmpty())
-    val work = state.work
-    val detail = work?.detail
-    val title = detail?.titleAr?.takeIf(String::isNotBlank) ?: detail?.canonicalTitle
-    val episode = work?.episode
-    val targetName = episode?.title?.takeIf(String::isNotBlank)
-        ?: episode?.let { episodeLabel(it.number) }
-        ?: detail?.installments?.firstOrNull { it.id == picker.target.installmentId }?.title
-    val linked = detail?.playbackChoice(picker.target.installmentId, picker.target.episodeId)?.linked == true
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-    LazyColumn(Modifier.widthIn(max = 960.dp).fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = layout.gutter, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            WorkBack(model::back, "العودة إلى التفاصيل")
-            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                val art = episode?.still ?: detail?.banner
-                if (art != null && !layout.narrow) {
-                    CatalogArtwork(art, 320, Modifier.width(156.dp).aspectRatio(16f / 9), model, decodeImage)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (title != null) Text("⁨$title⁩", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("اختر مصدر المشاهدة", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                    if (!targetName.isNullOrBlank()) Text("⁨$targetName⁩", style = MaterialTheme.typography.titleMedium)
-                }
-            }
-            if (state.busy) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Status(if (state.preparingTorrent) "خادم المنزل يجهّز فيديو التورنت…" else "جارٍ البحث عن المصادر…")
-                }
-            }
-            state.error?.let { Status(it.message, error = true) }
-            if (choices?.partial == true) Status("بعض المزوّدين غير متاحين. يمكنك استخدام المصادر المتوفرة.")
-            if (choices?.sources?.isEmpty() == true) Status(ViewerError.NoTorrentSource.message)
-            if (!state.busy) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (linked) Button(onClick = { model.playWork(picker.target.installmentId, picker.target.episodeId) }) {
-                    Text("تشغيل ملف المنزل")
-                }
-                OutlinedButton(onClick = { model.openTorrentSources(picker.target.installmentId, refresh = true) }) {
-                    Text("تحديث المصادر")
-                }
-            }
-        }
-        if (!choices?.sources.isNullOrEmpty()) {
-            item { TorrentFilterBar(choices?.sources.orEmpty(), filters) { filters = it } }
-            if (results.isEmpty()) item { Status("لا توجد مصادر تطابق التصفية.") }
-            items(results.size, key = { results[it].id }) { index ->
-                val source = results[index]
-                val selected = source.id == picker.selectedId
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                ) {
-                    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        ViewerIcon(ViewerGlyph.Play, MaterialTheme.colorScheme.primary, Modifier.size(22.dp))
-                        val details = source.playbackFacts()
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("⁨${source.provider}⁩", style = MaterialTheme.typography.titleMedium)
-                            if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val languages = source.languageFacts()
-                            if (languages.isNotEmpty()) Text(languages, style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary)
-                        }
-                        FilledTonalButton(onClick = { model.playTorrent(source.id) }, enabled = !state.busy) {
-                            Text(if (selected && state.error != null) "إعادة المحاولة" else "تشغيل المصدر")
-                        }
-                    }
-                }
-            }
-        }
-    }
     }
 }
 

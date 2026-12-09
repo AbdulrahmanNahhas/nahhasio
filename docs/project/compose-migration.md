@@ -4,9 +4,10 @@
 [Linux playback stability](viewer-plan.md#linux-playback-stability) · [Android](android.md)
 
 The target is a replacement of the GTK/WebKit and React **viewer** with a shared Kotlin
-Multiplatform and Compose Multiplatform application. Administration stays in the existing React
-implementation until the [admin-only website](catalog-admin-plan.md#admin-website-cutover) is
-accepted. Its implementation starts after Compose viewer acceptance. Preserve Nahhasio's Arabic
+Multiplatform and Compose Multiplatform application. Contextual artwork editing is the
+[Artwork Studio exception](overview.md#product-ownership). Comprehensive administration stays
+in the existing React implementation until the [admin-only website](catalog-admin-plan.md#admin-website-cutover)
+is accepted. Its implementation starts after Compose viewer acceptance. Preserve Nahhasio's Arabic
 RTL identity and the existing journeys as each feature moves. React is a functional and visual
 reference, not a pixel-copy requirement. Use Nuvio as a reference for platform architecture,
 native media and useful interactions. Improve and review the Compose UI as features move.
@@ -33,9 +34,33 @@ the server replies. Sign-out discards playback state and prevents late results f
 another account. This is not a durable offline queue; define persistence, replay and conflict
 handling with the first offline workflow rather than adding an unused database now.
 
+## Contextual desktop editors
+
+The native Studio, People and Planet workspaces combine drafts, review and guarded Rust saves.
+Studio and People use compact localized date fields, country and language suggestions, and
+Arabic work titles with a logo when available. Reviews show flags on translation and language
+changes and poster thumbnails for changed work links or membership. Planet covers derive from the newest released work
+or installment banner; its editor offers icon/color controls and bulk work moves with explicit
+source, destination and revision checks. The user can filter unassigned works or a specific source
+planet. The source picker uses planet icons and colors from the viewer catalog; selected posters
+distinguish selection from a staged move. Migrations `0003_contextual_editors` and
+`0004_derive_planet_artwork` are explicit;
+the latter removes unused artwork references without deleting image files.
+
+Desktop tests and isolated PostgreSQL editor, conflict and source-filter checks passed. The
+running application uses Shadow's normal development catalog and server. Visual review, physical
+keyboard, Android and installed Flatpak acceptance remain separate.
+
 ## Progress checkpoint
 
 The dated notes below record what was known at each milestone, not the current implementation.
+
+**2026-12-07 — Linux player readability and controls.** The normal desktop player uses a
+viewport-sized software target up to a 1080p pixel budget instead of scaling a 360p raster.
+Compose owns the auto-hiding transport, lock, right-aligned paused context, and grouped
+audio/subtitle drawer. The disposable viewer regression passed on the updated playback path.
+Real-catalog review, the full-resolution GPU host, and installed acceptance remain separate.
+See the [player checkpoint](../desktop/player-production.md#linux-player-controls--2026-12-07).
 
 **2026-12-04 — disposable playback and account isolation.** The Rust transfer suite verified
 that a missing decoder range times out before a success response and that the same range succeeds
@@ -79,8 +104,8 @@ The old desktop-only torrent helper is retired; the test seeder remains loopback
 
 **Local visual checkpoint.** The player uses a shared Compose overlay with progress, buffering,
 next-episode, source and track controls, plus desktop fullscreen and keyboard behavior. The
-[disposable visual fixture](../../apps/client/README.md#disposable-visual-fixture) runs both clients from
-the same fixture. On Shadow, the disposable integration verified source switching and next-episode
+disposable visual fixture used both clients with the same synthetic data before its retirement.
+On Shadow, the disposable integration verified source switching and next-episode
 routing for linked and torrent media. The normal Compose window on isolated X11 verified Space,
 F11 and Escape, auto-hide and pointer reveal, and subtitle clearance above the timeline. This is
 development evidence, not native Wayland or installed Flatpak acceptance. React remains the
@@ -135,7 +160,14 @@ launch, the sign-in surface filled the 1440×868 maximized and 1440×900 fullscr
 adapted back to 390 pixels wide. This is development-launch evidence, not Flatpak acceptance.
 
 Use [Shadow's persistent catalog](../../apps/client/README.md#manual-review-with-shadows-persistent-catalog)
-for Ash's hands-on reviews. Keep synthetic fixtures for automated and isolated visual checks.
+for all visual reviews, agent-driven UI tools and screenshots. Synthetic fixtures are restricted
+to isolated automated tests.
+
+**2026-12-06 — Visual data policy.** Ash approved the real local catalog as the only source for
+application previews and visual review. The synthetic component preview, disposable visual
+review entry points and generated review artwork have been retired. Automated contract and
+playback tests retain their isolated synthetic fixtures; they are not visual-review environments.
+The installed Flatpak and Android paths still require separate acceptance.
 
 **Compact navigation and Home:** the small-window bar is a floating, translucent surface
 with a moving selection indicator. The card lift uses a stacked action list, with dismissal
@@ -236,7 +268,8 @@ Offline progress replay and Android build/playback verification remain separate.
 deployment, OptiPlex benchmarks and installed Flatpak acceptance are not implied by this preview.
 The reported desktop `RootNodeOwner is already disposed` exception is in the Compose/Skiko
 render path; its trigger and packaged impact are not established.
-See the [Compose preview](../../apps/client/README.md) for the commands and fixture scope.
+See the [Compose review guide](../../apps/client/README.md#visual-review) for the local-catalog
+review and isolated automated-test boundaries.
 
 ### Adaptive navigation direction
 
@@ -259,10 +292,10 @@ See the [Jelly navigation study](media-tooling-research.md#jelly-navigation-and-
 
 ## Playback ownership
 
-The shared Compose chrome uses a video-first viewport, a left-to-right bottom bar with Arabic
-labels, and physical left/right double-tap skipping. Opening and idle-pause overlays use the
-catalog work logo or title. The desktop binding implements volume, mute and speed. Planned
-tools stay visible but disabled. The drawer retains Nahhasio's episode
+The shared Compose chrome uses a video-first viewport, an RTL title header, centered transport
+controls, a chronological LTR timeline, and physical left/right double-tap skipping. Opening
+and idle-pause overlays use the catalog work logo or title. The desktop binding implements
+volume, mute and speed. The panels retain Nahhasio's episode
 artwork and watched markers, registered home file, and separate audio and subtitle selection.
 The [NuvioDesktop player](https://github.com/NuvioMedia/NuvioDesktop/tree/61ffbf9fe212bd64c37b58e6b60d891076bd3d21/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player)
 and [P2P overlays](https://github.com/NuvioMedia/NuvioDesktop/tree/61ffbf9fe212bd64c37b58e6b60d891076bd3d21/composeApp/src/commonMain/kotlin/com/nuvio/app/features/p2p)
@@ -352,11 +385,42 @@ uses them.
 
 ## Visual parity
 
+Use the [local catalog review](../../apps/client/README.md#visual-review) for presentation
+and transport. Keep the reviewed Home, cards, Work composition,
+glass and motion. Reuse themed type, spacing, focus and press feedback and the shared source card
+in both source surfaces. Keep detail links, watched controls and progress; a playable episode
+card on Work now opens its linked file or source choices without a separate episode stop.
+Back returns to the Work release list; explicit episode details and discovery links still
+resolve the exact episode. Android does not yet have a playback surface.
+
+The player interaction reference is the pinned [NuvioDesktop source](https://github.com/NuvioMedia/NuvioDesktop/tree/61ffbf9fe212bd64c37b58e6b60d891076bd3d21/composeApp/src/commonMain/kotlin/com/nuvio/app/features).
+Use the structure and interaction as a reference, not its GPL-licensed code, assets or strings.
+Nahhasio keeps an RTL title and panels, a chronological LTR scrubber, central transport controls
+and device-appropriate panel sizing. Only show source facts the current contract provides.
+Provider-reported seed counts and languages are not live peer counts or verified tracks.
+
+**Primitive library decision:** Retain the existing Material 3 behavior primitives and Haze.
+[Compose Unstyled](https://github.com/composablehorizons/compose-unstyled) is MIT-licensed and
+has modular JVM and Android artifacts, but 2.10.2 dialog, menu, sheet, and slider Android
+artifacts declare minimum compile SDK 37 (Nahhasio uses 36).
+[Composables UI](https://github.com/composablehorizons/ui) is the same ecosystem's MIT
+copy-in component collection, not an additional runtime design system. Revisit one primitive
+at a time after the SDK baseline and Android accessibility are verified. No Expressive
+dependency upgrade is needed for the current designs; use styled existing primitives.
+
+**2026-12-05 — UI refinement review.** On isolated X11, the disposable Work fixture played the
+linked episode directly, returned to the same Work list, and opened source selection for the
+next episode without a linked file. The component preview was inspected at 1120×700, 400×720,
+and 1600×1000 fullscreen, including source, audio, and subtitle panels. The review used software
+rendering and synthetic data; the component preview was subsequently retired and this historical
+evidence does not certify native Android, accessibility services,
+installed Linux playback, or visual parity with a running Nuvio build.
+
 Preserve the reviewed user journeys, Arabic RTL behavior, and recognizably Nahhasio typography,
 artwork and semantic colors. Refine hierarchy, layout and controls where the target benefits.
 Translate the existing semantic tokens into Compose and reuse the fonts and assets that still
-serve the design. Use screenshots from the same
-catalog fixtures and viewports in React and Compose to check empty, loading, error, and ready
+serve the design. Use screenshots from Shadow's real local catalog and matching viewports in
+React and Compose to check empty, loading, error, and ready
 states as well as the normal page. Compare keyboard focus, motion, and return paths on the
 actual target. Start with server selection and login, then Home, Browse, Work and Watch.
 Review meaningful design changes during each migration slice, not only after cutover.
@@ -410,12 +474,35 @@ Review meaningful design changes during each migration slice, not only after cut
    graphics path, scale, fixture and repeat count. Start with the shared connection and native
    playback fixtures. Add shelf and image comparisons when Compose can render the same views.
 7. **Development tooling.** Use the official AGP 9 migration skill as a reference for the Android
-   module split. Keep project-specific guidance in AGENTS.md and these owning docs. Pilot Compose Hot
-   Reload MCP on a disposable desktop profile to check screenshots, semantics and reload time.
-   Its JetBrains Runtime and MCP setup belong in the development workflow. Keep ordinary Gradle
-   tests and packaged acceptance independent of that pilot.
+   module split. Use the [Compose Hot Reload MCP workflow](../development/compose-hot-reload.md)
+   for desktop UI iteration on Shadow's canonical local catalog. Keep ordinary Gradle tests and
+   packaged acceptance independent of this development tooling.
    [Kotlin AI skills](https://kotlinlang.org/docs/kotlin-ai-skills.html) ·
    [Compose Hot Reload MCP](https://kotlinlang.org/docs/multiplatform/compose-hot-reload.html#mcp-server-for-ai-agents)
+
+## Accepted desktop UI and next work
+
+Ash accepted the updated development UI on Shadow on 2026-12-06. Preserve the reviewed Home
+and Calendar direction, Work/Episode cards and Episode detail composition, the routes back
+to Work, watched confirmations, awards, Downloads, account/library switching, the source
+selection presentation, and Artwork Studio. Studio includes contextual admin entry, all three
+image sources, staged previews, side-by-side review and safe discard. Previous artwork stays
+recoverable in the library; assignment does not delete assets. Visual acceptance applies to
+the Compose desktop development app, not Android, an installed Flatpak, or playback reliability.
+The desktop suite passed; upload/save/restoration were separately exercised on a disposable
+database earlier in the Studio work, not by writing to the visual-review catalog.
+
+Use two independent UI sessions and keep the existing Builder lane:
+
+| Lane               | Next work                                                                                                                                                                                                                             | Boundary                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contextual editors | Preserve the accepted artwork workflow. Inventory the legacy Studio and Planet editors and their Rust operations. Define a scoped edit flow from each record, including Planet membership, icon, text/description and color controls. | Confirm any expansion from contextual artwork into metadata, creation, or membership before implementation. This is not a port of comprehensive administration. |
+| Viewer migration   | Verify and finish Browse Filters, then implement Global Search. Audit the remaining destinations and port the next missing viewer journey against the legacy client.                                                                  | Own discovery, routes and viewer presentation; preserve accepted UI. Coordinate shared cards, navigation, state, and contracts with the editor session.         |
+| Builder            | Player and torrent behavior, native/packaged playback and source reliability.                                                                                                                                                         | Keep player/torrent troubleshooting out of the UI lanes unless Builder agrees on a specific shared change.                                                      |
+
+Do not split Filters and Search into a separate session yet: they share catalog query behavior,
+navigation, and acceptance journeys. Use a single owner for the live hot window and hand it
+off explicitly. Do not stage unrelated changes or use the real review catalog for mutation tests.
 
 ## Delivery order
 

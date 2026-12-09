@@ -3,19 +3,14 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# -gt 1 || -n "$mode" && "$mode" != --preview && "$mode" != --compose-preview ]]; then
-  echo "Usage: bash bin/test-compose-viewer [--preview | --compose-preview]" >&2
+if [[ $# -gt 1 || -n "$mode" && "$mode" != --server-only && "$mode" != --public-peer ]]; then
+  echo "Usage: bash bin/test-compose-viewer [--server-only | --public-peer]" >&2
   exit 2
 fi
 root="$(mktemp -d "${TMPDIR:-/tmp}/nahhasio-compose-viewer.XXXXXXXX")"
 server_pid=""
 addon_pid=""
-react_pid=""
 cleanup() {
-  if [[ -n "$react_pid" ]]; then
-    kill "$react_pid" 2>/dev/null || true
-    wait "$react_pid" 2>/dev/null || true
-  fi
   if [[ -n "$addon_pid" ]]; then
     kill "$addon_pid" 2>/dev/null || true
     wait "$addon_pid" 2>/dev/null || true
@@ -31,37 +26,39 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cargo build --locked -p nahhasio-cli -p nahhasio-server -p media-transfer \
-  --features nahhasio-server/torrent-playback-fixtures,media-transfer/test-fixtures
+if [[ "$mode" == --public-peer ]]; then
+  cargo build --locked -p nahhasio-cli -p nahhasio-server --features nahhasio-server/torrent-playback
+else
+  cargo build --locked -p nahhasio-cli -p nahhasio-server -p media-transfer \
+    --features nahhasio-server/torrent-playback-fixtures,media-transfer/test-fixtures
+fi
 initdb -D "$root/db" -U nahhasio_fixture --auth=trust --no-instructions >"$root/init.log"
 pg_ctl -D "$root/db" -l "$root/postgres.log" -o "-k $root -h '' -p 25487" -w start >/dev/null
 createdb -h "$root" -p 25487 -U nahhasio_fixture nahhasio_compose_fixture
 export DATABASE_URL="postgresql://nahhasio_fixture@localhost:25487/nahhasio_compose_fixture?host=$root"
 bin_dir="${CARGO_TARGET_DIR:-target}/debug"
 "$bin_dir/nahhasio" migrate apply --write >/dev/null
-fixture_options=()
-if [[ -n "$mode" ]]; then fixture_options+=(--visual-review); fi
-python3 bin/development-fixtures.py "$root" "${fixture_options[@]}"
+python3 bin/development-fixtures.py "$root" --automated-test
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f "$root/seed.sql"
 mkdir "$root/library"
 printf '0123456789' > "$root/library/range.mp4"
 printf '1\n00:00:00,000 --> 00:00:10,000\nترجمة اختبار نحاسيو\n' >"$root/fixture.srt"
-video_input=(-f lavfi -i testsrc2=size=480x270:rate=30)
-video_filter=()
-if [[ -n "$mode" ]]; then
-  video_input=(-loop 1 -framerate 30 -i "$root/artwork/moon-landscape.png")
-  video_filter=(-vf "zoompan=z='1.02+on*0.00024':x='iw*0.38-iw/zoom*0.38':y='ih*0.45-ih/zoom*0.45':d=1:s=960x540:fps=30")
-fi
-ffmpeg -v error "${video_input[@]}" \
+ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=30 \
   -f lavfi -i sine=frequency=440:sample_rate=48000 \
   -f lavfi -i sine=frequency=660:sample_rate=48000 -i "$root/fixture.srt" \
   -map 0:v:0 -map 1:a:0 -map 2:a:0 -map 3:s:0 -t 18 \
-  "${video_filter[@]}" -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s mov_text \
+  -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s mov_text \
   -metadata:s:a:0 language=eng -metadata:s:a:1 language=ara -metadata:s:s:0 language=ara \
   "$root/library/motion.mp4"
 file_size=$(wc -c < "$root/library/motion.mp4" | tr -d '[:space:]')
-bash bin/build-compose-player "$root/libnahhasio-compose-player.so"
-psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v library="$root/library" -v file_size="$file_size" <<'SQL'
+if [[ "$mode" != --server-only ]]; then
+  bash bin/build-compose-player "$root/libnahhasio-compose-player.so"
+fi
+ffmpeg -v error -f lavfi -i color=c=purple:s=32x32 -frames:v 1 -threads 1 "$root/artwork/private.png"
+private_size=$(wc -c < "$root/artwork/private.png" | tr -d '[:space:]')
+private_hash=$(sha256sum "$root/artwork/private.png" | cut -d ' ' -f 1)
+psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v library="$root/library" -v file_size="$file_size" \
+  -v private_size="$private_size" -v private_hash="$private_hash" <<'SQL'
 SET default_transaction_read_only = off;
 UPDATE account_content_policies SET audience = 'general' WHERE account_id = '97000000-0000-4000-8000-000000000002';
 INSERT INTO auth_users(id,name,email,role)
@@ -81,6 +78,12 @@ INSERT INTO entities(id, kind, name, sort_name) VALUES
   ('97600000-0000-4000-8000-000000000004', 'organization', 'استوديو الظل التجريبي', 'الظل');
 INSERT INTO titles(id, canonical_title, sort_title, title_ar, is_private)
 VALUES ('97100000-0000-4000-8000-000000000004', 'Hidden Film', 'Hidden Film', 'الفيلم المخفي', true);
+INSERT INTO media_assets(id,path,mime_type,byte_size,width,height,sha256,original_filename)
+VALUES ('97300000-0000-4000-8000-000000000004','/media/uploads/private.png','image/png',
+        :private_size,32,32,:'private_hash','private.png');
+INSERT INTO media_asset_assignments(asset_id,title_id,role) VALUES
+  ('97300000-0000-4000-8000-000000000004','97100000-0000-4000-8000-000000000004','poster'),
+  ('97300000-0000-4000-8000-000000000001','97100000-0000-4000-8000-000000000004','banner');
 INSERT INTO planets(id, slug, name_ar, name_en, icon, primary_color, secondary_color) VALUES
   ('97700000-0000-4000-8000-000000000001', 'fixture-orbit', 'عالم المدار', 'Orbit World', '🪐', '#5969B8', '#372667'),
   ('97700000-0000-4000-8000-000000000002', 'fixture-empty', 'عالم صامت', 'Silent World', '🌙', '#655C79', '#2D2338');
@@ -140,31 +143,24 @@ with socket.socket() as sock:
 PY
 }
 port="$(local_port)"
-if [[ "$mode" == --preview ]]; then
-  # Match the React preview's deliberately fixed demo upstream and browser origin.
-  port=23103
-  python3 - <<'PY'
-import socket
-for port in (23103, 23110):
-    with socket.socket() as sock:
-        try:
-            sock.bind(("127.0.0.1", port))
-        except OSError as error:
-            raise SystemExit(f"Review requires localhost:{port} to be free: {error}")
-PY
-fi
-TMPDIR="$root" python3 bin/test-torrent-sources.py addon "$root" "$bin_dir/nahhasio-torrent-fixture" &
+addon_args=(addon "$root" "$bin_dir/nahhasio-torrent-fixture")
+peer_env=()
+if [[ "$mode" == --public-peer ]]; then addon_args=(public-addon "$root"); fi
+TMPDIR="$root" python3 bin/test-torrent-sources.py "${addon_args[@]}" &
 addon_pid=$!
 for _ in {1..50}; do
   [[ -s "$root/addons.json" ]] && break
   kill -0 "$addon_pid"
   sleep 0.1
 done
+if [[ "$mode" != --public-peer ]]; then
+  peer_env=(NAHHASIO_TORRENT_FIXTURE_PEER="$(cat "$root/addon-peer")")
+fi
 env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" NAHHASIO_BIND="127.0.0.1:$port" \
   RUST_LOG="info,tower_http=debug" \
   NAHHASIO_SERVER_TORRENT_ADDONS="$(cat "$root/addons.json")" \
   NAHHASIO_TORRENT_CACHE_ROOT="$root/torrent-cache" \
-  NAHHASIO_TORRENT_FIXTURE_PEER="$(cat "$root/addon-peer")" \
+  "${peer_env[@]}" \
   NAHHASIO_CONFIG_ROOT="$root/config" NAHHASIO_MEDIA_ROOT="$root/artwork" \
   NAHHASIO_LIBRARY_ROOT="$root/library" \
   NAHHASIO_ARTWORK_CACHE_ROOT="$root/artwork-cache" \
@@ -173,40 +169,13 @@ server_pid=$!
 origin="http://127.0.0.1:$port"
 for _ in {1..50}; do
   if curl --silent --fail "$origin/api/v1/server/info" >/dev/null; then
-    if [[ "$mode" == --preview ]]; then
-      react_port=23110
-      VITE="$PWD/apps/linux/ui/node_modules/.bin/vite"
-      (
-        cd apps/linux/ui
-        exec env NAHHASIO_BROWSER_SERVER_URL="$origin" \
-          NAHHASIO_BROWSER_SERVER_ID=97900000-0000-4000-8000-000000000001 \
-          NAHHASIO_BROWSER_CA_FILE= "$VITE" --host 127.0.0.1 --port "$react_port" --strictPort
-      ) >"$root/react.log" 2>&1 &
-      react_pid=$!
-      react_ready=false
-      for _ in {1..50}; do
-        if ! kill -0 "$react_pid" 2>/dev/null; then break; fi
-        if curl --silent --fail "http://127.0.0.1:$react_port/" >/dev/null; then
-          react_ready=true
-          break
-        fi
-        sleep 0.2
-      done
-      if [[ "$react_ready" != true ]]; then
-        echo "React review preview did not start" >&2
-        cat "$root/react.log" >&2
-        exit 1
-      fi
-      echo "React review: http://127.0.0.1:$react_port/#/browse"
-    fi
-    if [[ -n "$mode" ]]; then
-      echo "Compose review: $origin (disposable loopback server and torrent seeder)"
-      echo "Disposable demo account: admin@demo.local / demo12345 (both clients)"
-      env -u LC_ALL LC_NUMERIC=C XDG_CONFIG_HOME="$root/preview-config" \
-        NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
+    if [[ "$mode" == --public-peer ]]; then
+      env -u LC_ALL LC_NUMERIC=C NAHHASIO_PUBLIC_PEER_TEST_ORIGIN="$origin" \
         NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
-        NAHHASIO_COMPOSE_REVIEW_RUNTIME="$root" \
-        gradle -p apps/client run --args=--review-catalog
+        NAHHASIO_COMPOSE_BUILD_DIR="$root/compose-build" \
+        gradle -p apps/client --project-cache-dir "$root/gradle-project-cache" desktopTest --info \
+          --tests io.nahhasio.client.PublicPeerPlaybackTest \
+          --tests io.nahhasio.client.DesktopMediaSourceTest
       exit
     fi
     python3 bin/test-torrent-sources.py check "$root" "$origin"
@@ -221,9 +190,14 @@ for route in ("/api/v1/works/{id}/media", "/api/v1/admin/media"):
     assert f'route="{route}"' in log, f"Missing template trace for {route}"
 assert "viewer-contract-query-marker" not in log, "Trace included a raw query"
 PY
+    if [[ "$mode" == --server-only ]]; then exit; fi
     env -u LC_ALL LC_NUMERIC=C NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
       NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
-      gradle -p apps/client desktopTest --rerun --tests io.nahhasio.client.DesktopViewerServerTest
+      NAHHASIO_COMPOSE_BUILD_DIR="$root/compose-build" \
+      gradle -p apps/client --project-cache-dir "$root/gradle-project-cache" desktopTest \
+        --tests io.nahhasio.client.DesktopViewerServerTest \
+        --tests io.nahhasio.client.DesktopMediaSourceTest \
+        --tests io.nahhasio.client.PlaybackProgressHandoffTest
     exit
   fi
   if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
