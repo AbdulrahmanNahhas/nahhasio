@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.nahhasio.client.api.model.Episode
@@ -228,12 +227,7 @@ private fun WorkActionMenu(
             Modifier.size(workHeroActionHeight).focusRequester(triggerFocus).semantics {
                 stateDescription = if (open) "موسّع" else "مطوي"
             }, enabled = !busy)
-        DropdownMenu(
-            expanded = open, onDismissRequest = { if (external) external = false else closeMenu() },
-            modifier = Modifier.width(236.dp), offset = DpOffset(0.dp, 6.dp),
-            shape = RoundedCornerShape(18.dp), containerColor = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, viewerLine), tonalElevation = 0.dp, shadowElevation = 12.dp,
-        ) {
+        ViewerMenu(open, { if (external) external = false else closeMenu() }, Modifier.width(236.dp)) {
             if (open && keyboard) LaunchedEffect(external) {
                 withFrameNanos { }
                 firstItemFocus.requestFocus()

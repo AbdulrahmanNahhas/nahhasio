@@ -22,8 +22,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.nahhasio.client.api.model.Installment
 import io.nahhasio.client.api.model.WorkDetail
 import io.nahhasio.client.api.model.WorkViewerState
@@ -76,20 +74,15 @@ internal fun ViewerConfirmation(
     details: @Composable ColumnScope.() -> Unit,
 ) {
     val cancelFocus = remember { FocusRequester() }
-    Dialog(onDismissRequest = { if (!busy) dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.widthIn(max = 400.dp).fillMaxWidth(.92f), shape = RoundedCornerShape(ViewerSurfaceTokens.panelRadius),
-            border = BorderStroke(1.dp, viewerLine), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge)
-                details()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    WorkButton("إلغاء", ViewerGlyph.Close, dismiss, Modifier.height(48.dp).focusRequester(cancelFocus), enabled = !busy)
-                    WorkButton(action, glyph, confirm, enabled = !busy && canConfirm, primary = true, neutralPrimary = true)
-                }
-                LaunchedEffect(Unit) { cancelFocus.requestFocus() }
-            }
+    ViewerPanelDialog({ if (!busy) dismiss() }, Modifier.widthIn(max = 400.dp).fillMaxWidth(.92f)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        details()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically) {
+            WorkButton("إلغاء", ViewerGlyph.Close, dismiss, Modifier.height(48.dp).focusRequester(cancelFocus), enabled = !busy)
+            WorkButton(action, glyph, confirm, enabled = !busy && canConfirm, primary = true, neutralPrimary = true)
         }
+        LaunchedEffect(Unit) { cancelFocus.requestFocus() }
     }
 }
 

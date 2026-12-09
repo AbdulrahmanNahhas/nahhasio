@@ -1,6 +1,5 @@
 package io.nahhasio.client
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,8 +22,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.datetime.LocalDate
 
 internal data class ContextCountry(val code: String, val name: String, val english: String, val flag: String)
@@ -32,17 +29,12 @@ internal expect fun contextCountries(): List<ContextCountry>
 
 @Composable
 internal fun ContextDialog(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.widthIn(max = 590.dp).fillMaxWidth(.94f).heightIn(max = 720.dp),
-            color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, viewerLine)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    WorkIconButton("إغلاق", ViewerGlyph.Close, close, Modifier.size(42.dp))
-                }
-                content()
-            }
+    ViewerPanelDialog(close, Modifier.widthIn(max = 590.dp).fillMaxWidth(.94f).heightIn(max = 720.dp), radius = 24.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            WorkIconButton("إغلاق", ViewerGlyph.Close, close, Modifier.size(42.dp))
         }
+        content()
     }
 }
 

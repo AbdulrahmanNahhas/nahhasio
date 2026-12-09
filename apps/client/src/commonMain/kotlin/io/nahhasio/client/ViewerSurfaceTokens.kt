@@ -10,7 +10,11 @@ internal object ViewerSurfaceTokens {
     val inset = 14.dp
     val touchTarget = 44.dp
     val card = RoundedCornerShape(14.dp)
+    val menuRadius = 18.dp
+    val choiceMenuRadius = 16.dp
+    val menuElevation = 12.dp
     val panelRadius = 20.dp
+    val panelPadding = 16.dp
     const val enterMillis = 220
     const val exitMillis = 160
 }

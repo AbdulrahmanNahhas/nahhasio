@@ -397,9 +397,6 @@ private val genreNames = mapOf(
 internal fun Vocabulary.workGenreLabel() =
     labelAr.trim().takeIf { it.isNotEmpty() && !it.equals(slug, ignoreCase = true) } ?: genreNames[slug] ?: labelEn
 
-internal fun workLanguages(detail: WorkDetail, part: Installment?) =
-    workLanguageCodes(detail, part).map(::workLanguage)
-
 internal fun workLanguageCodes(detail: WorkDetail, part: Installment?) =
     part?.languages.orEmpty().ifEmpty { detail.languages.orEmpty() }.filter(String::isNotBlank).distinct()
 

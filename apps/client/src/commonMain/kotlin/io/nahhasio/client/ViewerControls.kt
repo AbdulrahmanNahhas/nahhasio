@@ -21,6 +21,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -32,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
@@ -41,18 +43,38 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.chrisbanes.haze.HazeState
 
 @Composable
 internal fun ViewerMenu(
     expanded: Boolean, dismiss: () -> Unit, modifier: Modifier = Modifier,
+    radius: Dp = ViewerSurfaceTokens.menuRadius,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     DropdownMenu(
-        expanded = expanded, onDismissRequest = dismiss, modifier = modifier, shape = RoundedCornerShape(22.dp),
+        expanded = expanded, onDismissRequest = dismiss, modifier = modifier,
+        offset = DpOffset(0.dp, ViewerSurfaceTokens.compactGap), shape = RoundedCornerShape(radius),
         containerColor = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, viewerLine), tonalElevation = 0.dp, content = content,
+        border = BorderStroke(1.dp, viewerLine), tonalElevation = 0.dp,
+        shadowElevation = ViewerSurfaceTokens.menuElevation, content = content,
     )
+}
+
+@Composable
+internal fun ViewerPanelDialog(
+    dismiss: () -> Unit, modifier: Modifier, radius: Dp = ViewerSurfaceTokens.panelRadius,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(modifier, shape = RoundedCornerShape(radius),
+            border = BorderStroke(1.dp, viewerLine), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(ViewerSurfaceTokens.panelPadding),
+                verticalArrangement = Arrangement.spacedBy(ViewerSurfaceTokens.controlGap),
+                content = content)
+        }
+    }
 }
 
 @Composable
@@ -140,11 +162,9 @@ internal fun <T> ViewerChoice(
                 contentDescription = "$name، ${label(selected)}"
                 stateDescription = if (open) "موسّع" else "مطوي"
             }, leading = leading, trailing = ViewerGlyph.Chevron, expanded = open)
-        DropdownMenu(expanded = open, onDismissRequest = dismiss,
-            modifier = Modifier.widthIn(min = maxWidth, max = maxOf(maxWidth, 218.dp)).heightIn(max = 350.dp),
-            offset = DpOffset(0.dp, 6.dp), shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, viewerLine),
-            tonalElevation = 0.dp, shadowElevation = 12.dp) {
+        ViewerMenu(open, dismiss,
+            Modifier.widthIn(min = maxWidth, max = maxOf(maxWidth, 218.dp)).heightIn(max = 350.dp),
+            radius = ViewerSurfaceTokens.choiceMenuRadius) {
             if (open) LaunchedEffect(Unit) {
                 withFrameNanos { }
                 selectedFocus.requestFocus()
