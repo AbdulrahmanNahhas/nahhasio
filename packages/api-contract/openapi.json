@@ -767,6 +767,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "description": "Send include=contextual-catalog to include contextual planet and entity metadata.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -774,6 +782,16 @@
     "/api/v1/catalog/filters": {
       "get": {
         "operationId": "getCatalogFilters",
+        "parameters": [
+          {
+            "name": "Prefer",
+            "in": "header",
+            "description": "Send include=contextual-catalog to include contextual planet and entity metadata.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -1241,6 +1259,14 @@
             "schema": {
               "type": "string",
               "enum": ["public", "all", "private"]
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "description": "Send include=contextual-catalog to include contextual planet and entity metadata.",
+            "schema": {
+              "type": "string"
             }
           }
         ],

@@ -32,6 +32,11 @@ jobs:
           echo '238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5  apps/client/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
           export JAVA_HOME="$JAVA_HOME_21_X64"
           apps/client/gradlew -p apps/client --no-daemon desktopTest
+      - name: Assemble the opt-in Android host
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          apps/client/gradlew -p apps/client --no-daemon -Pnahhasio.android=true :androidApp:assembleDebug
 
   interface:
     name: Interface, contracts and database fixtures
@@ -207,5 +212,7 @@ jobs:
         run: cargo clippy --locked -p nahhasio-linux -p nahhasio-native-player -p media-transfer --all-targets -- -D warnings
       - name: Native and media-core unit tests
         run: cargo test --locked -p nahhasio-linux -p nahhasio-native-player -p media-transfer
+      - name: Test release server torrent feature
+        run: cargo test --locked -p nahhasio-server --features torrent-playback
       - name: Build Linux shell
         run: cargo build --locked -p nahhasio-linux

@@ -27,5 +27,16 @@ playwright-report
 **/.env.*
 devenv.local.nix
 .flatpak*
+.beads*
+.aws
+.tmp
+.playwright-build
+**/.playwright-build
+**/.gradle
+**/build
+**/test-results
+catalog-lists
+**/*.pem
+**/*.key
 .agents
 .codex

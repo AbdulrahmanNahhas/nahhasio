@@ -166,7 +166,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             result
         }
 
-    suspend fun planets(): List<CatalogPlanet> = request(HttpMethod.Get, "/api/v1/catalog/filters") {
+    suspend fun planets(): List<CatalogPlanet> = request(HttpMethod.Get, "/api/v1/catalog/filters", configure = { contextualCatalog() }) {
         decode<CatalogFilters>(1024 * 1024).planets.also { planets ->
             if (planets.any { !isServerId(it.id) || it.slug.isBlank() || it.count < 0 } ||
                 planets.distinctBy { it.id }.size != planets.size) throw ViewerException(ViewerError.InvalidResponse)
@@ -231,6 +231,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     suspend fun facets(options: BrowseOptions, includeHidden: Boolean = false): io.nahhasio.client.api.model.FacetCatalog =
         request(HttpMethod.Get, "/api/v1/catalog/facets", configure = {
+            contextualCatalog()
             parameter("view", options.view.value)
             if (includeHidden) parameter("privacy", "all")
             else if (options.publicOnly) parameter("privacy", "public")
@@ -238,7 +239,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     suspend fun work(id: String): WorkDetail {
         require(isServerId(id))
-        return request(HttpMethod.Get, "/api/v1/works/$id") {
+        return request(HttpMethod.Get, "/api/v1/works/$id", configure = { contextualCatalog() }) {
             val detail = decode<WorkDetail>(8 * 1024 * 1024)
             if (detail.id != id) throw ViewerException(ViewerError.InvalidResponse)
             detail
@@ -495,3 +496,5 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 private fun opaqueId(value: String): Boolean = value.length == 48 && value.all { it in '0'..'9' || it in 'a'..'f' }
 
 internal const val browsePageSize = 24
+
+private fun HttpRequestBuilder.contextualCatalog() = header("Prefer", "include=contextual-catalog")

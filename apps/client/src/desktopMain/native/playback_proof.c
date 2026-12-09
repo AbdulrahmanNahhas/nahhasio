@@ -9,7 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "playback_gl_window.h"
 
 enum { MAX_SW_EDGE = 1920, MAX_SW_PIXELS = 1920 * 1080 };
 enum { PROP_POSITION = 1, PROP_DURATION, PROP_PAUSE, PROP_BUFFERED, PROP_BUFFERING };
@@ -93,7 +92,7 @@ static int media_open(void *cookie, char *uri, mpv_stream_cb_info *info) {
     return 0;
 }
 
-static int start(struct proof *proof, const mpv_opengl_init_params *gl, int hw) {
+static int start(struct proof *proof) {
     proof->player = mpv_create();
     int status = proof->player ? 0 : MPV_ERROR_NOMEM;
     const char *options[][2] = {
@@ -102,19 +101,13 @@ static int start(struct proof *proof, const mpv_opengl_init_params *gl, int hw) 
         {"sub-auto", "no"}, {"sub-ass-override", "no"}, {"audio-file-auto", "no"},
         {"slang", "ar,ara,en,eng"}, {"subs-fallback", "yes"},
         {"sub-font-size", "48"},
-        {"audio", "auto"}, {"hwdec", hw ? "auto-copy" : "no"}, {"vo", "libmpv"},
+        {"audio", "auto"}, {"hwdec", "no"}, {"vo", "libmpv"},
         {"keep-open", "yes"},
         {"video-timing-offset", "0"},
     };
     for (size_t i = 0; status >= 0 && i < sizeof(options) / sizeof(*options); i++) {
         status = mpv_set_option_string(proof->player, options[i][0], options[i][1]);
     }
-    // The host currently presents an SDR sRGB framebuffer; let mpv tone-map
-    // HDR sources rather than interpreting their transfer function as SDR.
-    if (status >= 0 && gl)
-        status = mpv_set_option_string(proof->player, "target-prim", "bt.709");
-    if (status >= 0 && gl)
-        status = mpv_set_option_string(proof->player, "target-trc", "srgb");
     char *keys[] = {"protocol_whitelist", "format_whitelist"};
     mpv_node values[] = {
         {.format = MPV_FORMAT_STRING, .u.string = "nahhasio-media"},
@@ -137,8 +130,7 @@ static int start(struct proof *proof, const mpv_opengl_init_params *gl, int hw) 
     if (status >= 0)
         status = mpv_observe_property(proof->player, PROP_BUFFERING, "paused-for-cache", MPV_FORMAT_FLAG);
     mpv_render_param render[] = {
-        {MPV_RENDER_PARAM_API_TYPE, gl ? MPV_RENDER_API_TYPE_OPENGL : MPV_RENDER_API_TYPE_SW},
-        {gl ? MPV_RENDER_PARAM_OPENGL_INIT_PARAMS : MPV_RENDER_PARAM_INVALID, (void *)gl},
+        {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_SW},
         {MPV_RENDER_PARAM_INVALID, NULL},
     };
     if (status >= 0) status = mpv_render_context_create(&proof->render, proof->player, render);
@@ -146,9 +138,10 @@ static int start(struct proof *proof, const mpv_opengl_init_params *gl, int hw) 
     return status < 0 ? status : mpv_command_async(proof->player, 0, command);
 }
 
-static jlong open_media(
-    JNIEnv *env, jobject source, jlong size, const mpv_opengl_init_params *gl, int hw
+JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openMedia(
+    JNIEnv *env, jobject self, jobject source, jlong size
 ) {
+    (void)self;
     const char *numeric = setlocale(LC_NUMERIC, NULL);
     if (!numeric || strcmp(numeric, "C") != 0 || !source || size <= 0) {
         fail(env, "Invalid media playback environment");
@@ -165,24 +158,13 @@ static jlong open_media(
     proof->read = (*env)->GetMethodID(env, type, "read", "(JI)[B");
     if (proof->read) proof->source = (*env)->NewGlobalRef(env, source);
     int status = proof->source && (*env)->GetJavaVM(env, &proof->vm) == JNI_OK
-        ? start(proof, gl, hw) : MPV_ERROR_GENERIC;
+        ? start(proof) : MPV_ERROR_GENERIC;
     if (status >= 0) return (jlong)(intptr_t)proof;
     jobject ref = proof->source;
     release(proof);
     if (ref) (*env)->DeleteGlobalRef(env, ref);
     if (!(*env)->ExceptionCheck(env)) fail(env, mpv_error_string(status));
     return 0;
-}
-
-JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openMedia(
-    JNIEnv *env, jobject self, jobject source, jlong size
-) {
-    (void)self;
-    return open_media(env, source, size, NULL, 0);
-}
-
-jlong nahhasio_gl_open(JNIEnv *env, jobject source, jlong size, const mpv_opengl_init_params *gl, int hw) {
-    return open_media(env, source, size, gl, hw);
 }
 
 static int update_player(JNIEnv *env, struct proof *proof) {
@@ -210,29 +192,6 @@ static int update_player(JNIEnv *env, struct proof *proof) {
         }
     }
     return !!(mpv_render_context_update(proof->render) & MPV_RENDER_UPDATE_FRAME);
-}
-
-int nahhasio_gl_frame(JNIEnv *env, jlong handle, int fbo, int width, int height, int redraw) {
-    struct proof *proof = (struct proof *)(intptr_t)handle;
-    int fresh = update_player(env, proof);
-    if (fresh < 0 || (!fresh && !redraw)) return fresh;
-    const mpv_opengl_fbo target = {.fbo = fbo, .w = width, .h = height};
-    int block = 0;
-    mpv_render_param render[] = {
-        {MPV_RENDER_PARAM_OPENGL_FBO, (void *)&target},
-        {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
-        {MPV_RENDER_PARAM_INVALID, NULL},
-    };
-    int result = mpv_render_context_render(proof->render, render);
-    if (result < 0) {
-        fail(env, mpv_error_string(result));
-        return -1;
-    }
-    return fresh;
-}
-
-char *nahhasio_gl_property(jlong handle, const char *name) {
-    return mpv_get_property_string(((struct proof *)(intptr_t)handle)->player, name);
 }
 
 JNIEXPORT jstring JNICALL Java_io_nahhasio_client_NativeProof_videoInfo(
@@ -332,18 +291,14 @@ JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_seek(
     mpv_command_async(proof->player, 0, command);
 }
 
-void nahhasio_gl_close(JNIEnv *env, jlong handle) {
-    struct proof *proof = (struct proof *)(intptr_t)handle;
-    jobject source = proof ? proof->source : NULL;
-    release(proof);
-    if (source) (*env)->DeleteGlobalRef(env, source);
-}
-
 JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_close(
     JNIEnv *env, jobject self, jlong handle
 ) {
     (void)self;
-    nahhasio_gl_close(env, handle);
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    jobject source = proof ? proof->source : NULL;
+    release(proof);
+    if (source) (*env)->DeleteGlobalRef(env, source);
 }
 
 JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_control(

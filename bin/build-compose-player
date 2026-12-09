@@ -2,14 +2,8 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-sources=("$root/apps/client/src/desktopMain/native/playback_proof.c")
-modules=(mpv)
-if [[ ${2:-} == --window ]]; then
-  sources+=("$root/apps/client/src/desktopMain/native/playback_gl_window.c")
-  modules+=(glfw3 gl)
-fi
 cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared \
   -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
-  $(pkg-config --cflags "${modules[@]}") "${sources[@]}" \
-  $(pkg-config --libs "${modules[@]}") -Wl,-rpath,"$(pkg-config --variable=libdir mpv)" \
+  $(pkg-config --cflags mpv) "$root/apps/client/src/desktopMain/native/playback_proof.c" \
+  $(pkg-config --libs mpv) -Wl,-rpath,"$(pkg-config --variable=libdir mpv)" \
   -o "${1:?Output library path is required}"

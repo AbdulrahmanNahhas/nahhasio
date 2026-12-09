@@ -105,6 +105,29 @@ def viewer_contract(document):
     facet_option = schemas["FacetOption"]
     if "entityCreatedAt" not in facet_option["required"]:
         facet_option["properties"].pop("entityCreatedAt", None)
+    contextual = {
+        "name": "Prefer",
+        "in": "header",
+        "description": "Send include=contextual-catalog to include contextual planet and entity metadata.",
+        "schema": {"type": "string"},
+    }
+    # The disposable HTTP fixture verifies both negotiated shapes.
+    for path in ("/api/v1/catalog/filters", "/api/v1/catalog/facets", "/api/v1/works/{id}"):
+        operation = paths[path]["get"]
+        parameters = operation.get("parameters", [])
+        if contextual in parameters:
+            parameters.remove(contextual)
+            if not parameters:
+                del operation["parameters"]
+    for name, fields in {
+        "CatalogPlanet": ("artworkId", "description"),
+        "FacetOption": ("description",),
+        "Planet": ("artworkId",),
+    }.items():
+        schema = schemas[name]
+        for field in fields:
+            if field not in schema["required"]:
+                schema["properties"].pop(field, None)
     installment = schemas["UpcomingInstallment"]
     for optional_addition in ("banner", "summary"):
         if optional_addition not in installment["required"]:

@@ -155,11 +155,6 @@ val niriDesktop = providers.environmentVariable("XDG_CURRENT_DESKTOP").map {
 val reviewRuntime = providers.environmentVariable("NAHHASIO_COMPOSE_REVIEW_RUNTIME")
 val desktopArchive = tasks.named<Jar>("desktopJar").flatMap { it.archiveFile }
 val buildRoot = layout.buildDirectory
-tasks.register<JavaExec>("runGlSurfaceReview") {
-    dependsOn("desktopJar")
-    mainClass.set("io.nahhasio.client.NahhasioGlReview")
-    classpath = files(desktopArchive, configurations.named("desktopRuntimeClasspath"))
-}
 tasks.withType<JavaExec>().configureEach {
     // Hot reload launches the same window, so it needs the same Niri workaround as `run`.
     val launchesClient = name == "run" || this is org.jetbrains.compose.reload.gradle.AbstractComposeHotRun

@@ -1,30 +1,35 @@
 import assert from "node:assert/strict";
 
+import type { ZodType } from "zod";
+
 import {
+  CatalogFiltersSchema,
+  FacetCatalogSchema,
   LoginResponseSchema,
   ServerInfoSchema,
   ServerMediaFilesSchema,
   ServerMediaPageSchema,
   WorkViewerStateSchema,
+  WorkDetailSchema,
 } from "../src/generated.ts";
 
 const origin = process.env.NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN ?? "";
 assert.match(origin, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
 const request = (path: string, init?: RequestInit) =>
   fetch(origin + path, { ...init, redirect: "error", signal: AbortSignal.timeout(10_000) });
-async function json(response: Response, status = 200): Promise<unknown> {
-  assert.equal(response.status, status);
+async function json<T>(response: Response, schema: ZodType<T>): Promise<T> {
+  assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^application\/json\b/);
-  return response.json();
+  return schema.parse(await response.json());
 }
-const info = ServerInfoSchema.parse(await json(await request("/api/v1/server/info")));
+const info = await json(await request("/api/v1/server/info"), ServerInfoSchema);
 assert.equal(info.serverId, "97900000-0000-4000-8000-000000000001");
 assert.equal(info.capabilities?.torrentPlayback, undefined); // Strict older clients see the old shape.
 const torrentInfo = await request("/api/v1/server/info", {
   headers: { Prefer: "include=torrent-playback" },
 });
 assert.match(torrentInfo.headers.get("vary") ?? "", /\bprefer\b/i);
-assert.equal(ServerInfoSchema.parse(await json(torrentInfo)).capabilities?.torrentPlayback, true);
+assert.equal((await json(torrentInfo, ServerInfoSchema)).capabilities?.torrentPlayback, true);
 
 const work = "97100000-0000-4000-8000-000000000001";
 const statePath = `/api/v1/works/${work}/state`;
@@ -32,14 +37,13 @@ const mediaPath = `/api/v1/works/${work}/media`;
 assert.equal((await request(mediaPath)).status, 401);
 
 async function login(email: string) {
-  return LoginResponseSchema.parse(
-    await json(
-      await request("/api/v1/auth/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password: "demo12345" }),
-      }),
-    ),
+  return json(
+    await request("/api/v1/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password: "demo12345" }),
+    }),
+    LoginResponseSchema,
   );
 }
 const member = await login("resume@demo.local");
@@ -85,12 +89,40 @@ try {
       204,
     );
   }
-  const state = WorkViewerStateSchema.parse(await json(await request(statePath, { headers })));
+  const state = await json(await request(statePath, { headers }), WorkViewerStateSchema);
   assert.equal(state.workId, work);
+
+  for (const contextual of [false, true]) {
+    const catalogHeaders = contextual
+      ? { ...headers, Prefer: "include=contextual-catalog" }
+      : headers;
+    async function catalog<T>(path: string, schema: ZodType<T>) {
+      const response = await request(path, { headers: catalogHeaders });
+      assert.match(response.headers.get("vary") ?? "", /\bprefer\b/i);
+      return json(response, schema);
+    }
+    const filters = await catalog("/api/v1/catalog/filters", CatalogFiltersSchema);
+    assert.ok(filters.planets.length > 0);
+    for (const planet of filters.planets) {
+      assert.equal(Object.hasOwn(planet, "artworkId"), contextual);
+      assert.equal(Object.hasOwn(planet, "description"), contextual);
+    }
+    const detail = await catalog(`/api/v1/works/${work}`, WorkDetailSchema);
+    assert.ok(detail.planets.length > 0);
+    for (const planet of detail.planets) {
+      assert.equal(Object.hasOwn(planet, "artworkId"), contextual);
+    }
+    const facets = await catalog("/api/v1/catalog/facets", FacetCatalogSchema);
+    const studios = facets.groups.find((group) => group.key === "studios")?.options ?? [];
+    assert.ok(studios.length > 0);
+    for (const studio of studios) {
+      assert.equal(Object.hasOwn(studio, "description"), contextual);
+    }
+  }
 
   const response = await request(`${mediaPath}?fixture=viewer-contract-query-marker`, { headers });
   assert.match(response.headers.get("cache-control") ?? "", /\bno-store\b/);
-  const files = ServerMediaFilesSchema.parse(await json(response));
+  const files = await json(response, ServerMediaFilesSchema);
   assert.ok(files.length > 0);
   for (const file of files) {
     assert.equal(file.workId, work);
@@ -114,8 +146,9 @@ try {
 const admin = await login("admin@demo.local");
 const adminHeaders = { Authorization: `Bearer ${admin.token}` };
 try {
-  const { items } = ServerMediaPageSchema.parse(
-    await json(await request(`/api/v1/admin/media?workId=${work}`, { headers: adminHeaders })),
+  const { items } = await json(
+    await request(`/api/v1/admin/media?workId=${work}`, { headers: adminHeaders }),
+    ServerMediaPageSchema,
   );
   const file = items.find((item) => item.byteSize === 10);
   assert.ok(file);

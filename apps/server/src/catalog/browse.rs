@@ -2,7 +2,7 @@
 use super::{ApiError, ApiResult, queries, tracking};
 use crate::auth::User;
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::{
     Extension, Json,
     extract::{Query, State},
@@ -305,16 +305,7 @@ pub(super) async fn browse(
 ) -> ApiResult<impl IntoResponse> {
     let (page, size, view, privacy, order, filters) = input.validated()?;
     // Older strict clients cannot decode an additional field in this projection.
-    let include_banner = headers
-        .get_all("prefer")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .any(|value| {
-            value
-                .trim()
-                .eq_ignore_ascii_case("include=installment-banner")
-        });
+    let include_banner = super::prefers(&headers, "include=installment-banner");
     let installment_artwork = if include_banner {
         format!(
             " || case when unit_id is null then '{{}}'::jsonb else jsonb_build_object('installment',(entry->'installment') || jsonb_build_object('banner',(select {} from media_asset_assignments m join media_assets a on a.id=m.asset_id where m.installment_id=expanded.unit_id and m.role='banner' and m.is_primary))) end",
@@ -397,7 +388,11 @@ fn entity_artwork() -> &'static str {
     "case when key in ('contributors','studios') then (select m.asset_id from media_asset_assignments m join media_assets a on a.id=m.asset_id where m.entity_id::text=value and m.role in ('profile','logo') and a.mime_type in ('image/png','image/jpeg','image/webp','image/gif','image/avif') order by case when key='contributors' and m.role='profile' or key='studios' and m.role='logo' then 0 else 1 end,m.is_primary desc,m.id limit 1) else null end"
 }
 
-fn options_sql(is_admin: bool, include_entity_created_at: bool) -> String {
+fn options_sql(
+    is_admin: bool,
+    include_entity_created_at: bool,
+    include_description: bool,
+) -> String {
     let base = base(is_admin, Projection::Facets);
     let groups=facets().iter().map(|(key,label,_)|format!("select '{key}' key,'{label}' label,value,count(*)::bigint count from base cross join lateral jsonb_array_elements_text(facts->'{key}') v(value) group by value")).collect::<Vec<_>>().join(" union all ");
     let labels = r#"case
@@ -440,10 +435,13 @@ else value end"#;
     } else {
         "'{}'::jsonb"
     };
-    let entity_description =
-        "(select e.description from entities e where e.id::text=labelled.value)";
+    let entity_description = if include_description {
+        "(select jsonb_build_object('description', e.description) from entities e where e.id::text=labelled.value) || "
+    } else {
+        ""
+    };
     format!(
-        "with base as ({base}), options as ({groups}), labelled as (select *,{labels} display from options), grouped as(select key,label,jsonb_agg(jsonb_build_object('value',value,'label',display,'searchTerms',({search_terms}),'count',count,'artworkId',({artwork})) || case when key in ('studios','contributors') then {entity_metadata} || jsonb_build_object('description',({entity_description}),'languages',coalesce((select jsonb_agg(distinct language order by language) from contributions c cross join lateral unnest(c.languages) language where c.entity_id::text=labelled.value and exists(select 1 from base b where b.id=c.title_id)),'[]'::jsonb),'roles',coalesce((select jsonb_agg(jsonb_build_object('value',role_slug,'label',role_label,'languages',languages) order by role_label,role_slug) from (select r.slug role_slug,coalesce(nullif(r.label_ar,''),r.label_en,r.slug) role_label,coalesce((select jsonb_agg(distinct language order by language) from contributions x cross join lateral unnest(x.languages) language where x.entity_id=c.entity_id and x.role_id=c.role_id and exists(select 1 from base b where b.id=x.title_id)),'[]'::jsonb) languages from contributions c join roles r on r.id=c.role_id where c.entity_id::text=labelled.value and exists(select 1 from base b where b.id=c.title_id) group by r.slug,r.label_ar,r.label_en,c.entity_id,c.role_id) entity_roles),'[]'::jsonb)) else '{{}}'::jsonb end order by count desc,value) options from labelled group by key,label) select jsonb_build_object('groups',coalesce((select jsonb_agg(jsonb_build_object('key',key,'label',label,'options',options) order by key) from grouped),'[]'::jsonb),'yearMin',(select min(catalog_year) from base),'yearMax',(select max(catalog_year) from base))",
+        "with base as ({base}), options as ({groups}), labelled as (select *,{labels} display from options), grouped as(select key,label,jsonb_agg(jsonb_build_object('value',value,'label',display,'searchTerms',({search_terms}),'count',count,'artworkId',({artwork})) || case when key in ('studios','contributors') then {entity_metadata} || {entity_description}jsonb_build_object('languages',coalesce((select jsonb_agg(distinct language order by language) from contributions c cross join lateral unnest(c.languages) language where c.entity_id::text=labelled.value and exists(select 1 from base b where b.id=c.title_id)),'[]'::jsonb),'roles',coalesce((select jsonb_agg(jsonb_build_object('value',role_slug,'label',role_label,'languages',languages) order by role_label,role_slug) from (select r.slug role_slug,coalesce(nullif(r.label_ar,''),r.label_en,r.slug) role_label,coalesce((select jsonb_agg(distinct language order by language) from contributions x cross join lateral unnest(x.languages) language where x.entity_id=c.entity_id and x.role_id=c.role_id and exists(select 1 from base b where b.id=x.title_id)),'[]'::jsonb) languages from contributions c join roles r on r.id=c.role_id where c.entity_id::text=labelled.value and exists(select 1 from base b where b.id=c.title_id) group by r.slug,r.label_ar,r.label_en,c.entity_id,c.role_id) entity_roles),'[]'::jsonb)) else '{{}}'::jsonb end order by count desc,value) options from labelled group by key,label) select jsonb_build_object('groups',coalesce((select jsonb_agg(jsonb_build_object('key',key,'label',label,'options',options) order by key) from grouped),'[]'::jsonb),'yearMin',(select min(catalog_year) from base),'yearMax',(select max(catalog_year) from base))",
     )
 }
 
@@ -451,16 +449,21 @@ pub(super) async fn options(
     State(pool): State<PgPool>,
     Extension(user): Extension<User>,
     Query(input): Query<Input>,
-) -> ApiResult<Json<Value>> {
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let (_, _, view, privacy, _, _) = input.validated()?;
-    let query = options_sql(user.is_admin, input.sort.as_deref() == Some("added-desc"));
+    let query = options_sql(
+        user.is_admin,
+        input.sort.as_deref() == Some("added-desc"),
+        super::contextual_catalog(&headers),
+    );
     let value = sqlx::query_scalar::<_, SqlJson<Value>>(AssertSqlSafe(query))
         .bind(user.id)
         .bind(view)
         .bind(privacy)
         .fetch_one(&pool)
         .await?;
-    Ok(Json(value.0))
+    Ok(super::negotiated_catalog(value.0))
 }
 #[cfg(test)]
 mod tests {
@@ -478,7 +481,7 @@ mod tests {
 
     #[test]
     fn facets_do_not_materialize_page_payloads() {
-        let sql = options_sql(false, false);
+        let sql = options_sql(false, false, false);
         assert!(!sql.contains("'episodeCount'"));
         assert!(!sql.contains("'watchProgress'"));
         assert!(!sql.contains("main_studio"));

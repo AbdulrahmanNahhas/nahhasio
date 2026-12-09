@@ -16,7 +16,7 @@ mod viewer_state;
 use axum::{
     Json, Router,
     extract::{Path, Query, State, rejection::QueryRejection},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header::VARY},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -67,6 +67,23 @@ impl From<sqlx::Error> for ApiError {
     }
 }
 type ApiResult<T> = Result<T, ApiError>;
+
+fn prefers(headers: &HeaderMap, preference: &str) -> bool {
+    headers
+        .get_all("prefer")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|value| value.trim().eq_ignore_ascii_case(preference))
+}
+
+fn contextual_catalog(headers: &HeaderMap) -> bool {
+    prefers(headers, "include=contextual-catalog")
+}
+
+fn negotiated_catalog(value: Value) -> Response {
+    ([(VARY, "Prefer")], Json(value)).into_response()
+}
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -164,31 +181,51 @@ pub(crate) fn validate_id(id: &str) -> ApiResult<()> {
     Ok(())
 }
 
-async fn work(State(pool): State<PgPool>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn work(
+    State(pool): State<PgPool>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     validate_id(&id)?;
+    let artwork = if contextual_catalog(&headers) {
+        format!(
+            " || jsonb_build_object('artworkId', {})",
+            nahhasio_catalog::planets::ARTWORK
+        )
+    } else {
+        String::new()
+    };
     let query = format!(
         "select {summary} || ({detail}) from titles t where t.id=$1::uuid",
         summary = queries::summary(),
-        detail = queries::DETAIL.replace("PLANET_ARTWORK", nahhasio_catalog::planets::ARTWORK)
+        detail = queries::DETAIL.replace("PLANET_ARTWORK", &artwork),
     );
     let value = sqlx::query_scalar::<_, SqlJson<Value>>(AssertSqlSafe(query))
         .bind(id)
         .fetch_optional(&pool)
         .await?
         .ok_or(ApiError(StatusCode::NOT_FOUND, "Work not found"))?;
-    Ok(Json(value.0))
+    Ok(negotiated_catalog(value.0))
 }
 
-async fn filters(State(pool): State<PgPool>) -> ApiResult<Json<Value>> {
+async fn filters(State(pool): State<PgPool>, headers: HeaderMap) -> ApiResult<Response> {
+    let extra = if contextual_catalog(&headers) {
+        format!(
+            " || jsonb_build_object('description', p.description, 'artworkId', {})",
+            nahhasio_catalog::planets::ARTWORK
+        )
+    } else {
+        String::new()
+    };
     let sql = r#"select jsonb_build_object(
 'genres',coalesce((select jsonb_agg(jsonb_build_object('id',id,'slug',slug,'labelEn',label_en,'labelAr',label_ar,'descriptionEn',description_en,'descriptionAr',description_ar) order by position,slug) from genres where is_active),'[]'::jsonb),
 'formats',jsonb_build_array('animated','live-action'),'audiences',jsonb_build_array('general','teen','young-adult','adult'),'statuses',jsonb_build_array('announced','airing','completed','unknown'),
-'planets',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'slug',p.slug,'nameAr',p.name_ar,'nameEn',p.name_en,'description',p.description,'artworkId',PLANET_ARTWORK,'icon',p.icon,'primaryColor',p.primary_color,'secondaryColor',p.secondary_color,'count',(select count(*) from title_planets tp join titles t on t.id=tp.title_id where tp.planet_id=p.id and not t.is_private and t.workflow_status in ('draft','published'))) order by p.display_order,p.id) from planets p where p.is_active),'[]'::jsonb),
-'yearMin',(select min(release_year) from titles where not is_private and workflow_status in ('draft','published')),'yearMax',(select max(release_year) from titles where not is_private and workflow_status in ('draft','published')))"#.replace("PLANET_ARTWORK", nahhasio_catalog::planets::ARTWORK);
+'planets',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'slug',p.slug,'nameAr',p.name_ar,'nameEn',p.name_en,'icon',p.icon,'primaryColor',p.primary_color,'secondaryColor',p.secondary_color,'count',(select count(*) from title_planets tp join titles t on t.id=tp.title_id where tp.planet_id=p.id and not t.is_private and t.workflow_status in ('draft','published'))) PLANET_EXTRA order by p.display_order,p.id) from planets p where p.is_active),'[]'::jsonb),
+'yearMin',(select min(release_year) from titles where not is_private and workflow_status in ('draft','published')),'yearMax',(select max(release_year) from titles where not is_private and workflow_status in ('draft','published')))"#.replace("PLANET_EXTRA", &extra);
     let value = sqlx::query_scalar::<_, SqlJson<Value>>(AssertSqlSafe(sql))
         .fetch_one(&pool)
         .await?;
-    Ok(Json(value.0))
+    Ok(negotiated_catalog(value.0))
 }
 
 #[cfg(test)]

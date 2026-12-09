@@ -58,7 +58,7 @@ async fn postgres_transaction_and_migration_acceptance() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    migrations::apply(&mut tx, &history)
+    migrations::apply(&mut tx, &history[..4])
         .await
         .expect("additive language migration preserves an existing catalog");
     let after: serde_json::Value =
@@ -84,6 +84,48 @@ async fn postgres_transaction_and_migration_acceptance() {
     .await
     .unwrap();
     assert_eq!(aggregate, vec!["ar", "en"]);
+    // Rehearse a populated 0003 before 0004. A rollback must restore the
+    // assignment, not merely leave the image row in the library.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(
+        "insert into media_assets(id,path,sha256,mime_type,byte_size,width,height,original_filename)
+           values('e3000000-0000-4000-8000-000000000001','/media/fixture.png',repeat('a',64),'image/png',1,1,1,'fixture.png');
+         insert into entities(kind,name,sort_name,artwork_asset_id,context_metadata)
+           values('person','Fixture Person','Fixture Person','e3000000-0000-4000-8000-000000000001','{\"kept\":true}');
+         insert into planets(slug,name_ar,icon,primary_color,secondary_color,artwork_asset_id)
+           values('fixture-planet','كوكب','🪐','#112233','#445566','e3000000-0000-4000-8000-000000000001')",
+    ))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("savepoint populated_0003")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    migrations::apply(&mut tx, &history).await.unwrap();
+    let derived: (bool, bool, bool) = sqlx::query_as(
+        "select
+            exists(select 1 from media_assets where id='e3000000-0000-4000-8000-000000000001'),
+            exists(select 1 from entities where context_metadata='{\"kept\":true}'),
+            exists(select 1 from information_schema.columns where table_schema='public'
+                and table_name in ('entities','planets') and column_name='artwork_asset_id')",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(derived, (true, true, false));
+    sqlx::query("rollback to savepoint populated_0003")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let restored: (bool, bool) = sqlx::query_as(
+        "select
+            exists(select 1 from entities where artwork_asset_id='e3000000-0000-4000-8000-000000000001'),
+            exists(select 1 from planets where artwork_asset_id='e3000000-0000-4000-8000-000000000001')",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(restored, (true, true));
     tx.rollback().await.unwrap();
     assert!(
         sqlx::query_scalar::<_, bool>("select to_regclass('drizzle.__drizzle_migrations') is null")

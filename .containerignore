@@ -25,3 +25,9 @@ catalog-lists
 **/.playwright-build
 **/*.pem
 **/*.key
+.beads*
+.aws
+.tmp
+**/.gradle
+**/build
+**/core.*

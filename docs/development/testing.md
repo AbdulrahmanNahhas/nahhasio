@@ -78,13 +78,11 @@ fixture bridge; they do not certify native HTTP, GTK input, WebKit rendering or 
 The root `pnpm test:e2e` runs these same Linux UI browser fixtures.
 Use Chromium supplied by devenv (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`); do not download browsers.
 
-The client Playwright config uses port **23110** and reuses an existing server outside CI.
-Know whether that is Vite dev or a freshly built preview. Never count a stale preview as
-verification of current source. CI disables reuse and needs the port free; stop only your own
-server, or obtain permission before stopping a shared development process.
-While someone reviews the live development UI, set `NAHHASIO_UI_TEST_PORT=23113` for fixture
-tests to build and use an independent preview. Browser development/remote-adapter tests still
-require their exact approved origin on port 23110.
+Browser fixtures build an independent preview on **23111** and refuse to reuse a listener.
+Set `NAHHASIO_UI_TEST_PORT` if another fixture run owns that port. The separate explicit
+`NAHHASIO_BROWSER_DEVELOPMENT_TEST=1` mode uses the Vite adapter's fixed origin on **23110**
+and can reuse its development listener locally. Use that mode only with the approved disposable
+demo API; ordinary browser fixtures do not need a catalog server.
 `tests/episode-media.spec.ts` covers the canonical work/episode workspace at desktop and narrow
 widths: file states, multiple copies, restore, mixed-season availability, movies, draft attachment
 guards and focus restoration. `bin/test-server-media` checks these summaries against disposable
@@ -442,8 +440,8 @@ subtitles, resize and fullscreen.
 
 The November 6 review adds `episode-media.spec.ts` (six file states, focus restoration, mixed
 seasons, unsaved-episode guards and language inheritance) and `media-tour.spec.ts` (folder/upload/
-YouTube mapping, jobs, saved works, videos and storage). Set `NAHHASIO_UI_TEST_PORT=23113` while
-reviewing the interactive local UI. Visual screenshots use the real local catalog, not test
+YouTube mapping, jobs, saved works, videos and storage). Use the independent fixture preview
+for those tests. Visual screenshots use the real local catalog, not test
 fixtures. The disposable media runner also restarts the worker with an expired
 verification lease after upload publication and verifies redundant staging cleanup. Permanent
 purge retains history while leaving active inventory, coverage and missing-file counts. The catalog

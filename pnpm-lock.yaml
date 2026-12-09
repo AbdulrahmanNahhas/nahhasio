@@ -214,9 +214,6 @@ importers:
       '@nahhasio/api-contract':
         specifier: workspace:*
         version: link:../../../packages/api-contract
-      '@shadcn/react':
-        specifier: ^0.3.1
-        version: 0.3.1(@types/react@19.3.3)(react@19.3.1)
       '@tanstack/react-query':
         specifier: ^5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
@@ -241,9 +238,6 @@ importers:
       cn:
         specifier: ^0.5.2
         version: 0.5.2
-      date-fns:
-        specifier: ^4.4.0
-        version: 4.4.0
       lucide-react:
         specifier: ^1.79.0
         version: 1.79.0(@types/react@19.3.3)(react@19.3.1)
@@ -1958,17 +1952,6 @@ packages:
       '@typescript-eslint/parser':
         optional: true
       eslint:
-        optional: true
-
-  '@shadcn/react@0.3.1':
-    resolution: {integrity: sha512-2gOR0HDMtWeRsCZfNDaU0YDFdgH3zsDQ6lz67Fv/y/qjY9y+R8kJqAn6q56phqv7/zHi0wqURjntrNO9zL7vnQ==}
-    peerDependencies:
-      '@types/react': '>=19'
-      react: '>=19'
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-      react:
         optional: true
 
   '@shadcn/registry@0.2.2':
@@ -5034,11 +5017,6 @@ snapshots:
     optionalDependencies:
       oxc-parser: 0.148.0
 
-  '@shadcn/react@0.3.1(@types/react@19.3.3)(react@19.3.1)':
-    optionalDependencies:
-      '@types/react': 19.3.3
-      react: 19.3.1
-
   '@shadcn/registry@0.2.2':
     dependencies:
       '@babel/core': 7.29.13
@@ -5645,7 +5623,8 @@ snapshots:
 
   d3-timer@3.0.2: {}
 
-  date-fns@4.4.0: {}
+  date-fns@4.4.0:
+    optional: true
 
   debounce-fn@4.0.0:
     dependencies:

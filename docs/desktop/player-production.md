@@ -88,37 +88,14 @@ established native HDR, cross-vendor window acceptance, or installed Flatpak beh
    and use the real local catalog for visual review. Designer reviews layout and behavior;
    engineering signs off on video, subtitles, media state and presentation metrics.
 
-## Opt-in GLFW window candidate
+## Windowed GPU experiment
 
-The commands and measurements below describe the isolated GLFW snapshot. The current checkout
-has a conflicting GTK window source alongside the GLFW build flags; reconcile the source,
-build and launch entry point before using the commands from the main checkout.
-
-`devenv --profile compose shell -- bash bin/nahhasio-compose-gl-review /absolute/path/to/video.mkv`
-starts the local review host; it does not change the default viewer renderer or open a catalog.
-Use a permitted local video with embedded subtitle tracks, or losslessly mux the reference
-subtitles before comparing both apps. Set `NAHHASIO_RENDER_REVIEW_BACKEND=wayland` or `x11` to
-choose an explicit backend, and `NAHHASIO_RENDER_REVIEW_HWDEC=no` to test software decoding.
-
-The candidate uses GLFW/EGL on Linux rather than embedding another application's X11 child.
-The host provides the current GL function table to libmpv and Skia; both render in order to the
-same framebuffer at its physical dimensions. Compose reuses the viewer's chrome without its
-opaque backing. Decoding can use driver-neutral copy-back or fall back to software. The video
-does not pass through a JVM pixel array; readback occurs only in opt-in pixel tests. The
-current review target is SDR sRGB, not native HDR output.
-
-The GTK4 host trial was rejected because GTK3 symbols loaded in the JVM resolved GTK4 calls.
-Skiko's default GL interface also did not attach to the native EGL context. Its explicit GL
-interface resolved that failure, without a Skiko fork. Compose's scene API is pinned but
-internal: check input, accessibility and lifecycle when updating it. The review host is a
-local-file candidate; it is not the final viewer host or the installed Flatpak.
-
-`devenv --profile compose shell -- bash bin/test-compose-gl-window wayland text` checks
-1080p SDR and bilingual text subtitle pixels. Use `x11 ass` for the authored ASS case and
-`wayland hdr` for the tagged 4K HDR-to-SDR case. These isolated automated assets are not
-visual review material. The timed modes exercise fullscreen/restore and a seek, and log
-host swap intervals and mpv's video-output and decoder drop counters. Swap return times
-are not compositor presentation or scan-out timestamps.
+The isolated GLFW/EGL experiment below is historical. The committed diagnostic had a different
+GTK4 host, mismatched build flags and no JVM entry point. Aligning the flags and JVM entry point
+reproduced a native crash: the JVM resolved GTK4's `gtk_init_check` call to GTK3. The rejected
+diagnostic and its launch scripts were removed. The software player and the separate
+[headless OpenGL probe](../development/testing.md#compose-and-server-contract-gates) are supported
+development checks. `nah-gpu` tracks a new windowed proof, not a change to the software fallback.
 
 ### Shadow development checkpoint — 2026-12-06
 
