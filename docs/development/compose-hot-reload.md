@@ -18,8 +18,11 @@ desktop tests, and packaged runs do not apply the Hot Reload plugin.
 
    The launcher uses the existing native player builder. Sign in by hand with the local account
    if needed; don't pass credentials through MCP or include them in captures or logs.
-3. The [project OpenCode V2 configuration](../../opencode.json) starts JetBrains' local stdio server.
-   Use Rune's MCP status or `opencode mcp list`; use `/reload` if the config did not appear.
+
+3. Enable `compose-hot-reload` in Rune's MCP menu for the UI session, or override `disabled`
+   to `false` in local OpenCode configuration. The [project config](../../opencode.json)
+   keeps it disabled by default so regular sessions do not start Gradle. Check Rune's MCP
+   status or `opencode mcp list`; use `/reload` if the config did not appear.
    No service restart is normally needed. In Code Mode, discover the tools by searching for
    `compose-hot-reload`. Check `status` and `list_windows`, then pass the returned window ID
    to window tools. An MCP connection alone does not mean the app is connected.

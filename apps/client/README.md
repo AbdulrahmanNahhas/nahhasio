@@ -61,7 +61,7 @@ acceptance are separate.
 
 Sign-in verifies the saved library UUID again before sending credentials. The access token lives in
 memory for the open session. Sign-out clears catalog data and revokes that session on the server
-when reachable. Restarting requires sign-in again. Remembered profiles and offline progress replay are later viewer slices. Administration stays in GTK/React until the separate [admin website](../../docs/project/catalog-admin-plan.md#admin-website-cutover) is accepted.
+when reachable. Restarting requires sign-in again. Remembered profiles and offline progress replay are later viewer slices. Comprehensive administration stays in GTK/React, with contextual Artwork Studio in Compose, until the separate [admin website](../../docs/project/catalog-admin-plan.md#admin-website-cutover) is accepted.
 
 Home shows featured works, recent releases, personalized viewing and episode shelves,
 recommendations and upcoming releases. Its continuation shelf shows episodes only for now.
@@ -71,7 +71,7 @@ Shift+F10 action overlay as posters. Opening a resume item selects the exact epi
 and supplies its saved position when you choose Play. Online catalog playback periodically
 saves its position to the account and submits the latest sample on leaving playback. Concurrent
 server edits are not overwritten. Standalone local files have no catalog target, and offline
-progress replay is not wired. Planets, awards, studios and people are labeled as coming soon.
+progress replay is not wired. Planets, Studios and People have directory and detail routes. The full awards workflow is pending.
 
 To try linked-file playback in the Linux development client, launch with the libmpv adapter:
 

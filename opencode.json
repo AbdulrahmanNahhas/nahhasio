@@ -4,6 +4,7 @@
     "servers": {
       "compose-hot-reload": {
         "type": "local",
+        "disabled": true,
         "command": ["bash", "bin/nahhasio-compose-mcp"],
         "cwd": ".",
         "protocol": "legacy",

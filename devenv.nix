@@ -36,6 +36,7 @@
   env.NAHHASIO_CONFIG_ROOT = "${config.devenv.root}/data/development-local/demo/server-config";
 
   packages = with pkgs; [
+    beads # Original bd, pinned by devenv.lock.
     typos
     pkg-config
     openssl
@@ -141,14 +142,8 @@
     };
   };
 
-  enterShell = ''
-    python3 "${config.devenv.root}/bin/nahhasio-clean" --maintain
-    echo "Nahhasio environment ready"
-    echo "Local development: devenv up (PostgreSQL -> Rust API -> GTK client)"
-    echo "Live development: devenv --profile dev up (backend + Vite + GTK desktop)"
-    echo "Built desktop: devenv up client"
-    echo "React review: devenv --profile browser up (persistent local catalog + Vite, no GTK)"
-    echo "Compose review: devenv --profile compose shell -- nahhasio-compose-local"
+  scripts.nahhasio-tasks.exec = ''
+    exec bash "${config.devenv.root}/bin/nahhasio-tasks" "$@"
   '';
 
   profiles.browser.module = {
@@ -180,7 +175,6 @@
       pkgs.gradle_9
       pkgs.util-linux
       pkgs.libglvnd.dev
-      pkgs.glfw
     ];
     env.JAVA_HOME = "${pkgs.jdk21}/lib/openjdk";
     # Development-only runtime for Compose Hot Reload; never packaged.

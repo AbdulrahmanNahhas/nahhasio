@@ -1,6 +1,6 @@
 ---
 name: nahhasio-db
-description: Inspect or change Nahhasio catalog records using the PostgreSQL operator or authorized family-server workflow. Use for catalog queries, reports, whole-work imports, artwork assignments, and record verification.
+description: Query or edit Nahhasio catalog records with the local operator or authorized HTTPS workflow.
 ---
 
 # Operate on the Nahhasio catalog

@@ -48,8 +48,7 @@ same explicit prerelease version for both UI SDK packages. pnpm's default releas
 defer freshly published versions. Keep Node type
 dependencies on the declared Node major and review Cargo major upgrades separately. Review and
 commit the changed manifests and lockfiles together after running the relevant
-[checks](testing.md). The [vendor skill refresh](agent-playbook.md#refresh-a-vendor-skill) is a
-separate step. UI SDK's installed documentation follows the installed package version.
+[checks](testing.md). UI SDK's installed documentation follows the installed package version.
 
 ## Repository map
 
@@ -466,9 +465,10 @@ Keep generated storage under control with `python3 bin/nahhasio-clean` (preview)
 This removes Rust/Flatpak output, downloaded project-local SDKs, old test captures and disposable
 shell caches. Dependencies in `node_modules`, databases, backups, artwork, device state and Git
 history are preserved. The next native/package build must regenerate output and download SDKs.
-Devenv shell entry prunes old cached shell evaluations (keeping four) and warns when generated
-directories exceed their budgets. Rust incremental snapshots are disabled to avoid their previous
-multi-gigabyte growth. These warnings are not a hard disk quota; clean after packaging/testing.
+Use `python3 bin/nahhasio-clean --build-only` to size only Rust and browser-test output.
+Add `--apply` once those jobs stop. It leaves Flatpak, backups, databases and the tracker alone.
+Shell entry does not prune caches. Run `python3 bin/nahhasio-clean --maintain` explicitly if
+you want to prune old shell evaluations and see size warnings.
 
 ```sh
 devenv shell -- pnpm check

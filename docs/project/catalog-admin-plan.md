@@ -99,8 +99,7 @@ Start with one film, then add a multi-season series and a special. Verify missin
 ambiguous credits, a curated-work refresh and a stale review. The
 [provider plan](provider-plan.md#server-reliability-and-maintainability) owns upstream retries,
 quotas and caching. Use controlled fixtures before recording live-provider acceptance.
-See [NH-06](roadmap.md#06-complete-work-structure-bulk-and-json-editors)
-and [NH-08](roadmap.md#08-provider-configuration-and-metadata-imports).
+See the [private tracker](../development/tracker.md) for the retained NH-06 and NH-08 inventory.
 
 ### Poster, banner, and logo ownership
 

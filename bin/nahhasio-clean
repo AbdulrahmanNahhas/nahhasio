@@ -39,6 +39,7 @@ OUTPUTS = (
     "apps/linux/ui/test-results",
     "apps/linux/ui/playwright-report",
 )
+BUILD_OUTPUTS = ("target", "apps/linux/ui/.playwright-build")
 
 
 def safe_path(relative):
@@ -92,22 +93,35 @@ def main():
         action="store_true",
         help="prune old shell evaluations and warn about large build output",
     )
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
         "--cache-only",
         action="store_true",
         help="limit the preview or deletion to caches; keep build artifacts, SDKs and reports",
     )
+    selection.add_argument(
+        "--build-only",
+        action="store_true",
+        help="select only Rust and browser-test build output",
+    )
     args = parser.parse_args()
-    if args.maintain and args.cache_only:
-        parser.error("--cache-only cannot be combined with --maintain")
+    if args.maintain and (args.cache_only or args.build_only):
+        parser.error("--maintain cannot be combined with a path selection")
 
     tracked = (
         subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"])
         .decode()
         .split("\0")
     )
-    caches = [safe_path(p.relative_to(ROOT)) for p in shell_caches()]
-    outputs = () if args.maintain else CACHES if args.cache_only else OUTPUTS + CACHES
+    caches = [] if args.build_only else [safe_path(p.relative_to(ROOT)) for p in shell_caches()]
+    if args.maintain:
+        outputs = ()
+    elif args.build_only:
+        outputs = BUILD_OUTPUTS
+    elif args.cache_only:
+        outputs = CACHES
+    else:
+        outputs = OUTPUTS + CACHES
     paths = [
         safe_path(p) for p in outputs if (ROOT / p).exists() or (ROOT / p).is_symlink()
     ]
@@ -130,11 +144,20 @@ def main():
                     print(
                         f"Storage warning: {relative} exceeds {limit} GiB; review python3 bin/nahhasio-clean before deleting outputs"
                     )
+    if not (args.apply or args.maintain) and candidates:
+        sizes = subprocess.check_output(
+            ["du", "-s", "-x", "-B1", "--", *map(str, candidates)],
+            text=True,
+        )
+        total = 0
+        for line in sizes.splitlines():
+            size, path = line.split("\t", 1)
+            total += int(size)
+            print(f"{int(size) / 1024**2:10.1f} MiB  {Path(path).relative_to(ROOT)}")
+        print(f"{total / 1024**3:.2f} GiB attributed; actual filesystem recovery may differ.")
     for path in candidates:
         if args.apply or args.maintain:
             remove(path)
-        elif path not in caches:
-            print(f"Would remove {path.relative_to(ROOT)}")
     print(
         f"{'Removed' if args.apply or args.maintain else 'Would remove'} {len(candidates)} generated paths (including {len(caches)} old shell evaluations)."
     )

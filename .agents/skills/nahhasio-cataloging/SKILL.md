@@ -1,6 +1,6 @@
 ---
 name: nahhasio-cataloging
-description: Add or review stored Nahhasio editorial fields. Use for installment scores, audience and risk classification, Arabic content warnings and analysis, or the editorial metadata of a new work.
+description: Write or review stored Nahhasio scores, classifications, Arabic warnings, or editorial metadata.
 ---
 
 # Catalog a work

@@ -18,7 +18,6 @@
     "docs/archive/**",
     "migration-report.json",
     "pnpm-lock.yaml",
-    "skills-lock.json",
     "target/**",
     "apps/linux/ui/src/routeTree.gen.ts",
   ],

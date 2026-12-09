@@ -1,8 +1,8 @@
 # Nahhasio 0.2.0 feature and technology inventory
 
 [Documentation index](../README.md) · [Current behavior](../desktop/behavior.md) ·
-[Feature checklist](features.md) · [Delivery through 0.2.5](0.2x-plan.md) ·
-[Unassigned roadmap](roadmap.md#future-work-promote-selectively)
+[Feature checklist](features.md) · [Release policy](0.2x-plan.md) ·
+[Private tracker](../development/tracker.md)
 
 Source inventory reviewed on 2026-11-29 against the 0.2.0 checkout at `feb334b` and its
 working tree. This is a product-level inventory. For specific controls and known limitations use
@@ -116,5 +116,4 @@ Major planned items are navigation placement and compact modes, the fourth store
 provider-assisted initial catalog drafts and schedule refresh, scoped operator CLI, separate
 account-synced My Library/Home, external tracking and Direct Watch, server-enforced restricted
 catalogs, private remote browsing, and Android. See the
-[delivery through 0.2.5](0.2x-plan.md) and
-[post-0.2.5 roadmap](roadmap.md#after-025) for scope.
+[release policy](0.2x-plan.md) and [active roadmap](roadmap.md) for scope.

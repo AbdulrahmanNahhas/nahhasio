@@ -14,8 +14,7 @@ The [Compose migration](compose-migration.md) owns new client UI work. The curre
 components remain references for reviewed behavior and support work in the existing Linux client.
 Build the new navigation, posters and responsive layouts as Nahhasio Compose components.
 
-For fixes in the active GTK client, use the [UI SDK skill](../../.agents/skills/ui-sdk/SKILL.md)
-and [existing wrappers](../../apps/linux/ui/src/components/ui-sdk). In Compose, carry over
+For fixes in the active GTK client, use the installed UI SDK reference and [existing wrappers](../../apps/linux/ui/src/components/ui-sdk). In Compose, carry over
 reviewed gesture and focus behavior, Arabic typography, artwork layout and visual tokens.
 
 Start with the repeated patterns that make changes expensive today.

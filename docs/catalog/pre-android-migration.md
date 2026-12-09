@@ -49,7 +49,7 @@ semantics from actual audio/video tracks and playback policy. Trace the current
 | Old compatibility fields and dev/recovery paths | Check OpenAPI, generated types, Rust and TypeScript reference tools, importer fixtures, Nix/package workflows and existing backups. A recovery-only consumer is a documented reason to retain a reader even after UI migration.         |
 
 For each candidate record the owner, runtime reader/writer, relationship constraints, row coverage,
-decision, replacement and verification. Keep actionable tasks with the [roadmap IDs](../project/roadmap.md#task-inventory).
+decision, replacement and verification. Keep actionable tasks with the [private tracker](../development/tracker.md).
 Inspect media and artwork on the correct target. Table emptiness or absence from the UI alone
 is insufficient to justify removal.
 

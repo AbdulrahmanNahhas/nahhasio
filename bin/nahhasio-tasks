@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Keep the original bd engine isolated from the source repository and its Git origin.
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+store="$root/.beads-local"
+umask 077
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE BEADS_DIR BEADS_DB BEADS_ACTOR
+export GIT_CEILING_DIRECTORIES="$root" GIT_ALLOW_PROTOCOL=file
+export BD_DISABLE_METRICS=1 BD_DISABLE_EVENT_FLUSH=1
+
+if [[ ${1:-} == init ]]; then
+    [[ $# == 1 ]] || { echo "Usage: nahhasio-tasks init" >&2; exit 2; }
+    mkdir -p "$store"
+    cd "$store"
+    [[ ! -e .beads ]] || { echo "Tracker already initialized; use nahhasio-tasks ready."; exit 0; }
+    bd --sandbox --actor nahhasio-local init --remote= --prefix nah --skip-hooks --skip-agents --non-interactive
+    bd --sandbox config set backup.enabled false
+    bd --sandbox config set export.auto false
+    exit
+fi
+
+if [[ ! -f $store/.beads/metadata.json ]]; then
+    echo "No private tracker in this checkout. See docs/development/tracker.md." >&2
+    exit 1
+fi
+cd "$store"
+if [[ ${1:-} == backup && $# == 1 ]]; then
+    bd --sandbox backup init "$store/backup"
+    exec bd --sandbox backup sync
+fi
+case ${1:-ready} in
+    ready|show|search|list|create|update|close|reopen|dep|graph|count|status|comment|comments|note|history|metrics) ;;
+    *) echo "Unsupported local tracker command; see docs/development/tracker.md." >&2; exit 2 ;;
+esac
+if [[ $# == 0 ]]; then set -- ready; fi
+exec bd --sandbox --actor nahhasio-local "$@"
