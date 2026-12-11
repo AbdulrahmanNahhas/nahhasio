@@ -2,6 +2,7 @@ package io.nahhasio.client
 
 import io.nahhasio.client.api.model.CatalogEntry
 import io.nahhasio.client.api.model.CatalogPage
+import io.nahhasio.client.api.model.FacetGroup
 
 internal enum class BrowseSort(val value: String, val label: String) {
     LatestAvailable("latest-released-desc", "أحدث إصدار متاح"),
@@ -19,6 +20,10 @@ internal enum class BrowseWatch(val value: String?, val label: String) {
 internal enum class BrowseView(val value: String, val label: String, val resultLabel: String) {
     Works("works", "الأعمال", "عمل"),
     Installments("installments", "المواسم والإصدارات", "موسم وإصدار"),
+}
+
+internal enum class BrowsePrivacy(val value: String, val label: String) {
+    Public("public", "العامة فقط"), All("all", "العامة والخاصة"), Private("private", "الخاصة فقط"),
 }
 
 internal enum class BrowseGroup(val value: String?, val label: String) {
@@ -41,7 +46,15 @@ internal enum class BrowseGroup(val value: String?, val label: String) {
     } ?: "غير معروف"
 }
 
-internal data class BrowseFacet(val key: String, val include: List<String> = emptyList(), val exclude: List<String> = emptyList())
+internal data class BrowseFacet(val key: String, val include: List<String> = emptyList(), val exclude: List<String> = emptyList()) {
+    fun selectedOptions(group: FacetGroup?): List<BrowseFacetSelection> {
+        val labels = group?.options.orEmpty().associate { it.value to it.label }
+        return include.map { BrowseFacetSelection(it, labels[it] ?: it, excluded = false) } +
+            exclude.map { BrowseFacetSelection(it, labels[it] ?: it, excluded = true) }
+    }
+}
+
+internal data class BrowseFacetSelection(val value: String, val label: String, val excluded: Boolean)
 
 internal enum class BrowseCriterion(val key: String, val label: String) {
     Story("story", "القصة"), Characters("characters", "الشخصيات"), Depth("depth", "العمق"),
@@ -51,9 +64,13 @@ internal enum class BrowseCriterion(val key: String, val label: String) {
 internal data class BrowseFilters(
     val facets: List<BrowseFacet> = emptyList(), val minimumRating: Int = 0, val maximumRating: Int = 10,
     val minimumScores: Map<BrowseCriterion, Int> = emptyMap(),
+    val yearFrom: Int? = null,
+    val yearTo: Int? = null,
+    val privacy: BrowsePrivacy = BrowsePrivacy.Public,
 ) {
     val ratingCount: Int get() = minimumScores.count { it.value > 0 } + (if (minimumRating > 0 || maximumRating < 10) 1 else 0)
-    val count: Int get() = facets.sumOf { it.include.size + it.exclude.size } + ratingCount
+    val count: Int get() = facets.sumOf { it.include.size + it.exclude.size } + ratingCount +
+        listOfNotNull(yearFrom, yearTo).size + if (privacy != BrowsePrivacy.Public) 1 else 0
 
     fun withScore(criterion: BrowseCriterion, value: Int) =
         copy(minimumScores = if (value <= 0) minimumScores - criterion else minimumScores + (criterion to value.coerceAtMost(10)))
@@ -70,6 +87,8 @@ internal data class BrowseFilters(
         return copy(facets = (facets.filterNot { it.key == key } + next)
             .filter { it.include.isNotEmpty() || it.exclude.isNotEmpty() })
     }
+
+    fun withoutFacet(key: String) = copy(facets = facets.filterNot { it.key == key })
 }
 
 internal enum class BrowseLibrary(val label: String, vararg val facets: BrowseFacet) {
@@ -92,7 +111,13 @@ internal data class BrowseOptions(
     val releasedOnly: Boolean = false,
     val publicOnly: Boolean = false,
     val filters: BrowseFilters = BrowseFilters(),
-)
+) {
+    val fixedFacets: List<BrowseFacet>
+        get() = library.facets.toList() + listOfNotNull(
+            watch.value?.let { BrowseFacet("watchStates", listOf(it)) },
+            BrowseFacet("releaseStates", listOf("released")).takeIf { releasedOnly },
+        )
+}
 
 internal data class BrowseState(
     val query: String = "",

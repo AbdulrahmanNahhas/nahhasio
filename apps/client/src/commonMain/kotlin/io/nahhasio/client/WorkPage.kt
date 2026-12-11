@@ -1,5 +1,24 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.ActionSize
+import io.nahhasio.client.ui.ActionTone
+import io.nahhasio.client.ui.DesignAction
+
+import io.nahhasio.client.ui.ViewerTooltip
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.LocalDetailGlass
+import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
+import io.nahhasio.client.ui.ViewerChoice
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.DesignAnchored
+import io.nahhasio.client.ui.ViewerSurfaceTokens
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.WorkMenuItem
+import io.nahhasio.client.ui.viewerLine
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -198,11 +217,9 @@ private fun workEpisodeColumns(layout: ViewerLayout) = when {
     else -> 2
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EpisodeListBack(back: () -> Unit, label: String) {
-    TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
+    ViewerTooltip(label) {
         WorkIconButton(label, ViewerGlyph.Back, back, Modifier.size(ViewerSurfaceTokens.touchTarget))
     }
 }
@@ -210,6 +227,7 @@ private fun EpisodeListBack(back: () -> Unit, label: String) {
 @Composable
 private fun WorkActionMenu(
     detail: WorkDetail, openSources: (() -> Unit)?, openDetails: () -> Unit, openDownload: () -> Unit, busy: Boolean,
+    isFavorite: Boolean?, toggleFavorite: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     var external by remember { mutableStateOf(false) }
@@ -222,12 +240,16 @@ private fun WorkActionMenu(
         open = false
         if (keyboard) triggerFocus.requestFocus()
     }
-    Box {
-        WorkIconButton("المزيد من الخيارات", ViewerGlyph.More, { external = false; open = true },
-            Modifier.size(workHeroActionHeight).focusRequester(triggerFocus).semantics {
-                stateDescription = if (open) "موسّع" else "مطوي"
-            }, enabled = !busy)
-        ViewerMenu(open, { if (external) external = false else closeMenu() }, Modifier.width(236.dp)) {
+    DesignAnchored(
+        open, { if (it) open = true else if (external) external = false else closeMenu() },
+        minimumWidth = 232.dp,
+        anchor = {
+            WorkIconButton("المزيد من الخيارات", ViewerGlyph.More, { external = false; open = !open },
+                Modifier.size(workHeroActionHeight).focusRequester(triggerFocus).semantics {
+                    stateDescription = if (open) "موسّع" else "مطوي"
+                }, enabled = !busy, active = open)
+        },
+    ) {
             if (open && keyboard) LaunchedEffect(external) {
                 withFrameNanos { }
                 firstItemFocus.requestFocus()
@@ -236,7 +258,7 @@ private fun WorkActionMenu(
                 WorkMenuItem("المصادر الخارجية", ViewerGlyph.Back, modifier = Modifier.focusRequester(firstItemFocus)) {
                     external = false
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = viewerLine)
+                ViewerDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = viewerLine)
                 links.forEach { link ->
                     WorkMenuItem(link.label, ViewerGlyph.Link, trailing = ViewerGlyph.External, iconColor = link.tint) {
                         closeMenu()
@@ -257,12 +279,11 @@ private fun WorkActionMenu(
                     closeMenu()
                     openSources()
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = viewerLine)
+                ViewerDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = viewerLine)
                 WorkMenuItem("تنزيل الفيديو", ViewerGlyph.Download) { closeMenu(); openDownload() }
-                // TODO: Route favorites through the account workflow.
-                WorkMenuItem("إضافة إلى المفضلة", ViewerGlyph.Heart, enabled = false) {}
+                WorkMenuItem(if (isFavorite == true) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                    ViewerGlyph.Heart, enabled = isFavorite != null) { closeMenu(); toggleFavorite() }
             }
-        }
     }
 }
 
@@ -314,14 +335,17 @@ private fun WorkReleaseSection(
         }
     }
     val commands: @Composable () -> Unit = {
-        if (fullList && part.episodes.isNotEmpty()) WorkIconButton("تفاصيل الإصدار", ViewerGlyph.Info, onInfo, Modifier.size(38.dp))
-        WorkIconButton(if (complete) "إلغاء مشاهدة الإصدار" else "تعيين الإصدار كمُشاهد",
-            ViewerGlyph.Tick, { requestWatch(WorkWatchChange(part.displayTitle(), !complete, part.id)) },
-            Modifier.size(38.dp), enabled = !busy && !units.isNullOrEmpty(), active = complete)
-        if (part.episodes.size > 1) WorkButton(
-            if (reverse) "الأحدث أولًا" else "الأقدم أولًا", ViewerGlyph.Sort, sort,
+        if (fullList && part.episodes.isNotEmpty()) DesignAction("تفاصيل الإصدار", onInfo,
+            tone = ActionTone.Secondary, size = ActionSize.Medium, icon = ViewerGlyph.Info, iconOnly = true)
+        DesignAction(if (complete) "إلغاء مشاهدة الإصدار" else "تعيين الإصدار كمُشاهد",
+            { requestWatch(WorkWatchChange(part.displayTitle(), !complete, part.id)) },
+            tone = ActionTone.Secondary, enabled = !busy && !units.isNullOrEmpty(), selected = complete,
+            icon = ViewerGlyph.Tick, iconOnly = true)
+        if (part.episodes.size > 1) DesignAction(
+            if (reverse) "الأحدث أولًا" else "الأقدم أولًا", sort, tone = ActionTone.Secondary, icon = ViewerGlyph.Sort,
         )
-        WorkButton("تنزيل", ViewerGlyph.Download, { model.showWorkInfo(WorkInfoSheet.Download) })
+        DesignAction("تنزيل", { model.showWorkInfo(WorkInfoSheet.Download) }, tone = ActionTone.Secondary,
+            icon = ViewerGlyph.Download)
     }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (fullList) {
@@ -345,7 +369,7 @@ private fun WorkReleaseSection(
                         }
                     }
                     if (filters != null) {
-                        HorizontalDivider(color = viewerLine)
+                        ViewerDivider()
                         filters()
                     }
                 }
@@ -462,11 +486,11 @@ private fun WorkMasthead(
         }
         val backModifier = Modifier.align(Alignment.TopStart).padding(horizontal = gutter, vertical = 16.dp)
         if (glass != null) WorkBack(model::back, "رجوع", backModifier)
-        else WorkButton("العودة إلى المكتبة", ViewerGlyph.Back, model::back, backModifier)
+        else WorkButton("العودة إلى المكتبة", ViewerGlyph.Back, model::back, backModifier, filled = true)
         if (canEdit && openArtworkStudio != null) {
             WorkButton(if (layout.narrow) "الصور" else "استوديو الصور", ViewerGlyph.Artwork,
                 { openArtworkStudio(detail.id) },
-                Modifier.align(Alignment.TopEnd).padding(horizontal = gutter, vertical = 16.dp), enabled = !busy)
+                Modifier.align(Alignment.TopEnd).padding(horizontal = gutter, vertical = 16.dp), enabled = !busy, filled = true)
         }
         val main: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier,
@@ -507,7 +531,8 @@ private fun WorkMasthead(
                     WorkIconButton("حفظ العمل", ViewerGlyph.Bookmark, {}, Modifier.size(workHeroActionHeight), enabled = false)
                     WorkIconButton("الإعلانات التشويقية", ViewerGlyph.Episodes, { model.navigate(ViewerDestination.Trailers) },
                         Modifier.size(workHeroActionHeight), enabled = !detail.trailers.isNullOrEmpty())
-                    WorkActionMenu(detail, openSources, { onInfo(WorkInfoSheet.Details) }, { onInfo(WorkInfoSheet.Download) }, busy)
+                    WorkActionMenu(detail, openSources, { onInfo(WorkInfoSheet.Details) }, { onInfo(WorkInfoSheet.Download) },
+                        busy, viewing?.isFavorite, model::toggleWorkFavorite)
                 }
                 if (choice == null) {
                     Text(if (!canPlay) "مشغّل الفيديو غير متاح في هذا الإصدار من التطبيق." else "لا يوجد مصدر تشغيل متاح لهذا الإصدار.",
@@ -543,6 +568,8 @@ private fun WorkReleaseCard(
     choice: WorkPlaybackChoice?, canPlay: Boolean, busy: Boolean, fullList: Boolean, onInfo: () -> Unit,
     watched: Int, released: Int?, moviePosition: Int,
 ) {
+    val design = Design.current
+    val p = design.colors
     val season = part.kind == Installment.Kind.season
     val complete = released != null && released > 0 && watched >= released
     val accent = if (complete) Color(0xFF72D8AA) else MaterialTheme.colorScheme.primary
@@ -553,8 +580,8 @@ private fun WorkReleaseCard(
     val languages = languageChips(workLanguageCodes(detail, part))
     val status = if (upcoming) "قريبًا" else statusLabel(part.status.value) ?: statusLabel(part.releaseState.value)
     val summary = part.summary.trim().takeIf { it.isNotEmpty() && (fullList || it != detail.summary.trim()) }
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = Color(0xDD19191B),
-        border = BorderStroke(1.dp, viewerLine)) {
+    Surface(Modifier.fillMaxWidth(), shape = design.shape(SurfaceKind.Card, 1), color = p.panel,
+        border = BorderStroke(1.dp, p.line.copy(alpha = .58f))) {
         Column {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
                 val wide = maxWidth >= 540.dp
@@ -562,12 +589,12 @@ private fun WorkReleaseCard(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
                         itemVerticalAlignment = Alignment.CenterVertically) {
                         status?.let {
-                            Surface(shape = CircleShape, color = Color.White.copy(alpha = .035f), border = BorderStroke(1.dp, viewerLine)) {
+                            Surface(shape = CircleShape, color = p.raised) {
                                 Text(it, Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     style = MaterialTheme.typography.labelLarge)
                             }
                         }
-                        score?.let { WorkScoreBadge((it * 10).roundToInt(), 36.dp) }
+                        score?.let { WorkScoreBadge((it * 10).roundToInt(), 29.dp) }
                     }
                 }
                 val header: @Composable (Modifier) -> Unit = { modifier ->
@@ -575,14 +602,14 @@ private fun WorkReleaseCard(
                         Text("⁨${part.displayTitle()}⁩", Modifier.weight(1f, fill = false).semantics { heading() },
                             style = if (wide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold)
-                        WorkIconButton("تفاصيل الإصدار", ViewerGlyph.Info, onInfo, Modifier.size(34.dp))
+                        WorkIconButton("تفاصيل الإصدار", ViewerGlyph.Info, onInfo, Modifier.size(38.dp))
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (wide) 16.dp else 11.dp)) {
                     if (poster != null) {
                         val bitmap by rememberCatalogBitmapId(poster, 320, model, decodeImage)
                         Surface(Modifier.width(if (wide) 88.dp else 62.dp).aspectRatio(2f / 3f),
-                            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, viewerLine)) {
+                            shape = design.shape(SurfaceKind.Card), border = BorderStroke(1.dp, viewerLine)) {
                             bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         }
                     }
@@ -609,13 +636,13 @@ private fun WorkReleaseCard(
                                 }
                             }
                         }
-                        if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) { metadata() }
-                            Box(Modifier.widthIn(max = 190.dp)) { WorkFacetChips(languages, model) }
+                            if (languages.isNotEmpty()) Box(Modifier.widthIn(max = 190.dp)) { WorkFacetChips(languages, model) }
                         } else {
                             metadata()
-                            WorkFacetChips(languages, model)
+                            if (languages.isNotEmpty()) WorkFacetChips(languages, model)
                         }
                         summary?.let { Text(it, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
                             maxLines = 4, overflow = TextOverflow.Ellipsis) }

@@ -1,5 +1,17 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.ViewerField
+import io.nahhasio.client.ui.ViewerFieldStyle
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerPill
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.WorkSectionLink
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -58,7 +70,7 @@ internal fun WorkCommunity(detail: WorkDetail, model: ViewerViewModel, decodeIma
     Column(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalArrangement = Arrangement.spacedBy(26.dp)) {
         val page = related
         if (page != null && page.items.isNotEmpty()) {
-            HorizontalDivider(color = viewerLine)
+            ViewerDivider()
             val matches = page.matches.orEmpty().associateBy { it.workId }
             ViewerShelf("أعمال قد تعجبك", layout, inset = 0.dp, gap = 16.dp) {
                 items(page.items.filter { it.id != detail.id }.distinctBy { it.id }.take(12), key = { it.id }) { work ->
@@ -75,12 +87,12 @@ internal fun WorkCommunity(detail: WorkDetail, model: ViewerViewModel, decodeIma
 @Composable
 internal fun WorkDiscussion(gutter: Dp) {
     Column(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        HorizontalDivider(color = viewerLine)
+        ViewerDivider()
         Text("نقاش العائلة", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
         // TODO: Wire the authorized comment and review APIs before enabling the composer.
-        OutlinedTextField("", {}, Modifier.fillMaxWidth(), enabled = false,
-            shape = RoundedCornerShape(22.dp), singleLine = true,
-            placeholder = { Text("ما رأيك؟ اكتب تعليقًا أو مراجعة…") })
+        ViewerField("", {}, Modifier.fillMaxWidth(), enabled = false,
+            style = ViewerFieldStyle.Comment,
+            placeholder = "ما رأيك؟ اكتب تعليقًا أو مراجعة…")
     }
 }
 
@@ -93,6 +105,7 @@ internal fun WorkBackdrop(
         value = loadEpisodeArtwork(artwork?.id, 320, model, decodeImage)
     } else rememberCatalogBitmap(artwork, 320, model, decodeImage)
     val background = MaterialTheme.colorScheme.background
+    val shade = if (Design.current.phantom) .12f else 0f
     val backdrop: @Composable (ImageBitmap?, Modifier) -> Unit = { bitmap, fill ->
         if (bitmap != null) Image(bitmap, null, fill.graphicsLayer { scaleX = 1.17f; scaleY = 1.17f }
             .blur(60.dp), contentScale = ContentScale.Crop)
@@ -102,7 +115,8 @@ internal fun WorkBackdrop(
             backdrop(it, Modifier.fillMaxSize())
         } else backdrop(art, Modifier.matchParentSize())
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0f to background.copy(alpha = .58f), .48f to background.copy(alpha = .66f), 1f to background.copy(alpha = .78f),
+            0f to background.copy(alpha = .58f + shade), .48f to background.copy(alpha = .66f + shade),
+            1f to background.copy(alpha = .78f + shade),
         )))
     }
 }
@@ -133,13 +147,15 @@ internal fun WorkViewingCard(
     val total = summary?.releasedUnits ?: 0
     val watched = summary?.watchedReleasedUnits ?: 0
     val done = workFullyWatched(viewing)
-    Surface(modifier, shape = RoundedCornerShape(22.dp), color = workGlass, border = BorderStroke(1.dp, viewerLine)) {
+    val design = Design.current
+    Surface(modifier, shape = design.shape(SurfaceKind.Card, 1), color = design.colors.panel,
+        border = BorderStroke(1.dp, design.colors.line.copy(alpha = .62f))) {
         val mark: @Composable () -> Unit = {
             if (total > 0) WorkIconButton(if (done) "إلغاء تعيين العمل كمُشاهد" else "تعيين العمل كمُشاهد",
                 ViewerGlyph.Tick, { requestWatch(WorkWatchChange(detail.displayTitle(), !done)) },
                 Modifier.size(40.dp), enabled = !busy, active = done)
         }
-        Column(Modifier.padding(if (done) 8.dp else 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(if (done) 11.dp else 15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!done) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
@@ -158,7 +174,7 @@ internal fun WorkViewingCard(
                     LinearProgressIndicator(progress = { (watched.toFloat() / total).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape), drawStopIndicator = {})
                 }
-                HorizontalDivider(color = viewerLine)
+                ViewerDivider()
             }
             Row(horizontalArrangement = Arrangement.spacedBy(if (done) 5.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (done) mark()
@@ -201,7 +217,7 @@ internal fun WorkOverview(
                     WorkFacetChips((vocabularyChips(WorkFacet.Tones, detail.tones) +
                         vocabularyChips(WorkFacet.Tags, detail.tags)).take(8), model)
                     if (releases != null) {
-                        HorizontalDivider(Modifier.bringIntoViewRequester(releasesAnchor), color = viewerLine)
+                        ViewerDivider(Modifier.bringIntoViewRequester(releasesAnchor), color = viewerLine)
                         releases()
                     }
                 } else {
@@ -210,7 +226,6 @@ internal fun WorkOverview(
                 if (film != null) {
                     Box(Modifier.bringIntoViewRequester(creditsAnchor)) { WorkCredits(detail, model, decodeImage, layout) }
                 }
-                if (moviesOnly) WorkLinks(detail, model)
             }
         }
         val side: @Composable (Modifier) -> Unit = { modifier ->
@@ -223,9 +238,8 @@ internal fun WorkOverview(
                         model.navigate(route)
                     }
                 }
-                if (!moviesOnly && (releases != null || detail.contributions.isNotEmpty() ||
-                        detail.relations.any { it.workId != detail.id && isServerId(it.workId) })) {
-                    Surface(shape = RoundedCornerShape(22.dp), color = workGlass, border = BorderStroke(1.dp, viewerLine)) {
+                if (!moviesOnly && (releases != null || detail.contributions.isNotEmpty())) {
+                    Surface(shape = Design.current.shape(SurfaceKind.Card, 1), color = workGlass, border = BorderStroke(1.dp, viewerLine)) {
                         Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("أقسام العمل", Modifier.padding(horizontal = 9.dp, vertical = 7.dp), style = MaterialTheme.typography.titleMedium)
                             if (releases != null) WorkSectionLink("الأجزاء والإصدارات", ViewerGlyph.Layers) {
@@ -234,10 +248,10 @@ internal fun WorkOverview(
                             if (detail.contributions.isNotEmpty()) WorkSectionLink("الاستوديوهات والأشخاص", ViewerGlyph.People) {
                                 scope.launch { creditsAnchor.bringIntoView() }
                             }
-                            WorkLinks(detail, model, relatedOnly = true, showHeading = false)
                         }
                     }
                 }
+                WorkLinks(detail, model, relatedOnly = !moviesOnly)
             }
         }
         val content = Modifier.fillMaxWidth()
@@ -302,7 +316,7 @@ private fun FilmOverview(
                 if (synopsis.isNotBlank()) Text(synopsis,
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 19.sp, lineHeight = 32.sp))
                 WorkFacetChips(terms, model)
-                HorizontalDivider(color = viewerLine)
+                ViewerDivider()
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(21.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     (film.releaseDate ?: detail.releaseYear?.toString())?.let { WorkFact("تاريخ الإصدار", longReleaseDate(it)) }
                     WorkFact("نوع الفيلم", workFormat(detail))
@@ -351,7 +365,7 @@ private fun WorkCredits(detail: WorkDetail, model: ViewerViewModel, decodeImage:
     }
     if (credits.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        HorizontalDivider(color = viewerLine)
+        ViewerDivider()
         ViewerShelf("الاستوديوهات والأشخاص", layout, inset = 0.dp, gap = 17.dp) {
             items(credits, key = { "${it.first().kind}:${it.first().id}" }) { roles ->
                 val entity = roles.first()

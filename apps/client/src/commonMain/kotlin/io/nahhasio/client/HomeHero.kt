@@ -1,5 +1,13 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.viewerButtonMotion
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -136,21 +144,26 @@ internal fun HomeHero(
                 lineHeight = if (layout.narrow || layout.short) 24.sp else 29.sp,
             ), color = Color(0xFFF0EDF3), maxLines = if (layout.narrow || layout.short) 2 else 3,
                 overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically) {
                 val watch = remember { MutableInteractionSource() }
-                Button(onClick = { model.watchFeatured(work.id, canPlay) }, shape = CircleShape, interactionSource = watch,
-                    modifier = Modifier.viewerButtonMotion(watch).pointerHoverIcon(PointerIcon.Hand)) {
-                    ViewerIcon(ViewerGlyph.Play, LocalContentColor.current, Modifier.size(17.dp))
+                ViewerAction(onClick = { model.watchFeatured(work.id, canPlay) }, shape = CircleShape, interactionSource = watch,
+                    modifier = Modifier.heightIn(min = 45.dp).viewerButtonMotion(watch).pointerHoverIcon(PointerIcon.Hand),
+                    contentPadding = PaddingValues(horizontal = 17.dp, vertical = 7.dp)) {
+                    ViewerIcon(ViewerGlyph.FilledPlay, LocalContentColor.current, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("المشاهدة", fontWeight = FontWeight.SemiBold)
                 }
                 val info = remember { MutableInteractionSource() }
-                FilledTonalButton(onClick = { model.openWork(work.id) }, shape = CircleShape, interactionSource = info,
-                    modifier = Modifier.viewerButtonMotion(info).pointerHoverIcon(PointerIcon.Hand),
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xCC202023), contentColor = Color.White)) {
+                val infoHovered by info.collectIsHoveredAsState()
+                val infoFocused by info.collectIsFocusedAsState()
+                ViewerAction(style = ViewerActionStyle.Tonal, onClick = { model.openWork(work.id) }, shape = CircleShape, interactionSource = info,
+                    modifier = Modifier.heightIn(min = 45.dp).viewerButtonMotion(info).pointerHoverIcon(PointerIcon.Hand),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                    useThemeShape = false, containerColor = if (infoHovered || infoFocused) Color(0xE633292F) else Color(0x96201A20), contentColor = Color.White) {
                     ViewerIcon(ViewerGlyph.Info, LocalContentColor.current, Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("عرض التفاصيل")
+                    Text("التفاصيل", fontWeight = FontWeight.Medium)
                 }
             }
             if (inlineControls && items.size > 1) HomeHeroControls(items, current, paused, { index = it }, { paused = !paused })
@@ -167,37 +180,47 @@ internal fun HomeHero(
 private fun HomeHeroControls(
     items: List<WorkSummary>, current: Int, paused: Boolean, select: (Int) -> Unit, toggle: () -> Unit,
 ) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    val height = 48.dp
-    Surface(shape = CircleShape, color = Color(0xBA232328),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .24f))) {
+    val height = 42.dp
+    val design = Design.current
+    val p = design.colors
+    val shape = if (design.phantom) design.shape(SurfaceKind.Control, 1) else CircleShape
+    val group = remember { MutableInteractionSource() }
+    val hovered by group.collectIsHoveredAsState()
+    Surface(Modifier.hoverable(group), shape = shape,
+        color = if (hovered) Color(0xC9211920) else Color(0x80120F14)) {
     Row(Modifier.height(height), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             items.forEachIndexed { i, item ->
-                val width by animateDpAsState(if (i == current) 20.dp else 6.dp,
-                    spring(dampingRatio = .71f, stiffness = 520f), label = "Featured indicator width")
+                val width by animateDpAsState(if (i == current) 20.dp else if (design.phantom) 9.dp else 6.dp,
+                    if (design.phantom) androidx.compose.animation.core.tween(design.motion.selection, easing = design.motion.curve)
+                    else spring(dampingRatio = .71f, stiffness = 520f), label = "Featured indicator width")
                 val opacity by animateFloatAsState(if (i == current) 1f else .42f, label = "Featured indicator opacity")
                 val source = remember { MutableInteractionSource() }
                 val dotFocused by source.collectIsFocusedAsState()
                 val dotHovered by source.collectIsHoveredAsState()
-                Box(Modifier.size(25.dp, height).hoverable(source)
+                Box(Modifier.size(23.dp, height).hoverable(source)
                     .clickable(source, indication = null, role = Role.Button, onClick = { select(i) })
                     .pointerHoverIcon(PointerIcon.Hand).semantics {
                         contentDescription = catalogTitle(item, null, false)
                         selected = i == current
                     }, contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(width).height(5.dp)
+                    Box(Modifier.width(width).height(if (design.phantom) 8.dp else 5.dp)
                         .graphicsLayer { alpha = if (dotFocused || dotHovered) 1f else opacity }
-                        .background(Color.White, CircleShape))
+                        .background(if (design.phantom && i == current) p.accent else Color.White,
+                            if (design.phantom) design.shape(SurfaceKind.Control, i) else CircleShape))
                 }
             }
         }
         val source = remember { MutableInteractionSource() }
-        VerticalDivider(Modifier.height(20.dp), color = Color.White.copy(alpha = .19f))
-        IconButton(onClick = toggle, interactionSource = source, modifier = Modifier.size(42.dp, height)
-            .viewerButtonMotion(source).pointerHoverIcon(PointerIcon.Hand).semantics {
+        val toggleHovered by source.collectIsHoveredAsState()
+        val toggleFocused by source.collectIsFocusedAsState()
+        val highlight = design.phantom && (toggleHovered || toggleFocused)
+        IconButton(onClick = toggle, interactionSource = source, modifier = Modifier.size(40.dp, height)
+            .padding(3.dp).background(if (highlight) p.accent else Color.Transparent, shape)
+            .hoverable(source).viewerButtonMotion(source).pointerHoverIcon(PointerIcon.Hand).semantics {
                 contentDescription = if (paused) "تشغيل التبديل التلقائي" else "إيقاف التبديل التلقائي"
             }) {
-            ViewerIcon(if (paused) ViewerGlyph.Play else ViewerGlyph.Pause, Color.White, Modifier.size(16.dp))
+            ViewerIcon(if (paused) ViewerGlyph.Play else ViewerGlyph.Pause, if (highlight) p.onAccent else Color.White, Modifier.size(16.dp))
         }
     }
     }

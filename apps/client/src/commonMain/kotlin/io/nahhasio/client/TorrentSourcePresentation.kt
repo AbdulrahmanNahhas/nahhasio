@@ -1,5 +1,11 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerField
+import io.nahhasio.client.ui.ViewerChip
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
+import io.nahhasio.client.ui.ViewerChoice
+import io.nahhasio.client.ui.ViewerSurfaceTokens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -7,15 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -155,19 +158,19 @@ internal fun TorrentFilterBar(
         modifier = Modifier.fillMaxWidth(),
     ) {
         items(listOf(null) + providers, key = { if (it == null) "all" else "provider:$it" }) { provider ->
-            FilterChip(selected = filters.provider == provider,
+            ViewerChip(selected = filters.provider == provider,
                 onClick = { update(filters.copy(provider = provider)) },
                 label = { Text(provider?.let { "⁨$it⁩" } ?: "كل المزوّدين") })
         }
     }
-    if (compact) TextButton(onClick = { expanded = !expanded }) {
+    if (compact) ViewerAction(style = ViewerActionStyle.Text, onClick = { expanded = !expanded }) {
         Text(if (expanded) "إخفاء خيارات التصفية" else "البحث والتصفية")
     }
-    if (filters != TorrentFilters()) TextButton(onClick = { update(TorrentFilters()) }) { Text("مسح كل عوامل التصفية") }
+    if (filters != TorrentFilters()) ViewerAction(style = ViewerActionStyle.Text, onClick = { update(TorrentFilters()) }) { Text("مسح كل عوامل التصفية") }
     if (!expanded) return
-    OutlinedTextField(filters.query, { update(filters.copy(query = it.take(100))) },
+    ViewerField(filters.query, { update(filters.copy(query = it.take(100))) },
         Modifier.fillMaxWidth().padding(bottom = 8.dp), singleLine = true,
-        label = { Text("ابحث في المصادر") })
+        label = "ابحث في المصادر")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         if (resolutions.isNotEmpty() || filters.resolution != null) {
             val label = { value: Int? -> value?.let { "⁦${it}p⁩" } ?: "كل الجودات" }

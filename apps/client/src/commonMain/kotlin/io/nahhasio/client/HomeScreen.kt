@@ -1,5 +1,10 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerSegments
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -64,7 +69,7 @@ internal fun Home(
             item(key = "home-error") {
                 Column(Modifier.padding(horizontal = layout.gutter)) {
                     Status(error.message, error = true)
-                    TextButton(onClick = model::reloadHome) { Text("إعادة المحاولة") }
+                    ViewerAction(style = ViewerActionStyle.Text, onClick = model::reloadHome) { Text("إعادة المحاولة") }
                 }
             }
         }
@@ -139,12 +144,7 @@ internal fun Home(
 
 @Composable
 private fun HomeScopePicker(first: String, second: String, secondSelected: Boolean, change: (Boolean) -> Unit) {
-    SingleChoiceSegmentedButtonRow {
-        listOf(first, second).forEachIndexed { index, label ->
-            SegmentedButton(selected = secondSelected == (index == 1), onClick = { change(index == 1) },
-                shape = SegmentedButtonDefaults.itemShape(index, 2), icon = {}, label = { Text(label, maxLines = 1) })
-        }
-    }
+    ViewerSegments(listOf(false, true), secondSelected, { if (it) second else first }, change, showCheck = false)
 }
 
 @Composable
@@ -163,7 +163,7 @@ private fun HomePoster(
 }
 
 @Composable
-private fun HomeEpisode(
+internal fun HomeEpisode(
     item: HomeViewingItem, resume: Boolean, width: Dp, busy: Boolean,
     model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
 ) {

@@ -12,6 +12,8 @@ import kotlin.time.TimeSource
 @ConsistentCopyVisibility
 internal data class PlaybackProgress private constructor(val position: Int, val duration: Int) {
     companion object {
+        fun reset(duration: Int?) = PlaybackProgress(0, duration ?: 0)
+
         fun from(position: Double, duration: Double): PlaybackProgress? {
             if (!position.isFinite() || !duration.isFinite() || position < 0 || duration !in 1.0..31_536_000.0) return null
             return PlaybackProgress(position.coerceAtMost(duration).toInt(), duration.toInt())

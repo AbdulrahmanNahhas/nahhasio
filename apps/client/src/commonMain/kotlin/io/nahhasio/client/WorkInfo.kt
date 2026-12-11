@@ -1,5 +1,19 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.WorkSectionLink
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.IconButton
+import io.nahhasio.client.ui.ViewerDialogFrame
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.ViewerDialog
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerPill
+import io.nahhasio.client.ui.ViewerSurfaceTokens
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -32,8 +46,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.nahhasio.client.api.model.Episode
 import io.nahhasio.client.api.model.Installment
 import io.nahhasio.client.api.model.WorkDetail
@@ -60,15 +72,13 @@ internal fun WorkScoreBadge(score: Int, size: Dp = 25.dp) {
 
 @Composable
 internal fun WorkGuide(detail: WorkDetail, episode: Episode?, open: () -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, viewerLine),
-        color = Color(0xDB17191B)) {
+    val design = Design.current
+    Surface(Modifier.fillMaxWidth(), shape = design.shape(SurfaceKind.Card, 1),
+        color = design.colors.panel, border = BorderStroke(1.dp, design.colors.line.copy(alpha = .52f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             GuideHeader(detail, episode)
             GuideRisks(detail, episode, full = false)
-            ViewerPill(open, Modifier.fillMaxWidth()) {
-                Text("التفاصيل", Modifier.weight(1f))
-                ViewerIcon(ViewerGlyph.Forward, MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            WorkSectionLink("تفاصيل دليل الوالدين", ViewerGlyph.Info, open = open)
         }
     }
 }
@@ -89,8 +99,9 @@ private fun GuideHeader(detail: WorkDetail, episode: Episode?) {
 @Composable
 private fun GuideAgeBadge(age: String, full: Boolean = false) {
     val size = if (full) 48.dp else 36.dp
-    Surface(shape = RoundedCornerShape(if (full) 16.dp else 11.dp),
-        border = BorderStroke(1.dp, viewerLine), color = Color(0xFF202020)) {
+    val design = Design.current
+    Surface(shape = design.shape(if (full) SurfaceKind.Card else SurfaceKind.Control),
+        border = BorderStroke(1.dp, design.colors.accent.copy(alpha = .35f)), color = design.colors.raised) {
         Box(Modifier.sizeIn(minWidth = size, minHeight = size).padding(horizontal = 8.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center) {
             Text("⁦${workAge(age)}⁩", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -116,12 +127,13 @@ private fun GuideRisks(detail: WorkDetail, episode: Episode?, full: Boolean) {
                 ViewerIcon(glyph, color, Modifier.size(if (full) 17.dp else 14.dp))
                 Text(label, Modifier.weight(1f), style = if (full) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
                 Text(guideRiskLabel(risk),
-                    color = color, style = if (full) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelMedium)
+                    Modifier.background(color.copy(alpha = .12f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = color, style = MaterialTheme.typography.labelMedium)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 repeat(5) {
                     Box(Modifier.weight(1f).height(if (full) 6.dp else 3.dp)
-                        .background(if (it < level) color else Color(0xFF303030), CircleShape))
+                        .background(if (it < level) color else MaterialTheme.colorScheme.onSurface.copy(alpha = .12f), RoundedCornerShape(2.dp)))
                 }
             }
         }
@@ -153,7 +165,7 @@ internal fun WorkInfoDialog(
     val viewport = LocalWindowInfo.current.containerSize
     val width = with(LocalDensity.current) { (viewport.width.toDp() - 36.dp).coerceIn(220.dp, maxWidth) }
     val height = with(LocalDensity.current) { (viewport.height.toDp() - 40.dp).coerceAtLeast(190.dp) }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    ViewerDialog(onDismissRequest = dismiss) {
             val closeFocus = remember { FocusRequester() }
             val isScore = sheet == WorkInfoSheet.Score
             val isGuide = sheet == WorkInfoSheet.Guide
@@ -161,14 +173,14 @@ internal fun WorkInfoDialog(
             val scroll = rememberScrollState()
             val scope = rememberCoroutineScope()
             LaunchedEffect(closeFocus) { closeFocus.requestFocus() }
-            Surface(Modifier.width(width).heightIn(max = height).onPreviewKeyEvent {
+            ViewerDialogFrame(Modifier.width(width).heightIn(max = height).onPreviewKeyEvent {
                 if (it.key != Key.Escape) false else {
                     if (it.type == KeyEventType.KeyDown) dismiss()
                     true
                 }
-            }, shape = RoundedCornerShape(30.dp), color = Color(0xFF171717), border = BorderStroke(1.dp, viewerLine)) {
+            }) {
                 Column {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = if (isScore || isGuide) 14.dp else 7.dp),
+                    Row(Modifier.fillMaxWidth().padding(start = 26.dp, end = 19.dp, top = 14.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (isGuide) {
                             GuideAgeBadge(episode?.classification?.age ?: detail.age, full = true)
@@ -179,14 +191,14 @@ internal fun WorkInfoDialog(
                                 if (showScoreHelp) scope.launch { scroll.scrollTo(0) }
                             }, Modifier.weight(1f))
                         } else if (sheet == WorkInfoSheet.Release || sheet == WorkInfoSheet.Details) {
-                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(sheet.label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold)
                                 val title = if (sheet == WorkInfoSheet.Release) part?.displayTitle() else detail.displayTitle()
                                 title?.let {
-                                    Text("⁨$it⁩", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("⁨$it⁩", style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         } else Column(Modifier.weight(1f)) {
@@ -198,18 +210,18 @@ internal fun WorkInfoDialog(
                             }, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
-                        IconButton(onClick = dismiss, modifier = Modifier.focusRequester(closeFocus)) {
-                            ViewerIcon(ViewerGlyph.Close, LocalContentColor.current, Modifier.size(20.dp).semantics { contentDescription = "إغلاق" })
+                        IconButton(dismiss, Modifier.focusRequester(closeFocus).semantics { contentDescription = "إغلاق" }) {
+                            ViewerIcon(ViewerGlyph.Close, MaterialTheme.colorScheme.onSurface, Modifier.size(20.dp))
                         }
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = if (isScore) 21.dp else 0.dp), color = viewerLine)
+                    ViewerDivider(Modifier.padding(horizontal = 22.dp), color = viewerLine)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(21.dp),
                         verticalArrangement = Arrangement.spacedBy(if (isGuide) 22.dp else 16.dp)) {
                         when (sheet) {
                             WorkInfoSheet.Details -> WorkMetadata(detail, model)
                             WorkInfoSheet.Guide -> {
                                 GuideRisks(detail, episode, full = true)
-                                if (!detail.contentWarnings.isNullOrBlank() || !detail.analysisNotes.isNullOrBlank()) HorizontalDivider(color = viewerLine)
+                                if (!detail.contentWarnings.isNullOrBlank() || !detail.analysisNotes.isNullOrBlank()) ViewerDivider()
                                 detail.contentWarnings?.takeIf(String::isNotBlank)?.let {
                                     val risk = listOf(detail.sexualityRisk.value, detail.behavioralRisk.value).maxBy(::riskSegments)
                                     InfoNote("تنبيه المحتوى", it, ViewerGlyph.Warning, guideRiskColor(risk))
@@ -288,16 +300,17 @@ private fun WorkMetadata(detail: WorkDetail, model: ViewerViewModel) {
         single?.runtimeMinutes?.let { (if (single.kind == Installment.Kind.season) "مدة الحلقة" else "مدة العرض") to "⁦$it⁩ دقيقة" },
     )
     MetadataHeading("بيانات الإصدار", ViewerGlyph.Episodes)
-    Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, viewerLine), color = Color.Transparent) {
+    Surface(shape = Design.current.shape(SurfaceKind.Card, 1),
+        color = Design.current.colors.raised.copy(alpha = .52f)) {
         Box(Modifier.fillMaxWidth().padding(14.dp)) { WorkFactGrid(facts, 4) }
     }
     val trivia = detail.trivia.map(String::trim).filter(String::isNotBlank).distinct()
     if (trivia.isNotEmpty()) {
         MetadataHeading("حقائق ومعلومات", ViewerGlyph.Info)
-        Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF202020)) {
+        Surface(shape = Design.current.shape(SurfaceKind.Card), color = Design.current.colors.raised) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 trivia.forEachIndexed { index, fact ->
-                    if (index > 0) HorizontalDivider(color = viewerLine)
+                    if (index > 0) ViewerDivider()
                     Text(fact, style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -311,7 +324,8 @@ private fun WorkMetadata(detail: WorkDetail, model: ViewerViewModel) {
     ).filter { it.isNotEmpty() }
     if (genres.isNotEmpty() || groups.isNotEmpty()) {
         MetadataHeading("التصنيفات", ViewerGlyph.Bookmark)
-        Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, viewerLine), color = Color.Transparent) {
+        Surface(shape = Design.current.shape(SurfaceKind.Card, 1),
+        color = Design.current.colors.raised.copy(alpha = .52f)) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(14.dp)) {
                 val columns = if (maxWidth >= 480.dp) 2 else 1
                 val group: @Composable (List<WorkFacetChip>) -> Unit = { chips ->
@@ -336,10 +350,11 @@ private fun WorkMetadata(detail: WorkDetail, model: ViewerViewModel) {
     if (detail.awards.isNotEmpty()) {
         val uri = LocalUriHandler.current
         MetadataHeading("الجوائز والتكريمات", ViewerGlyph.Award)
-        Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, viewerLine), color = Color.Transparent) {
+        Surface(shape = Design.current.shape(SurfaceKind.Card, 1),
+        color = Design.current.colors.raised.copy(alpha = .52f)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 detail.awards.forEachIndexed { index, award ->
-                    if (index > 0) HorizontalDivider(color = viewerLine)
+                    if (index > 0) ViewerDivider()
                     val organization = award.organizationName.ifBlank { award.organization?.nameAr.orEmpty() }
                     val category = award.awardCategory?.nameAr?.takeIf(String::isNotBlank) ?: award.category
                     val source = releaseReference(award.sourceUrl) ?: releaseReference(award.ceremony?.sourceUrl)
@@ -368,7 +383,8 @@ private fun WorkMetadata(detail: WorkDetail, model: ViewerViewModel) {
 
 @Composable
 private fun InfoNote(title: String, note: String, glyph: ViewerGlyph, color: Color) {
-    Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+    Row(Modifier.fillMaxWidth().background(color.copy(alpha = .06f), RoundedCornerShape(12.dp)).padding(11.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         Box(Modifier.size(29.dp).background(color.copy(alpha = .10f), RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center) {
             ViewerIcon(glyph, color, Modifier.size(17.dp))

@@ -1,5 +1,13 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
+import io.nahhasio.client.ui.BrowseToolbarButton
+import io.nahhasio.client.ui.ViewerCatalogSearch
+import io.nahhasio.client.ui.ViewerChoice
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.WorkButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -102,7 +110,7 @@ private fun EntityDirectoryPage(
                 }
                 if (options.query.isNotBlank() || options.role != directory.defaultRole || options.language != null ||
                     options.artwork != EntityArtworkFilter.All
-                ) TextButton(onClick = {
+                ) ViewerAction(style = ViewerActionStyle.Text, onClick = {
                     change(options.copy(query = "", role = directory.defaultRole, language = null, artwork = EntityArtworkFilter.All))
                 }) { Text("مسح التصفية") }
             }
@@ -203,8 +211,10 @@ private fun EntityWorksPage(
                     val artworkSize = if (layout.narrow) 78.dp else 128.dp
                     if (directory != null) {
                         val bitmap by rememberCatalogBitmapId(entity?.artworkId, entityArtworkWidth, model, decodeImage)
-                        EntityPortrait(name, directory.kind, bitmap,
-                            Modifier.width(artworkSize).aspectRatio(if (directory.kind == EntityCardKind.Person) .8f else 1f))
+                        val ratio = if (directory.kind == EntityCardKind.Person) {
+                            bitmap?.let { (it.width.toFloat() / it.height).coerceIn(.68f, 1f) } ?: .8f
+                        } else 1f
+                        EntityPortrait(name, directory.kind, bitmap, Modifier.width(artworkSize).aspectRatio(ratio))
                     } else {
                         PlanetEmblem(planet?.icon.orEmpty(), planet?.primaryColor.orEmpty(), planet?.secondaryColor.orEmpty(),
                             planet?.let { planetBitmap(it, model, decodeImage) }, Modifier.size(artworkSize))
@@ -222,15 +232,34 @@ private fun EntityWorksPage(
             }
         }
         fullWidth("filters") {
-            HorizontalDivider()
-            FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            ViewerDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val title: @Composable () -> Unit = {
                 Text("الأعمال", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                ViewerChoice("ترتيب الأعمال", sort, BrowseSort.entries, BrowseSort::label, Modifier.width(170.dp)) {
-                    model.updateEntityWorks(it, includeHidden)
+            }
+            val filters: @Composable (Modifier) -> Unit = { modifier ->
+                FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    ViewerChoice("ترتيب الأعمال", sort, BrowseSort.entries, BrowseSort::label,
+                        Modifier.width(layout.discoveryFilterWidth(170.dp))) {
+                        model.updateEntityWorks(it, includeHidden)
+                    }
+                    if (state.viewerIsAdmin) {
+                        HiddenWorksChoice(includeHidden, Modifier.width(layout.discoveryFilterWidth(155.dp))) {
+                            model.updateEntityWorks(sort, it)
+                        }
+                    }
                 }
-                if (state.viewerIsAdmin) {
-                    HiddenWorksChoice(includeHidden) { model.updateEntityWorks(sort, it) }
+            }
+            if (layout.narrow) {
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    title()
+                    filters(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    title()
+                    filters(Modifier.weight(1f))
                 }
             }
         }
@@ -312,9 +341,9 @@ private fun EpisodeDirectoryCard(
         ?.let { (item.positionSeconds.toFloat() / it).coerceIn(0f, 1f) }
     EpisodeCard(
         EpisodeCardDetails(catalogTitle(item.work, null, false), title,
-            listOfNotNull(number?.takeUnless { it == title }, item.releaseDate?.let { "⁦$it⁩" }).joinToString(" · "),
+            number.orEmpty(),
             item.artwork ?: item.work.banner ?: item.work.poster, progress = progress, banner = item.work.banner,
-            context = item.installmentTitle.takeUnless { item.episodeId == null }, watched = item.isPlayed),
+            context = item.installmentTitle.takeUnless { item.episodeId == null }, watched = item.isPlayed, airDate = item.releaseDate),
         model, decodeImage, listOf(
             CardLiftAction("عرض الإصدار", ViewerGlyph.Episodes, open),
             CardLiftAction("فتح العمل", ViewerGlyph.Browse) { model.openWork(item.work.id) },
@@ -337,7 +366,7 @@ private fun ViewerLayout.discoveryFilterWidth(preferred: Dp) =
 @Composable
 internal fun DiscoveryGrid(layout: ViewerLayout, grid: LazyGridState, columns: Int, content: LazyGridScope.() -> Unit) {
     LazyVerticalGrid(
-        GridCells.Fixed(columns), Modifier.fillMaxSize(), state = grid,
+        GridCells.Fixed(columns), Modifier.widthIn(max = layout.contentWidth).fillMaxSize(), state = grid,
         contentPadding = PaddingValues(start = layout.gutter, end = layout.gutter, top = 24.dp,
             bottom = 28.dp + LocalFloatingBarClearance.current),
         horizontalArrangement = Arrangement.spacedBy(if (layout.narrow) 12.dp else 18.dp),
@@ -376,9 +405,9 @@ private fun DiscoveryHeader(
 }
 
 @Composable
-private fun HiddenWorksChoice(includeHidden: Boolean, change: (Boolean) -> Unit) {
+private fun HiddenWorksChoice(includeHidden: Boolean, modifier: Modifier = Modifier.width(156.dp), change: (Boolean) -> Unit) {
     ViewerChoice("ظهور الأعمال", includeHidden, listOf(false, true),
-        { if (it) "تشمل المخفية" else "الأعمال الظاهرة" }, Modifier.width(156.dp), choose = change)
+        { if (it) "تشمل المخفية" else "الأعمال الظاهرة" }, modifier, choose = change)
 }
 
 @Composable
@@ -414,7 +443,7 @@ private fun DiscoveryFooter(
             busy -> Status("جارٍ تحميل النتائج…")
             error != null -> {
                 Status(error.message, error = true)
-                OutlinedButton(onClick = retry) { Text("إعادة المحاولة") }
+                ViewerAction(style = ViewerActionStyle.Outlined, onClick = retry) { Text("إعادة المحاولة") }
             }
             empty -> {
                 Text(emptyLabel, style = MaterialTheme.typography.titleMedium)
@@ -422,6 +451,6 @@ private fun DiscoveryFooter(
             }
         }
         if (total != null && shown > 0) DiscoveryCaption("$shown من $total $itemLabel")
-        if (more != null && error == null) OutlinedButton(onClick = more, enabled = !busy) { Text("عرض المزيد") }
+        if (more != null && error == null) ViewerAction(style = ViewerActionStyle.Outlined, onClick = more, enabled = !busy) { Text("عرض المزيد") }
     }
 }

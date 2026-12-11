@@ -1,5 +1,14 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerChip
+import io.nahhasio.client.ui.ViewerChipStyle
+import io.nahhasio.client.ui.ViewerCatalogSearch
+import io.nahhasio.client.ui.ViewerChoice
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.*
 
@@ -61,14 +72,16 @@ internal fun ContextWorks(
     LaunchedEffect(planet, model) {
         if (planet) runStudio({}) { model.loadContextPlanets() }
     }
-    ContextPanel(if (planet) "أعمال الكوكب" else "الأعمال والأدوار") {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(if (planet) "أعمال الكوكب" else "الأعمال والأدوار", Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            FilterChip(related, { related = true; page = 1; source = null; selected.clear(); destination = null },
+            ViewerChip(related, { related = true; page = 1; source = null; selected.clear(); destination = null },
                 { Text(if (planet) "في هذا الكوكب" else "الارتباطات · ⁦${credits.size}⁩") },
-                enabled = enabled, colors = studioChipColors(), shape = CircleShape,
+                enabled = enabled, style = ViewerChipStyle.Editor, shape = CircleShape,
                 modifier = if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-            FilterChip(!related, { related = false; page = 1; selected.clear(); destination = null }, { Text(if (planet) "أضف أو انقل إلى هنا" else "ربط عمل") },
-                enabled = enabled, colors = studioChipColors(), shape = CircleShape,
+            ViewerChip(!related, { related = false; page = 1; selected.clear(); destination = null }, { Text(if (planet) "أضف أو انقل إلى هنا" else "ربط عمل") },
+                enabled = enabled, style = ViewerChipStyle.Editor, shape = CircleShape,
                 modifier = if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
         }
         if (planet && staged.isNotEmpty()) Text("⁦${staged.size}⁩ تغيير في مسودة الانتماء. راجع الوجهات قبل الحفظ.",
@@ -85,9 +98,9 @@ internal fun ContextWorks(
                                 runStudio({}) { value = service.linkedWork(id) }
                             }
                             val poster by rememberCatalogBitmapId(work?.posterId, 320, model, decode)
-                            StudioTile(StudioRole.Poster, poster, work?.title ?: roles.first().string("workTitle").orEmpty(),
-                                roles.joinToString(" · ") { it.string("roleLabel").orEmpty() }, modifier,
-                                enabled = enabled) { selectedCredit = id }
+                            WorkPosterCard(work?.title ?: roles.first().string("workTitle").orEmpty(),
+                                roles.joinToString(" · ") { it.string("roleLabel").orEmpty() }, poster, modifier,
+                                enabled = enabled, onClickLabel = "عرض الأدوار المرتبطة") { selectedCredit = id }
                         }
                     }
                     if (groups.size > columns * shownRows) WorkButton("عرض مزيد من الارتباطات", ViewerGlyph.Plus,
@@ -197,22 +210,25 @@ internal fun ContextWorks(
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         val title = work.string("titleAr")?.takeIf(String::isNotBlank) ?: work.string("title").orEmpty()
                                         val poster by rememberCatalogBitmapId(work.string("posterId"), 320, model, decode)
-                                        val from = work.children("memberships").firstOrNull()
-                                        StudioTile(StudioRole.Poster, poster, title,
-                                            if (planet) when {
-                                                id in staged -> "في المسودة · ${staged[id]?.destinationName ?: "بلا كوكب"}"
-                                                id in selected -> "محدّد · ${from?.string("name") ?: "بلا كوكب"}"
-                                                else -> from?.string("name") ?: "بلا كوكب"
-                                            } else work.string("year").orEmpty(),
-                                            Modifier.fillMaxWidth(), selected = id in staged || id in selected, enabled = enabled,
-                                            selectionMark = if (planet) {
-                                                if (id in staged) ViewerGlyph.Forward else ViewerGlyph.Check.takeIf { id in selected }
-                                            } else null,
-                                            open = if (!planet) ({ selectedWork = work }) else ({
+                                        if (!planet) {
+                                            WorkPosterCard(title, work.string("year").orEmpty(), poster,
+                                                enabled = enabled, onClickLabel = "ربط العمل") { selectedWork = work }
+                                        } else {
+                                            val from = work.children("memberships").firstOrNull()?.string("name") ?: "بلا كوكب"
+                                            StudioTile(StudioRole.Poster, poster, title,
+                                                when {
+                                                    id in staged -> "في المسودة · ${staged[id]?.destinationName ?: "بلا كوكب"}"
+                                                    id in selected -> "محدّد · $from"
+                                                    else -> from
+                                                },
+                                                Modifier.fillMaxWidth(), selected = id in staged || id in selected, enabled = enabled,
+                                                selectionMark = if (id in staged) ViewerGlyph.Forward else ViewerGlyph.Check.takeIf { id in selected },
+                                            ) {
                                                 if (id in staged) staged.remove(id)
                                                 else if (id in selected) selected.remove(id)
                                                 else if (selected.size + staged.size < 50) selected[id] = work
-                                            }))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -279,9 +295,9 @@ private fun CreditGroup(roles: List<JsonObject>, credits: List<JsonObject>, enab
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("⁨${credit.string("roleLabel").orEmpty()}⁩", Modifier.weight(1f))
-                    FilterChip(credit["isPrimary"] == JsonPrimitive(true), {
+                    ViewerChip(credit["isPrimary"] == JsonPrimitive(true), {
                         replace("isPrimary", JsonPrimitive(credit["isPrimary"] != JsonPrimitive(true)))
-                    }, { Text("رئيسي") }, enabled = enabled, colors = studioChipColors())
+                    }, { Text("رئيسي") }, enabled = enabled, style = ViewerChipStyle.Editor)
                     WorkIconButton("إزالة الدور", ViewerGlyph.Close, {
                         change(JsonArray(credits.filterNot { it == credit }))
                     }, Modifier.size(40.dp), enabled = enabled)
@@ -290,7 +306,7 @@ private fun CreditGroup(roles: List<JsonObject>, credits: List<JsonObject>, enab
                 ContextLanguages(languages, enabled) { replace("languages", JsonArray(it.map(::JsonPrimitive))) }
             }
         }
-        HorizontalDivider(color = viewerLine)
+        ViewerDivider()
     }
 }
 
@@ -319,24 +335,12 @@ private fun CreditWorkDialog(
             CreditWorkHeader(title, work.string("year"), logo, poster)
             if (choices.isEmpty()) Text("لا تتوفر أدوار إضافية لهذا العمل.")
             else {
-                var chooseRole by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    ContextSelectField("الدور", role?.string("label").orEmpty(), ViewerGlyph.Chevron,
-                        Modifier.weight(1f), true) { chooseRole = true }
-                    FilterChip(main, { main = !main }, { Text("دور رئيسي") }, shape = CircleShape,
-                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand), colors = studioChipColors())
-                }
-                if (chooseRole) ContextDialog("الدور", { chooseRole = false }) {
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        choices.forEach { option ->
-                            ContextOption(option.string("label").orEmpty(), option == role) {
-                                roleId = option.string("id")
-                                chooseRole = false
-                            }
-                        }
-                    }
+                    ViewerChoice("الدور", role, choices, { it?.string("label").orEmpty().ifBlank { "اختر الدور" } },
+                        Modifier.weight(1f)) { roleId = it?.string("id") }
+                    ViewerChip(main, { main = !main }, { Text("دور رئيسي") },
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand), style = ViewerChipStyle.Editor)
                 }
                 ContextLanguages(languages, true) { languages = it }
             }

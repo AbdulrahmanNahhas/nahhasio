@@ -1,17 +1,23 @@
 package io.nahhasio.client
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -35,6 +41,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.requiredSize
@@ -120,6 +127,9 @@ internal fun CardOverlayHost(content: @Composable () -> Unit) {
 
 @Composable
 private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
+    val design = Design.current
+    val p = design.colors
+    val motion = design.motion
     val travel = remember { Animatable(0f) }
     val details = remember { Animatable(0f) }
     var target by remember { mutableStateOf(Rect.Zero) }
@@ -130,8 +140,11 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
         nextAction = action
         closing = true
     }
-    val focusOrder = remember(lift.actions) {
-        lift.actions.map { action -> if (action.invoke == null) null else FocusRequester() }
+    val available = remember(lift.actions) { lift.actions.filter { it.invoke != null } }
+    val singleAction = available.size == 1
+    val options = if (singleAction) available else lift.actions
+    val focusOrder = remember(options) {
+        options.map { action -> if (action.invoke == null) null else FocusRequester() }
     }
     val enabledFocus = remember(focusOrder) { focusOrder.indices.filter { focusOrder[it] != null } }
     var focusedIndex by remember { mutableStateOf(0) }
@@ -140,13 +153,17 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
         if (!closing) {
             enabledFocus.firstOrNull()?.let { focusOrder[it]?.requestFocus() }
             launch {
-                delay(100)
-                details.animateTo(1f, tween(180))
+                if (motion.enter > 0) delay(if (design.phantom) 45 else 100)
+                details.animateTo(1f, tween(motion.enter / 2))
             }
-            travel.animateTo(1f, spring(dampingRatio = .88f, stiffness = 380f))
+            travel.animateTo(1f, when {
+                motion.enter == 0 -> tween(0)
+                design.phantom -> tween(motion.enter, easing = motion.curve)
+                else -> spring(dampingRatio = .88f, stiffness = 380f)
+            })
         } else {
-            launch { details.animateTo(0f, tween(110)) }
-            travel.animateTo(0f, tween(230, easing = FastOutSlowInEasing))
+            launch { details.animateTo(0f, tween(motion.exit / 2)) }
+            travel.animateTo(0f, tween(motion.exit, easing = motion.curve))
             finish(nextAction)
         }
     }
@@ -171,19 +188,28 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
             else -> false
         }
     }, contentAlignment = Alignment.Center) {
-        val rowHeight = if (maxHeight < 570.dp) 40.dp else 48.dp
-        val visibleActions = lift.actions.size.coerceAtMost(if (maxHeight < 500.dp) 3 else 4)
-        val cardWidth = ((maxHeight - rowHeight * visibleActions - 116.dp).coerceAtLeast(70.dp) * lift.aspectRatio)
+        val rowHeight = if (maxHeight < 540.dp) 34.dp else 39.dp
+        val actionHeight = (rowHeight * options.size).coerceAtMost(maxHeight * .48f)
+        val cardWidth = ((maxHeight - actionHeight - 132.dp).coerceAtLeast(36.dp) * lift.aspectRatio)
             .coerceAtMost(lift.maxWidth)
             .coerceAtMost((maxWidth - 36.dp).coerceAtLeast(70.dp))
         Box(Modifier.matchParentSize().graphicsLayer { alpha = travel.value.coerceIn(0f, 1f) }
-            .background(Brush.radialGradient(listOf(Color(0xE42A2537), Color(0xF308080D))))
+            .background(Brush.radialGradient(listOf(p.canvas.copy(alpha = .92f), p.scrim)))
             .clickable(interactionSource = null, indication = null, onClickLabel = "إغلاق", onClick = { close() }))
         Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.width(cardWidth).aspectRatio(lift.aspectRatio).onGloballyPositioned {
                 target = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
             }) {
+                if (design.phantom) {
+                    Box(Modifier.matchParentSize().graphicsLayer {
+                        val reveal = details.value
+                        alpha = reveal
+                        translationX = (-7).dp.toPx() * reveal
+                        translationY = 6.dp.toPx() * reveal
+                        rotationZ = -2f * reveal
+                    }.background(p.accent, design.shape(SurfaceKind.Media, 2)))
+                }
                 val originArtwork = lift.reframeFrom
                 if (originArtwork != null) {
                     val density = LocalDensity.current
@@ -220,43 +246,61 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("⁨${lift.title}⁩", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(lift.details, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val shape = RoundedCornerShape(20.dp)
-                Column(Modifier.widthIn(max = 320.dp).fillMaxWidth().heightIn(max = rowHeight * visibleActions)
-                    .clip(shape).background(Color(0xFF1B1B1D)).verticalScroll(rememberScrollState())) {
-                    lift.actions.forEachIndexed { index, item ->
+                if (lift.details.isNotBlank()) Text(lift.details, style = MaterialTheme.typography.bodyMedium,
+                    color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val shape = if (design.phantom) design.shape(SurfaceKind.Overlay) else RoundedCornerShape(14.dp)
+                val frame = if (singleAction || options.isEmpty()) Modifier else Modifier.background(p.panel, shape)
+                    .border(1.dp, p.line.copy(alpha = .62f), shape).padding(horizontal = 12.dp, vertical = 10.dp)
+                Column(Modifier.widthIn(max = 300.dp).fillMaxWidth().graphicsLayer {
+                    val reveal = details.value
+                    scaleX = .96f + .04f * reveal
+                    scaleY = scaleX
+                    translationY = 6.dp.toPx() * (1f - reveal)
+                }.then(frame).heightIn(max = actionHeight).verticalScroll(rememberScrollState())) {
+                    options.forEachIndexed { index, item ->
                         val action = item.invoke
-                        val interaction = remember { MutableInteractionSource() }
-                        val hovered by interaction.collectIsHoveredAsState()
-                        var focused by remember { mutableStateOf(false) }
-                        val background by animateColorAsState(
-                            if (focused || hovered) Color.White.copy(alpha = .10f) else Color.Transparent,
-                        )
                         val focusModifier = focusOrder[index]?.let {
                             Modifier.focusRequester(it).onFocusChanged { state ->
-                                focused = state.isFocused
                                 if (state.isFocused) focusedIndex = index
-                            }.pointerHoverIcon(PointerIcon.Hand)
+                            }
                         } ?: Modifier
-                        val color = if (action == null) Color(0xFF939398) else Color(0xFFF0EFF2)
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 2.dp)
-                                .height(rowHeight - 4.dp).then(focusModifier)
-                                .viewerButtonMotion(interaction, enabled = action != null)
-                                .clip(RoundedCornerShape(10.dp)).background(background)
-                                .hoverable(interaction, enabled = action != null)
-                                .clickable(interactionSource = interaction, indication = null,
-                                    enabled = action != null) { close(action) }.padding(horizontal = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(item.label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            ViewerIcon(if (item.watched) ViewerGlyph.Tick else item.glyph,
-                                if (item.watched) Color(0xFF85DDB6) else color, Modifier.size(19.dp))
-                        }
+                        CardActionRow(item, rowHeight, focusModifier) { close(action) }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CardActionRow(item: CardLiftAction, height: Dp, modifier: Modifier, open: () -> Unit) {
+    val design = Design.current
+    val p = design.colors
+    val enabled = item.invoke != null
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val highlighted = enabled && (focused || hovered)
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed) design.motion.pressScale else 1f, tween(design.motion.feedback, easing = design.motion.curve),
+    )
+    val color = when {
+        !enabled -> p.muted.copy(alpha = .64f)
+        highlighted -> p.ink
+        else -> p.muted
+    }
+    val fill by animateColorAsState(if (!highlighted) Color.Transparent
+        else if (design.phantom) p.accent.copy(alpha = .16f) else p.raised)
+    val shape = if (design.phantom) design.shape(SurfaceKind.Control, 1) else RoundedCornerShape(8.dp)
+    Row(modifier.fillMaxWidth().height(height).graphicsLayer { scaleX = scale; scaleY = scale }
+        .clip(shape).background(fill)
+        .hoverable(interaction, enabled = enabled)
+        .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+        .clickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = enabled, onClick = open)
+        .padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        ViewerIcon(if (item.watched) ViewerGlyph.Tick else item.glyph, if (highlighted) p.accent else color, Modifier.size(16.dp))
+        Text(item.label, color = color, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

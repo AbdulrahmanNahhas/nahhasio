@@ -1,5 +1,8 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyListScope

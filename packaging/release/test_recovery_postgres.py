@@ -53,7 +53,7 @@ class PostgreSQLRecovery(unittest.TestCase):
             return subprocess.CompletedProcess(arguments, 0, b"", b"")
         return RUN(arguments, **kwargs)
 
-    def prepare(self):
+    def prepare(self, through_migration=1):
         directory = tempfile.TemporaryDirectory(prefix="recovery-test.", dir=ROOT / "data/development-local")
         self.addCleanup(directory.cleanup)
         worker, release, body, _ = fixtures.setup_installation(Path(directory.name))
@@ -67,11 +67,12 @@ class PostgreSQLRecovery(unittest.TestCase):
         (worker.data / "data/media-operations/receipt.json").write_text('{"fixture":"retained"}')
         journal = json.loads((ROOT / "packages/database/drizzle/meta/_journal.json").read_text())
         sql = "BEGIN; SET ROLE nahhasio_owner;\n"
-        for entry in journal["entries"][:2]:
+        entries = journal["entries"][:through_migration + 1]
+        for entry in entries:
             source = (ROOT / "packages/database/drizzle" / (entry["tag"] + ".sql")).read_text()
             sql += source + "\n"
         sql += "CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations(id serial primary key,hash text not null,created_at bigint);\n"
-        for entry in journal["entries"][:2]:
+        for entry in entries:
             digest = hashlib.sha256((ROOT / "packages/database/drizzle" / (entry["tag"] + ".sql")).read_bytes()).hexdigest()
             sql += f"INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('{digest}',{entry['when']});\n"
         sql += "UPDATE server_instance SET id='00112233-4455-4677-8899-aabbccddeeff' WHERE singleton; INSERT INTO titles(id,canonical_title,sort_title,summary) VALUES('00112233-4455-4677-8899-aabbccddee01','Recovery fixture','Recovery fixture','Retained summary');\n"
@@ -143,6 +144,52 @@ class PostgreSQLRecovery(unittest.TestCase):
             self.assertEqual(worker.config, previous)
             self.assertEqual(worker.sql("SELECT summary FROM titles"), "Retained summary")
             self.assertEqual(worker.sql("SELECT count(*) FROM information_schema.columns WHERE table_name='titles' AND column_name='languages'"), "0")
+
+    def test_contextual_artwork_upgrade_and_failed_activation_rollback(self):
+        worker, release, body = self.prepare(through_migration=3)
+        expected_asset = "00112233-4455-4677-8899-aabbccddee02"
+        with patch.object(operations.subprocess, "run", side_effect=self.transport):
+            worker.sql(f"UPDATE media_assets SET id='{expected_asset}' WHERE path='/media/fixture.png'")
+            worker.sql(f"""
+                INSERT INTO entities (kind,name,sort_name,context_metadata,artwork_asset_id)
+                VALUES ('person','Fixture person','Fixture person','{{"fixture":"person"}}','{expected_asset}');
+                INSERT INTO planets (slug,name_ar,icon,primary_color,secondary_color,context_metadata,artwork_asset_id)
+                VALUES ('fixture-planet','Fixture planet','orbit','#123456','#abcdef','{{"fixture":"planet"}}','{expected_asset}');
+            """)
+            image = release["server"]["image"]
+            database = worker.config["database"]
+            release["schemaVersion"] = worker.operator(image, database, ["migrate", "fingerprint"])["schemaVersion"]
+            pending = worker.operator(image, database, ["migrate", "status"])["pending"]
+            self.assertEqual(len(pending), 1)
+
+            candidate = {}
+
+            def reject_candidate():
+                candidate["pending"] = worker.operator(image, database, ["migrate", "status"])["pending"]
+                for table, label in (("entities", "person"), ("planets", "planet")):
+                    candidate[label] = worker.sql(f"SELECT context_metadata->>'fixture' FROM {table}")
+                    candidate[table] = worker.sql(
+                        f"SELECT count(*) FROM information_schema.columns WHERE table_schema='public' "
+                        f"AND table_name='{table}' AND column_name='artwork_asset_id'"
+                    )
+                candidate["asset"] = worker.sql("SELECT id FROM media_assets WHERE path='/media/fixture.png'")
+                candidate["bytes"] = (worker.artwork / "fixture.png").read_bytes()
+                raise RuntimeError("fixture readiness failure")
+
+            worker.status["update"]["state"] = "maintenance-required"
+            with patch.object(worker, "check_update", return_value=release), patch.object(operations, "download", return_value=body), \
+                    patch.object(worker, "ready", side_effect=reject_candidate):
+                with self.assertRaisesRegex(RuntimeError, "previous image was restored"):
+                    worker.update("0.1.2")
+            self.assertEqual(candidate, {
+                "pending": [], "person": "person", "planet": "planet", "entities": "0", "planets": "0",
+                "asset": expected_asset, "bytes": b"retained-artwork-fixture",
+            })
+            self.assertEqual(worker.operator(image, database, ["migrate", "status"])["pending"], pending)
+            for table, label in (("entities", "person"), ("planets", "planet")):
+                self.assertEqual(worker.sql(
+                    f"SELECT artwork_asset_id || ':' || (context_metadata->>'fixture') FROM {table}"
+                ), f"{expected_asset}:{label}")
 
     def test_crash_between_database_renames_recovers_previous_catalog(self):
         class PowerCut(BaseException):

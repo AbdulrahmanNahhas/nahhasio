@@ -1,5 +1,8 @@
 package io.nahhasio.client
 
+import androidx.compose.foundation.layout.FlowRow
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.WorkShortcut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -14,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import io.nahhasio.client.api.model.WorkDetail
 
 @Composable
-internal fun WorkLinks(detail: WorkDetail, model: ViewerViewModel, relatedOnly: Boolean = false, showHeading: Boolean = true) {
+internal fun WorkLinks(detail: WorkDetail, model: ViewerViewModel, relatedOnly: Boolean = false) {
     val entities = remember(detail) {
         detail.awards.mapNotNull { ViewerRoute.Detail.of(ViewerDetail.Award, it.organizationSlug, it.organizationName) }
             .distinctBy { it.id }
@@ -22,18 +25,20 @@ internal fun WorkLinks(detail: WorkDetail, model: ViewerViewModel, relatedOnly: 
     val related = remember(detail) { detail.relations.filter { it.workId != detail.id && isServerId(it.workId) }.distinctBy { it.workId } }
     val hasTrailers = !relatedOnly && !detail.trailers.isNullOrEmpty()
     if ((relatedOnly || entities.isEmpty()) && related.isEmpty() && !hasTrailers) return
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (showHeading) Text("استكشف المزيد", Modifier.padding(vertical = 5.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-        for (route in if (relatedOnly) emptyList() else entities) {
-            WorkSectionLink(route.title ?: route.kind.label, ViewerGlyph.Award) { model.navigate(route) }
-        }
-        if (hasTrailers) {
-            val page = ViewerDestination.Trailers
-            WorkSectionLink(page.label, ViewerGlyph.Episodes) { model.navigate(page) }
-        }
-        for (relation in related) {
-            WorkSectionLink(relation.titleAr?.takeIf(String::isNotBlank) ?: relation.canonicalTitle, ViewerGlyph.Link) {
-                model.openWork(relation.workId)
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text("استكشف المزيد", Modifier.padding(vertical = 3.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (route in if (relatedOnly) emptyList() else entities) {
+                WorkShortcut(route.title ?: route.kind.label, ViewerGlyph.Award) { model.navigate(route) }
+            }
+            if (hasTrailers) {
+                val page = ViewerDestination.Trailers
+                WorkShortcut(page.label, ViewerGlyph.Episodes) { model.navigate(page) }
+            }
+            for (relation in related) {
+                WorkShortcut(relation.titleAr?.takeIf(String::isNotBlank) ?: relation.canonicalTitle, ViewerGlyph.Link) {
+                    model.openWork(relation.workId)
+                }
             }
         }
     }

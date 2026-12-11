@@ -41,7 +41,7 @@ internal const val episodesPageSize = 36
 internal const val discoveryPageLimit = 100_000
 
 private val directorySearchSeparators = Regex("[^\\p{L}\\p{N}]+")
-private fun String.directoryTokens() = lowercase()
+internal fun String.directoryTokens() = lowercase()
     .replace(Regex("[\\u0640\\u064B-\\u065F\\u0670]"), "")
     .replace(Regex("[أإآٱ]"), "ا")
     .replace('ى', 'ي')

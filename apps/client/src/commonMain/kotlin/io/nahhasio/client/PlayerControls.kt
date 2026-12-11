@@ -1,5 +1,11 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.ViewerTooltip
+import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
+import io.nahhasio.client.ui.ViewerSurfaceTokens
+import io.nahhasio.client.ui.viewerButtonMotion
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -21,13 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -136,12 +137,8 @@ internal fun PlayerAction(
     val keyboardFocus = focused && LocalViewerKeyboardNavigation.current
     val hovered by interaction.collectIsHoveredAsState()
     val color = (if (main && enabled) Color(0xFF151517) else playerInk).copy(alpha = if (enabled) 1f else .5f)
-    val shape = CircleShape
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(accessibleLabel) } }, state = rememberTooltipState(),
-        enableUserInput = glyph != PlayerGlyph.Close,
-    ) {
+    val shape = Design.current.shape(SurfaceKind.Control)
+    ViewerTooltip(accessibleLabel, enabled = glyph != PlayerGlyph.Close) {
         Row(
             modifier.height(actionSize).then(if (showLabel) Modifier else Modifier.width(actionSize))
                 .viewerButtonMotion(interaction, enabled)

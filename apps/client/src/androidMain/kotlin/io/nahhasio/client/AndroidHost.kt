@@ -1,5 +1,6 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.NahhasioTheme
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
@@ -73,6 +74,7 @@ fun NahhasioAndroidApp() {
         ConnectionViewModel(::serverOrigin, ::probeAndroidServer, AndroidLibraryStore(context))
     }
     val state by viewer.state.collectAsState()
+    val connectionState by connection.state.collectAsState()
     val brand = remember(context) {
         context.assets.open("brand/nahhasio.png").use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
     }
@@ -80,10 +82,14 @@ fun NahhasioAndroidApp() {
         FontFamily(Typeface.createFromAsset(context.assets, "fonts/IBMPlexSansArabic-Regular.ttf"))
     }
     BackHandler(enabled = state.canGoBack, onBack = viewer::back)
+    val returnToLogin = (viewer::cancelLibraryChange).takeIf { state.choosingLibrary }
+    BackHandler(enabled = state.choosingLibrary || (state.library == null && connectionState.adding)) {
+        connection.navigateBack(returnToLogin)
+    }
     NahhasioTheme(family) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
-            if (state.library == null) {
-                ConnectionScreen(connection) { viewer.openLibrary(it) }
+            if (state.library == null || state.choosingLibrary) {
+                ConnectionScreen(connection, onReturnToLogin = returnToLogin, onContinue = viewer::openLibrary)
             } else {
                 ViewerScreen(state, viewer, brand, ::androidImage, player = null, pickArtwork = { complete ->
                     pendingArtwork = complete

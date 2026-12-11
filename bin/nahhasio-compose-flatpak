@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Export a local test build to a fresh directory. Does not install or publish it.
+set -euo pipefail
+
+if [[ $# != 1 || -e $1 || -L $1 ]]; then
+    echo "Usage: devenv --profile compose shell -- bash bin/nahhasio-compose-flatpak NEW_BUILD_DIRECTORY" >&2
+    exit 2
+fi
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+mkdir -m 700 -- "$1"
+workspace=$(cd -- "$1" && pwd)
+export NAHHASIO_COMPOSE_BUILD_DIR="$workspace/gradle"
+gradle -p "$root/apps/client" --project-cache-dir "$workspace/gradle-cache" stageFlatpakClasspath
+
+flatpak="$root/packaging/flatpak"
+sources="$workspace/compose-source"
+mkdir -- "$sources"
+cp -r -- "$NAHHASIO_COMPOSE_BUILD_DIR/flatpak-classpath" "$sources/classpath"
+cp -- "$root/LICENSE" "$root/apps/client/src/desktopMain/native/playback_proof.c" \
+    "$flatpak/compose/nahhasio-compose" "$flatpak/compose/io.nahhasio.ComposeTest.desktop" "$sources/"
+cp -- "$flatpak/io.nahhasio.Linux.png" "$sources/nahhasio.png"
+
+# Reuse the pinned decoder modules while the numbered GTK package is supported.
+# Neither its application module nor the native torrent engine is packaged here.
+python3 - "$flatpak" "$workspace" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+flatpak, workspace = map(Path, sys.argv[1:])
+legacy = json.loads((flatpak / "io.nahhasio.Linux.json").read_text())
+name = "io.nahhasio.ComposeTest.json"
+manifest = json.loads((flatpak / "compose" / name).read_text())
+modules = {module["name"]: module for module in legacy["modules"]}
+media = ["ffmpeg", "libass", "libplacebo", "libmpv"]
+manifest["modules"][1:1] = [modules[name] for name in media]
+(workspace / name).write_text(json.dumps(manifest, indent=2) + "\n")
+PY
+
+cd -- "$workspace"
+flatpak-builder --disable-rofiles-fuse --disable-updates --repo=repo build io.nahhasio.ComposeTest.json
+flatpak build-bundle repo Nahhasio-ComposeTest.flatpak io.nahhasio.ComposeTest test
+printf 'Artifact: %s/Nahhasio-ComposeTest.flatpak\n' "$workspace"

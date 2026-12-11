@@ -5,8 +5,12 @@ import io.nahhasio.client.api.model.CatalogPlanet
 import io.nahhasio.client.api.model.Episode
 import io.nahhasio.client.api.model.FacetCatalog
 import io.nahhasio.client.api.model.HomeFeed
+import io.nahhasio.client.api.model.MediaJob
+import io.nahhasio.client.api.model.ProfileEntry
+import io.nahhasio.client.api.model.PublicProfile
 import io.nahhasio.client.api.model.TorrentSources
 import io.nahhasio.client.api.model.WorkDetail
+import io.nahhasio.client.api.model.User
 
 internal data class WorkRoute(
     val id: String, val detail: WorkDetail? = null, val episode: Episode? = null,
@@ -26,10 +30,21 @@ internal data class TorrentPicker(
 
 internal data class ViewerState(
     val library: SavedLibrary? = null,
+    val choosingLibrary: Boolean = false,
     val viewerName: String? = null,
     val viewerIsAdmin: Boolean = false,
     val viewerAccountId: String? = null,
     val browse: BrowseState = BrowseState(),
+    val search: SearchState = SearchState(),
+    val personalSelections: Map<ViewerDestination, PersonalSection> = emptyMap(),
+    val personalResults: Map<PersonalSection, DiscoveryResults<ProfileEntry>> = emptyMap(),
+    val awards: AwardsDirectoryState = AwardsDirectoryState(),
+    val awardArchive: AwardArchiveState? = null,
+    val ownProfile: User? = null,
+    val publicProfile: PublicProfile? = null,
+    val profileActivity: ViewingActivity? = null,
+    val serverMediaJobs: List<MediaJob>? = null,
+    val accountNotice: String? = null,
     val route: ViewerRoute = ViewerRoute.Page(ViewerDestination.Browse),
     val history: List<ViewerLocation> = emptyList(),
     val home: HomeFeed? = null,
@@ -55,6 +70,7 @@ internal data class ViewerState(
 ) {
     val busy get() = reading || mutating
     val destination get() = route.destination
+    val personalSection get() = personalSelections[destination] ?: PersonalSection.entries.firstOrNull { it.group == destination }
     val canGoBack get() = workInfo != null || work != null || history.isNotEmpty()
     val location get() = ViewerLocation(route, work)
     fun rememberLocation() = (history + location).takeLast(16)

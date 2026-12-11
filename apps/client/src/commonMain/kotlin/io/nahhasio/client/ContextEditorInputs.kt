@@ -1,5 +1,16 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+
+import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
+import io.nahhasio.client.ui.ViewerCatalogSearch
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerPanelDialog
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,7 +51,7 @@ internal fun ContextDialog(title: String, close: () -> Unit, content: @Composabl
 
 @Composable
 internal fun ContextSelectField(label: String, value: String, glyph: ViewerGlyph, modifier: Modifier, enabled: Boolean, open: () -> Unit) {
-    ContextOption(value.ifBlank { label }, false, modifier.padding(top = 8.dp), enabled = enabled,
+    ContextOption(value.ifBlank { label }, false, modifier, enabled = enabled,
         caption = label.takeIf { value.isNotBlank() }, glyph = glyph, field = true, select = open)
 }
 
@@ -53,8 +64,8 @@ internal fun ContextOption(
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(15.dp)
-    Row(modifier.heightIn(min = if (field) 56.dp else 40.dp).clip(shape)
+    val shape = Design.current.shape(SurfaceKind.Control)
+    Row(modifier.heightIn(min = if (field) 46.dp else 40.dp).clip(shape)
         .background(colors.surfaceVariant.copy(alpha = when {
             hovered || selected -> .65f
             field -> .22f

@@ -1,5 +1,11 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ActionSize
+import io.nahhasio.client.ui.ActionTone
+import io.nahhasio.client.ui.DesignAction
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.viewerButtonMotion
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
@@ -26,7 +32,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isShiftPressed
-import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -68,14 +74,21 @@ internal fun ViewerShelf(
         }
         LazyRow(
             state = list,
-            contentPadding = PaddingValues(start = inset, end = inset, top = 6.dp, bottom = 8.dp),
+            contentPadding = PaddingValues(start = inset, end = inset, top = 19.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(gap),
-            modifier = Modifier.fillMaxWidth().onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { event ->
-                val shift = event.keyboardModifiers.isShiftPressed
-                val change = event.changes.firstOrNull() ?: return@onPointerEvent
-                val delta = horizontalShelfDelta(change.scrollDelta.x, change.scrollDelta.y, shift, rtl)
-                if (delta != 0f && list.dispatchRawDelta(delta * wheelStep) != 0f) {
-                    event.changes.forEach { it.consume() }
+            modifier = Modifier.fillMaxWidth().pointerInput(list, rtl, wheelStep) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type != PointerEventType.Scroll) continue
+                        val change = event.changes.firstOrNull() ?: continue
+                        val delta = horizontalShelfDelta(
+                            change.scrollDelta.x, change.scrollDelta.y, event.keyboardModifiers.isShiftPressed, rtl,
+                        )
+                        if (delta != 0f && list.dispatchRawDelta(delta * wheelStep) != 0f) {
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
                 }
             }.platformShelfWheel { step ->
                 overlay?.active != true &&
@@ -125,13 +138,7 @@ internal fun ViewerShelfTitle(title: String, open: (() -> Unit)?, modifier: Modi
 }
 @Composable
 private fun ViewerShelfArrow(forward: Boolean, enabled: Boolean, step: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    FilledTonalIconButton(onClick = step, enabled = enabled, interactionSource = source,
-        modifier = Modifier.size(36.dp).viewerButtonMotion(source, enabled).semantics {
-        contentDescription = if (forward) "المزيد في الرف" else "العودة في الرف"
-    }) {
-        ViewerIcon(ViewerGlyph.Back, LocalContentColor.current, Modifier.size(16.dp).graphicsLayer {
-            scaleX = if (forward) -1f else 1f
-        })
-    }
+    DesignAction(if (forward) "المزيد في الرف" else "العودة في الرف", step,
+        tone = ActionTone.Secondary, size = ActionSize.Small, enabled = enabled,
+        icon = if (forward) ViewerGlyph.Forward else ViewerGlyph.Back, iconOnly = true)
 }

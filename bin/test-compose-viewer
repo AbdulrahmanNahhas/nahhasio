@@ -90,6 +90,10 @@ INSERT INTO planets(id, slug, name_ar, name_en, icon, primary_color, secondary_c
 INSERT INTO title_planets(title_id, planet_id) VALUES
   ('97100000-0000-4000-8000-000000000001', '97700000-0000-4000-8000-000000000001'),
   ('97100000-0000-4000-8000-000000000004', '97700000-0000-4000-8000-000000000001');
+INSERT INTO award_recognitions(title_id, organization_slug, organization_name, category, year, result) VALUES
+  ('97100000-0000-4000-8000-000000000001', 'fixture-awards', 'جوائز المكتبة', 'أفضل عمل', 2025, 'winner'),
+  ('97100000-0000-4000-8000-000000000001', 'fixture-awards', 'جوائز المكتبة', 'أفضل قصة', 2024, 'nominee'),
+  ('97100000-0000-4000-8000-000000000004', 'fixture-awards', 'جوائز المكتبة', 'أفضل عمل', 2026, 'winner');
 INSERT INTO contributions(title_id, entity_id, role_id)
 SELECT '97100000-0000-4000-8000-000000000004', '97600000-0000-4000-8000-000000000004', id
 FROM roles WHERE slug = 'animation_studio';

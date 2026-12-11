@@ -1,5 +1,19 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.DesignAction
+import io.nahhasio.client.ui.ActionTone
+import io.nahhasio.client.ui.ActionSize
+import io.nahhasio.client.ui.CardCornerTag
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.FramedArtwork
+import io.nahhasio.client.ui.SurfaceKind
+
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
+import io.nahhasio.client.ui.ViewerConfirmation
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.IntOffset
@@ -10,7 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloat
@@ -26,6 +40,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -113,8 +128,6 @@ private fun cardFacts(work: WorkSummary, installment: io.nahhasio.client.api.mod
         } else null,
 ).joinToString(" · ")
 
-internal val LocalViewerKeyboardNavigation = compositionLocalOf { false }
-
 internal fun cardTilt(key: String) = (0.65f + (key.hashCode().ushr(1) % 4) * .2f) *
     if (key.hashCode() and 1 == 0) 1f else -1f
 
@@ -165,14 +178,22 @@ internal fun rememberCardPreview(enabled: Boolean): CardPreviewState {
     return preview
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 internal fun Modifier.cardPreviewPointer(preview: CardPreviewState, enabled: Boolean) =
     hoverable(preview.anchor, enabled)
-        .onPointerEvent(PointerEventType.Move) { event ->
-            if (event.changes.any { it.type == PointerType.Mouse }) preview.scrolledAway = false
+        .pointerInput(preview) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    when (event.type) {
+                        PointerEventType.Move -> if (event.changes.any { it.type == PointerType.Mouse }) {
+                            preview.scrolledAway = false
+                        }
+                        PointerEventType.Exit -> preview.scrolledAway = false
+                        PointerEventType.Scroll -> preview.scrolledAway = true
+                    }
+                }
+            }
         }
-        .onPointerEvent(PointerEventType.Exit) { preview.scrolledAway = false }
-        .onPointerEvent(PointerEventType.Scroll) { preview.scrolledAway = true }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -240,7 +261,7 @@ internal fun CatalogCard(
         ?.takeIf { it > 0f && appearance.progress }
     val bitmap by rememberCatalogBitmap(image, if (display.artwork == CardArtwork.Poster) 320 else 640, model, decodeImage)
     val face = CardFace(bitmap, display.artwork, title, stateBadge, score, progress,
-        entry?.watchState?.takeIf { appearance.progress }, work.isPrivate, appearance.borderless && display.artwork == CardArtwork.Logo)
+        entry?.watchState?.takeIf { appearance.progress }, work.isPrivate, appearance.borderless && display.artwork == CardArtwork.Logo, work.id.hashCode().mod(3))
     val cardFocus = remember { FocusRequester() }
     val (liftPending, showContext) = rememberCardLiftPress {
         if (enabled && bounds.width > 0 && overlay?.active != true) {
@@ -267,20 +288,12 @@ internal fun CatalogCard(
             ))
         }
     }
-    val scale = animateFloatAsState(
-        when {
-            pressed || liftPending -> cardLiftPressScale
-            keyboardFocus -> .98f
-            hovered -> 1.035f
-            else -> 1f
-        },
-        if (pressed || liftPending) tween(80) else spring(dampingRatio = .86f, stiffness = 450f),
-    )
+    val scale = rememberWorkCardScale(pressed || liftPending, keyboardFocus, hovered)
     val tilt = animateFloatAsState(
         if (!pressed && !liftPending && (hovered || keyboardFocus)) cardTilt(work.id) else 0f, tween(155),
     )
-    Column(
-        modifier.focusRequester(cardFocus).onPreviewKeyEvent {
+    WorkCard(
+        face, facts, modifier.focusRequester(cardFocus).onPreviewKeyEvent {
             if (!enabled || it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             if ((it.isShiftPressed && it.key == Key.F10) || it.key == Key.Menu) {
                 showContext()
@@ -305,30 +318,115 @@ internal fun CatalogCard(
                 role = Role.Button, onClickLabel = "فتح العمل", onLongClickLabel = "خيارات العمل",
                 onLongClick = showContext, onClick = open,
             ).semantics { contentDescription = title },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        showTitle = appearance.title, showMetadata = appearance.metadata, emphasized = hovered || keyboardFocus,
+        onArtPositioned = {
+            bounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
+        },
+        artModifier = Modifier.graphicsLayer {
+            alpha = if (lifted) 0f else 1f
+            scaleX = scale.value
+            scaleY = scale.value
+            rotationZ = tilt.value
+        },
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(display.artwork.ratio)
-            .onGloballyPositioned { bounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())) }) {
-            CardArt(face, Modifier.graphicsLayer {
-                alpha = if (lifted) 0f else 1f
-                scaleX = scale.value
-                scaleY = scale.value
-                rotationZ = tilt.value
-            }, emphasized = hovered || keyboardFocus)
-            if (preview.visible && overlay?.active != true) {
-                CardHoverPreview(banner, work.logo.takeIf { part == null }, title, facts, summary, score,
-                    model, decodeImage, preview.popup, preview.leaving,
-                    watched = face.watch == "watched", open = { preview.visible = false; open() },
-                    context = showContext, onScroll = { preview.scrolledAway = true })
-            }
+        if (preview.visible && overlay?.active != true) {
+            CardHoverPreview(banner, work.logo.takeIf { part == null }, title, facts, summary, score,
+                model, decodeImage, preview.popup, preview.leaving,
+                watched = face.watch == "watched", open = { preview.visible = false; open() },
+                context = showContext, onScroll = { preview.scrolledAway = true })
         }
-        if (stateBadge != null) Spacer(Modifier.height(6.dp))
+    }
+}
 
-        if (appearance.title || appearance.metadata) {
+@Composable
+internal fun rememberWorkCardScale(pressed: Boolean, focused: Boolean, hovered: Boolean): State<Float> {
+    val motion = Design.current.motion
+    val reduced = motion.feedback == 0
+    return animateFloatAsState(when {
+        reduced -> 1f
+        pressed -> cardLiftPressScale
+        focused -> .98f
+        hovered -> 1.035f
+        else -> 1f
+    }, when {
+        reduced -> tween(0)
+        pressed -> tween(80)
+        else -> spring(dampingRatio = .86f, stiffness = 450f)
+    })
+}
+
+@Composable
+internal fun WorkPosterCard(
+    title: String, metadata: String, poster: ImageBitmap?, modifier: Modifier = Modifier,
+    enabled: Boolean = true, onClickLabel: String = "فتح العمل",
+    liftActions: List<CardLiftAction> = emptyList(), open: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val focusVisible = focused && LocalViewerKeyboardNavigation.current && LocalWindowInfo.current.isWindowFocused
+    val motion = Design.current.motion
+    val face = CardFace(poster, CardArtwork.Poster, title, null, null, null, null, false, false, title.hashCode().mod(3))
+    val overlay = LocalCardOverlay.current
+    val token = remember { Any() }
+    val focus = remember { FocusRequester() }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val canLift = enabled && liftActions.isNotEmpty() && overlay != null
+    val (pending, lift) = rememberCardLiftPress {
+        if (canLift) overlay?.show(CardLift(
+            token, if (motion.feedback == 0) bounds else bounds.pressedCardBounds(), CardArtwork.Poster.ratio,
+            270.dp, title, metadata, liftActions, { focus.requestFocus() },
+        ) { CardArt(face, it, emphasized = true) })
+    }
+    val scale = rememberWorkCardScale(pressed || pending, focusVisible, hovered)
+    val tilt = animateFloatAsState(
+        if (motion.feedback > 0 && !pressed && !pending && (hovered || focusVisible)) cardTilt(title) else 0f, tween(155),
+    )
+    WorkCard(
+        face, metadata, modifier.focusRequester(focus).onPreviewKeyEvent {
+            if (canLift && it.type == KeyEventType.KeyDown && (it.key == Key.Menu || (it.isShiftPressed && it.key == Key.F10))) {
+                lift()
+                true
+            } else false
+        }.then(if (canLift) Modifier.cardSecondaryClick(lift) else Modifier)
+            .then(if (enabled) Modifier.hoverable(interaction).pointerHoverIcon(PointerIcon.Hand) else Modifier)
+            .combinedClickable(interactionSource = interaction, indication = null, enabled = enabled,
+                role = Role.Button, onClickLabel = onClickLabel, onClick = open,
+                onLongClick = lift.takeIf { canLift }, onLongClickLabel = "خيارات العمل"),
+        emphasized = hovered || focusVisible,
+        onArtPositioned = if (canLift) { coordinates ->
+            bounds = Rect(coordinates.positionInRoot(), Size(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
+        } else null,
+        artModifier = Modifier.graphicsLayer {
+            alpha = if (overlay?.isLifted(token) == true) 0f else 1f
+            scaleX = scale.value
+            scaleY = scale.value
+            rotationZ = tilt.value
+        },
+    )
+}
+
+@Composable
+private fun WorkCard(
+    face: CardFace, metadata: String, modifier: Modifier, showTitle: Boolean = true, showMetadata: Boolean = true,
+    emphasized: Boolean = false, artModifier: Modifier = Modifier,
+    onArtPositioned: ((LayoutCoordinates) -> Unit)? = null,
+    overlay: @Composable BoxScope.() -> Unit = {},
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(face.kind.ratio)
+            .then(if (onArtPositioned != null) Modifier.onGloballyPositioned(onArtPositioned) else Modifier)) {
+            CardArt(face, artModifier, emphasized)
+            overlay()
+        }
+        if (face.status != null) Spacer(Modifier.height(6.dp))
+        if (showTitle || showMetadata) {
             Column(Modifier.padding(horizontal = 2.dp)) {
-                if (appearance.title) Text("⁨$title⁩", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (appearance.metadata) Text(facts, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (showTitle) Text("⁨${face.title}⁩", style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (showMetadata && metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -349,7 +447,7 @@ internal fun Modifier.cardSecondaryClick(action: () -> Unit) = pointerInput(acti
 
 private data class CardFace(
     val bitmap: ImageBitmap?, val kind: CardArtwork, val title: String, val status: String?,
-    val score: Int?, val progress: Float?, val watch: String?, val privateWork: Boolean, val borderless: Boolean,
+    val score: Int?, val progress: Float?, val watch: String?, val privateWork: Boolean, val borderless: Boolean, val variant: Int,
 )
 
 private val cardSuccess = Color(0xFF6DD4A0)
@@ -363,11 +461,12 @@ private fun statusTone(status: String) = when (status) {
 
 @Composable
 private fun CardArt(face: CardFace, modifier: Modifier = Modifier, emphasized: Boolean = false) {
-    val shape = RoundedCornerShape(17.dp)
+    val design = Design.current
+    val shape = design.shape(SurfaceKind.Card, face.variant)
     val watchTone = when (face.watch) {
         "watched" -> cardSuccess
         "in-progress" -> cardWarning
-        else -> Color(0xFFA8A1FF)
+        else -> design.colors.accent
     }
     Box(modifier.fillMaxWidth().aspectRatio(face.kind.ratio)) {
         Box(Modifier.matchParentSize().clip(shape).background(
@@ -377,25 +476,14 @@ private fun CardArt(face: CardFace, modifier: Modifier = Modifier, emphasized: B
             !face.borderless -> Modifier.border(1.dp, viewerLine, shape)
             else -> Modifier
         })) {
-            if (face.bitmap != null) Image(
-                face.bitmap, null, Modifier.fillMaxSize().then(
-                    if (face.kind == CardArtwork.Logo) Modifier.padding(12.dp) else Modifier,
-                ), contentScale = if (face.kind == CardArtwork.Logo) ContentScale.Fit else ContentScale.Crop,
+            if (face.bitmap != null && face.kind != CardArtwork.Logo) {
+                Image(face.bitmap, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            } else if (face.bitmap != null) FramedArtwork(
+                face.bitmap, Modifier.fillMaxSize().padding(12.dp),
             ) else {
                 Text("⁨${face.title}⁩", Modifier.align(Alignment.Center).padding(10.dp), style = MaterialTheme.typography.titleMedium,
                     maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             }
-            if (face.score != null) {
-                Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(34.dp)
-                    .clip(CircleShape).background(catalogScoreTone(face.score)).semantics { contentDescription = "التقييم ${face.score} من 100" },
-                    contentAlignment = Alignment.Center) {
-                    Text("${face.score}", color = Color(0xFF140E06), fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge)
-                }
-            }
-            if (face.privateWork) Text("خاص", Modifier.align(Alignment.TopEnd)
-                .padding(8.dp).clip(CircleShape).background(Color(0xED17171A))
-                .padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
             if (face.watch != null || face.progress != null) {
                 val fraction = if (face.watch == "watched") 1f else face.progress ?: 0f
                 val label = when (face.watch) {
@@ -417,13 +505,22 @@ private fun CardArt(face: CardFace, modifier: Modifier = Modifier, emphasized: B
                 }
             }
         }
+        face.score?.let { score ->
+            val tone = catalogScoreTone(score)
+            CardCornerTag(Modifier.align(Alignment.TopStart).offset(y = (-2).dp)
+                .semantics { contentDescription = "التقييم $score من 100" }, accent = tone) {
+                ViewerIcon(ViewerGlyph.Star, tone, Modifier.size(12.dp))
+                Text("$score", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        if (face.privateWork) CardCornerTag(Modifier.align(Alignment.TopEnd).offset(y = (-2).dp)) {
+            Text("خاص", color = Color.White, style = MaterialTheme.typography.labelSmall)
+        }
         face.status?.let { status ->
-            Row(Modifier.align(Alignment.BottomCenter).offset(y = 9.dp).clip(CircleShape)
-                .background(Color(0xFF252529)).border(1.dp, viewerLine, CircleShape)
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(statusTone(status)))
-                Text(status, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            val tone = statusTone(status)
+            CardCornerTag(Modifier.align(Alignment.BottomStart).offset(y = 4.dp), accent = tone) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(tone))
+                Text(status, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }
     }
@@ -444,6 +541,7 @@ internal fun CardHoverPreview(
     val window = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     val width = (window - 32.dp).coerceIn(200.dp, 420.dp)
     val background = Color(0xFF111112)
+    val scroll by rememberUpdatedState(onScroll)
     Popup(position, properties = PopupProperties(focusable = false)) {
         var mounted by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { mounted = true }
@@ -459,7 +557,13 @@ internal fun CardHoverPreview(
         ) { if (it) 0f else if (mounted) 1f / 32f else 1f / 18f }
         Surface(
             Modifier.width(width).hoverable(interaction)
-                .onPointerEvent(PointerEventType.Scroll) { onScroll() }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            if (awaitPointerEvent().type == PointerEventType.Scroll) scroll()
+                        }
+                    }
+                }
                 .graphicsLayer {
                     alpha = opacity.value
                     scaleX = scale.value
@@ -505,21 +609,17 @@ internal fun CardHoverPreview(
                             overflow = TextOverflow.Ellipsis)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = open, modifier = Modifier.weight(1f).height(42.dp)
+                        ViewerAction(onClick = open, modifier = Modifier.weight(1f).height(42.dp)
                             .focusProperties { canFocus = false }, shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFF2F3F3), contentColor = Color(0xFF131314),
-                            )) {
+                            containerColor = Color(0xFFF2F3F3), contentColor = Color(0xFF131314)) {
                             Text("فتح العمل", fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.width(8.dp))
                             ViewerIcon(ViewerGlyph.Back, LocalContentColor.current, Modifier.size(16.dp)
                                 .graphicsLayer { scaleX = -1f })
                         }
-                        FilledIconButton(onClick = context, modifier = Modifier.size(42.dp)
-                            .focusProperties { canFocus = false }.semantics { contentDescription = "خيارات العمل" },
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = Color(0xFF252526), contentColor = Color(0xFFF2F3F3),
-                            )) { ViewerIcon(ViewerGlyph.More, LocalContentColor.current, Modifier.size(20.dp)) }
+                        DesignAction("خيارات العمل", context,
+                            Modifier.focusProperties { canFocus = false }, tone = ActionTone.Secondary,
+                            size = ActionSize.Medium, iconOnly = true, icon = ViewerGlyph.More)
                     }
                 }
             }

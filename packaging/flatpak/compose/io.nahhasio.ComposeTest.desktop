@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Nahhasio (Compose Test)
+Name[ar]=نحّاسيو (نسخة اختبار)
+Comment=Family catalog and viewing client (test build)
+Comment[ar]=مكتبة العائلة وتتبع المشاهدة (نسخة اختبار)
+Exec=nahhasio-compose
+Icon=io.nahhasio.ComposeTest
+Terminal=false
+Categories=AudioVideo;Video;
+StartupNotify=true

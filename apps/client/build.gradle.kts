@@ -12,6 +12,8 @@ plugins {
 }
 
 val androidEnabled = findProject(":androidApp") != null
+val componentLab = providers.gradleProperty("nahhasio.componentLab")
+    .orElse(providers.environmentVariable("NAHHASIO_COMPONENT_LAB")).orNull == "true"
 if (androidEnabled) apply(plugin = "com.android.kotlin.multiplatform.library")
 
 if (providers.environmentVariable("NAHHASIO_COMPOSE_HOT").orNull == "1") {
@@ -45,12 +47,16 @@ openApiGenerate {
     packageName.set("io.nahhasio.client.api")
     modelPackage.set("io.nahhasio.client.api.model")
     configOptions.set(mapOf("dateLibrary" to "string"))
+    typeMappings.set(mapOf("AnyType" to "JsonElement"))
+    importMappings.set(mapOf("JsonElement" to "kotlinx.serialization.json.JsonElement"))
     inlineSchemaNameMappings.set(mapOf(
         "ServerInfo_capabilities" to "ServerInfoCapabilities",
         "CatalogEntry_watchProgress" to "CatalogEntryWatchProgress",
         "CatalogPage_groups_inner" to "CatalogPageGroup",
         "FacetOption_roles_inner" to "FacetOptionRolesInner",
         "ReleasesPage_days_inner" to "ReleaseDay",
+        "ProfileOverview_stats_inner" to "ProfileStat",
+        "ProfileOverview_viewing" to "ProfileViewing",
     ))
     globalProperties.set(mapOf(
         "models" to listOf(
@@ -63,6 +69,9 @@ openApiGenerate {
             "Classification", "ClassificationOverrides", "Contribution", "EntityAlias", "EntityContributionRole",
             "ExternalIds", "ExternalReference", "MediaFile", "MediaTrack", "Planet", "Relation", "ScoreSummary",
             "Scores", "Trailer", "Vocabulary", "WatchedRequest", "WorkViewerState",
+            "FavoriteRequest", "ProfileSection", "ProfileEntry", "ProfileEntries",
+            "ProfileOverview", "ProfileStat", "ProfileViewing", "MediaJob",
+            "PublicProfile", "ProfileUpdate", "PasswordUpdate", "AwardsPage", "AwardProgram", "AwardEntry",
             "WatchSummary", "ViewerUnitState", "InstallmentViewerState",
             "TorrentSourceChoice", "TorrentSources", "TorrentSourceSelection", "TorrentPlaybackLease",
             "HomeFeed", "HomeViewingItem", "EpisodesPage", "RecommendationPage", "WorkMatch", "RecommendationReason", "FamilyActivity",
@@ -86,7 +95,7 @@ kotlin {
     if (androidEnabled) {
         extensions.configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget>("android") {
             namespace = "io.nahhasio.client.shared"
-            compileSdk = 36
+            compileSdk = 37
             minSdk = 26
             androidResources.enable = true
         }
@@ -99,6 +108,10 @@ kotlin {
             dependencies {
                 implementation(libs.compose.foundation)
                 implementation(libs.compose.material3)
+                implementation(libs.compose.unstyled.button)
+                implementation(libs.compose.unstyled.separators)
+                implementation(libs.compose.unstyled.dialog)
+                implementation(libs.compose.unstyled.dropdown)
                 implementation(libs.haze.core)
                 implementation(libs.haze.glass)
                 implementation(libs.lifecycle.viewmodel)
@@ -110,6 +123,7 @@ kotlin {
         val jvmHostMain = create("jvmHostMain") { dependsOn(commonMain.get()) }
         getByName("desktopMain") {
             dependsOn(jvmHostMain)
+            if (componentLab) kotlin.srcDir("src/componentLab/kotlin")
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.ktor.java)
@@ -142,7 +156,7 @@ tasks.named<Copy>("desktopProcessResources") {
 
 compose.desktop {
     application {
-        mainClass = "io.nahhasio.client.Nahhasio"
+        mainClass = if (componentLab) "io.nahhasio.client.ui.ComponentLabKt" else "io.nahhasio.client.Nahhasio"
         javaHome = System.getenv("JAVA_HOME")
     }
 }
@@ -155,6 +169,16 @@ val niriDesktop = providers.environmentVariable("XDG_CURRENT_DESKTOP").map {
 val reviewRuntime = providers.environmentVariable("NAHHASIO_COMPOSE_REVIEW_RUNTIME")
 val desktopArchive = tasks.named<Jar>("desktopJar").flatMap { it.archiveFile }
 val buildRoot = layout.buildDirectory
+tasks.register<Sync>("stageFlatpakClasspath") {
+    val runtime = configurations.named("desktopRuntimeClasspath")
+    val order by lazy { runtime.get().files.withIndex().associate { it.value to it.index + 1 } }
+    from(desktopArchive) { rename { "0000-$it" } }
+    from(runtime) {
+        eachFile { name = "%04d-%s".format(order.getValue(file), name) }
+    }
+    into(buildRoot.dir("flatpak-classpath"))
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+}
 tasks.withType<JavaExec>().configureEach {
     // Hot reload launches the same window, so it needs the same Niri workaround as `run`.
     val launchesClient = name == "run" || this is org.jetbrains.compose.reload.gradle.AbstractComposeHotRun

@@ -26,7 +26,10 @@ internal fun encodeLibraries(libraries: Libraries): String =
 
 internal fun decodeLibraries(document: String): Libraries {
     require(document.encodeToByteArray().size <= maximumLibraryBytes)
-    val saved = Json.decodeFromString<Libraries>(document)
+    return validateLibraries(Json.decodeFromString<Libraries>(document))
+}
+
+internal fun validateLibraries(saved: Libraries): Libraries {
     require(saved.servers.size <= Libraries.limit && saved.servers.distinctBy { it.origin }.size == saved.servers.size)
     require(saved.selected == null || saved.servers.any { it.origin == saved.selected })
     require(saved.servers.all {

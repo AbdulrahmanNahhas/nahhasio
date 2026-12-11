@@ -1,9 +1,16 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+
+import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
@@ -110,8 +117,10 @@ private fun PlanetArtwork(
     name: String, icon: String, tint: Color, accent: Color, artwork: ImageBitmap?,
     highlighted: Boolean, modifier: Modifier, workCount: Int? = null, emblem: Boolean = false,
 ) {
-    Surface(modifier, shape = RoundedCornerShape(22.dp), color = Color(0xFF141118),
-        border = BorderStroke(1.dp, if (highlighted) lerp(tint, Color.White, .35f) else tint)) {
+    val design = Design.current
+    Surface(modifier, shape = design.shape(if (emblem) SurfaceKind.Control else SurfaceKind.Card, 1),
+        color = design.colors.panel,
+        border = BorderStroke(if (highlighted) 2.dp else 1.dp, if (highlighted) tint else tint.copy(alpha = .64f))) {
         Box(contentAlignment = if (emblem) Alignment.Center else Alignment.BottomStart) {
             artwork?.let {
                 Image(it, null, Modifier.matchParentSize().then(if (emblem) Modifier.blur(12.dp) else Modifier),
@@ -128,11 +137,14 @@ private fun PlanetArtwork(
                 PlanetIcon(icon, 48)
             } else {
                 val compact = workCount != null
-                Row(Modifier.fillMaxWidth().padding(horizontal = if (compact) 10.dp else 16.dp,
-                    vertical = if (compact) 10.dp else 13.dp),
+                Row(Modifier.fillMaxWidth().padding(horizontal = if (design.phantom) 15.dp else 12.dp,
+                    vertical = if (design.phantom) 13.dp else 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    PlanetIcon(icon, if (compact) 25 else 34)
+                    Box(Modifier.size(if (compact) 34.dp else 40.dp).background(Color.Black.copy(alpha = .32f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        PlanetIcon(icon, if (compact) 18 else 24)
+                    }
                     Column(Modifier.weight(1f)) {
                         Text("⁨$name⁩", color = Color.White, fontWeight = FontWeight.SemiBold,
                             style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,

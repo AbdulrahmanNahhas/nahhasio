@@ -1,5 +1,13 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerDialog
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerCatalogSearch
+import io.nahhasio.client.ui.ViewerChoice
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -17,17 +25,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.nahhasio.client.api.model.Artwork
 import io.nahhasio.client.api.model.WorkDetail
 import kotlinx.coroutines.delay
-
-@Composable
-internal fun studioChipColors() = FilterChipDefaults.filterChipColors(
-    selectedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .14f),
-    selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-)
 
 @Composable
 internal fun studioDraftPreview(
@@ -186,7 +186,7 @@ internal fun StudioLibraryPicker(
     var choice by remember { mutableStateOf((initial as? StudioDraft.Existing)?.image) }
     val grid = rememberLazyGridState()
     val library = rememberStudioLibraryGrid(slot, true, true, grid, service, exactRole)
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    ViewerDialog(onDismissRequest = close) {
         Surface(Modifier.widthIn(max = 1140.dp).fillMaxWidth(.94f).fillMaxHeight(.88f),
             shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -201,7 +201,7 @@ internal fun StudioLibraryPicker(
                     studioLibrary(library, slot, currentPath, choice?.let { StudioDraft.Existing(it) } ?: initial,
                         model, decode, true) { choice = it }
                 }
-                HorizontalDivider(color = viewerLine)
+                ViewerDivider()
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     library.footer()
@@ -243,7 +243,7 @@ internal fun StudioProviderPicker(
                 (!highRes || (it.width ?: 0) >= if (role == StudioRole.Poster) 1000 else 1280)
         }.distinctBy { it.url }
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    ViewerDialog(onDismissRequest = close) {
         Surface(Modifier.widthIn(max = 1100.dp).fillMaxWidth(.94f).fillMaxHeight(.85f),
             shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -281,7 +281,7 @@ internal fun StudioProviderPicker(
                             selected = candidate == choice, fit = true) { choice = candidate }
                     }
                 }
-                HorizontalDivider(color = viewerLine)
+                ViewerDivider()
                 WorkButton("إضافة إلى المسودة", ViewerGlyph.Check,
                     { choice?.let { select(it); close() } }, enabled = choice != null, primary = true, neutralPrimary = true)
             }

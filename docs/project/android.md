@@ -15,7 +15,8 @@ their own fixtures. Preserve separate phone, TV, and desktop acceptance.
 
 The Gradle workspace now includes `:androidApp` and the shared Android library target when
 `-Pnahhasio.android=true` is set. Use JDK 21 and Gradle from the Compose profile, with an
-already provisioned Android SDK containing platform 36 and Build Tools 36.0.0:
+already provisioned Android SDK containing platform 37.0 and Build Tools 36.0.0. The Compose
+and Haze dependencies require compile API 37; the app still targets API 36 at runtime:
 
 ```sh
 devenv --profile compose shell -- gradle -p apps/client -Pnahhasio.android=true :androidApp:assembleDebug

@@ -17,6 +17,16 @@ import io.ktor.http.contentType
 import io.ktor.utils.io.readBuffer
 import io.nahhasio.client.api.model.CatalogPage
 import io.nahhasio.client.api.model.CatalogFilters
+import io.nahhasio.client.api.model.AwardsPage
+import io.nahhasio.client.api.model.PasswordUpdate
+import io.nahhasio.client.api.model.MediaJob
+import io.nahhasio.client.api.model.ProfileOverview
+import io.nahhasio.client.api.model.ProfileUpdate
+import io.nahhasio.client.api.model.PublicProfile
+import io.nahhasio.client.api.model.User
+import io.nahhasio.client.api.model.FavoriteRequest
+import io.nahhasio.client.api.model.ProfileEntries
+import io.nahhasio.client.api.model.ProfileSection
 import io.nahhasio.client.api.model.CatalogPlanet
 import io.nahhasio.client.api.model.EmailLogin
 import io.nahhasio.client.api.model.EpisodesPage
@@ -71,6 +81,8 @@ internal enum class ViewerError(val message: String) {
     InvalidResponse("أعاد الخادم بيانات غير متوافقة مع هذا الإصدار."),
     LogoutFailed("انتهت الجلسة على هذا الجهاز، وتعذّر تأكيد إنهائها على الخادم."),
     EditorConflict("تغيّر السجل أو أحد الأعمال المرتبطة. لم يُحفظ الطلب؛ أعد فتح المحرّر للمراجعة."),
+    AccountConflict("تغيّرت بيانات الحساب. أعد فتح النموذج لتحميل النسخة الحالية."),
+    PasswordRejected("لم تُقبل كلمة المرور الحالية أو الجديدة. تحقّق من المدخلات."),
     ProgressConflict("تغيّر تقدّم المشاهدة على جهاز آخر. لم يُستبدل تقدّم الخادم."),
     ProgressUnsaved("تعذّر حفظ تقدّم المشاهدة على الخادم."),
 }
@@ -119,13 +131,14 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             if (includeInstallmentBanner) header("Prefer", "include=installment-banner")
             if (query.isNotBlank()) parameter("q", query)
             parameter("sort", options.sort.value)
-            if (includeHidden) parameter("privacy", "all")
-            else if (options.publicOnly) parameter("privacy", "public")
-            val fixed = options.library.facets.toList() +
-                listOfNotNull(
-                    options.watch.value?.let { BrowseFacet("watchStates", listOf(it)) },
-                    BrowseFacet("releaseStates", listOf("released")).takeIf { options.releasedOnly },
-                )
+            parameter("privacy", when {
+                includeHidden -> BrowsePrivacy.All
+                options.publicOnly -> BrowsePrivacy.Public
+                else -> options.filters.privacy
+            }.value)
+            options.filters.yearFrom?.let { parameter("yearFrom", it) }
+            options.filters.yearTo?.let { parameter("yearTo", it) }
+            val fixed = options.fixedFacets
             val filters = options.filters
             val keys = (fixed + filters.facets).map { it.key }.distinct()
             if (keys.isNotEmpty() || filters.count > 0) parameter("filters", buildJsonObject {
@@ -233,8 +246,11 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         request(HttpMethod.Get, "/api/v1/catalog/facets", configure = {
             contextualCatalog()
             parameter("view", options.view.value)
-            if (includeHidden) parameter("privacy", "all")
-            else if (options.publicOnly) parameter("privacy", "public")
+            parameter("privacy", when {
+                includeHidden -> BrowsePrivacy.All
+                options.publicOnly -> BrowsePrivacy.Public
+                else -> options.filters.privacy
+            }.value)
         }) { decode(4 * 1024 * 1024) }
 
     suspend fun work(id: String): WorkDetail {
@@ -250,6 +266,85 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         require(isServerId(id))
         return request(HttpMethod.Get, "/api/v1/works/$id/state") { verifiedWorkViewerState(id) }
     }
+
+    suspend fun setFavorite(id: String, favorite: Boolean): WorkViewerState {
+        require(isServerId(id))
+        return request(HttpMethod.Put, "/api/v1/works/$id/favorite", configure = {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(FavoriteRequest(favorite)))
+        }) { verifiedWorkViewerState(id) }
+    }
+
+    suspend fun profileEntries(accountId: String, section: ProfileSection, page: Int): ProfileEntries {
+        require(isServerId(accountId))
+        return request(HttpMethod.Get, "/api/v1/profiles/$accountId/entries", configure = {
+            parameter("section", section.value)
+            parameter("page", page)
+        }) {
+            decode<ProfileEntries>(1024 * 1024).also { result ->
+                if (result.page != page || result.pageSize !in 1..60 || result.total < 0 ||
+                    result.items.size > result.pageSize || result.items.any { it.workId?.let(::isServerId) == false }) {
+                    throw ViewerException(ViewerError.InvalidResponse)
+                }
+            }
+        }
+    }
+
+    suspend fun profileOverview(id: String): ProfileOverview {
+        require(isServerId(id))
+        return request(HttpMethod.Get, "/api/v1/profiles/$id/overview") { decode<ProfileOverview>(64 * 1024) }
+    }
+
+    suspend fun serverMediaJobs() = request(HttpMethod.Get, "/api/v1/admin/media/jobs", configure = {
+        parameter("pageSize", 24)
+    }) { decode<List<MediaJob>>(1024 * 1024) }
+
+    suspend fun publicProfile(id: String): PublicProfile {
+        require(isServerId(id))
+        return request(HttpMethod.Get, "/api/v1/profiles/$id") {
+            decode<PublicProfile>(64 * 1024).also {
+                if (!it.id.equals(id, ignoreCase = true)) throw ViewerException(ViewerError.InvalidResponse)
+            }
+        }
+    }
+
+    suspend fun ownProfile() = request(HttpMethod.Get, "/api/v1/me") { decode<User>(64 * 1024) }
+
+    suspend fun updateProfile(update: ProfileUpdate) = request(HttpMethod.Patch, "/api/v1/me", accountWrite = true,
+        configure = { contentType(ContentType.Application.Json); setBody(json.encodeToString(update)) },
+    ) { decode<User>(64 * 1024) }
+
+    suspend fun updatePassword(update: PasswordUpdate) = request(HttpMethod.Post, "/api/v1/me/password", accountWrite = true,
+        configure = { contentType(ContentType.Application.Json); setBody(json.encodeToString(update)) },
+    ) { Unit }
+
+    suspend fun avatar(key: String): ByteArray? {
+        if (!key.endsWith(".png") || ProfileUpdate.AvatarKey.entries.none { it.value == key }) return null
+        return request(HttpMethod.Get, "/api/v1/auth/avatars/$key") { boundedBytes(2 * 1024 * 1024) }
+    }
+
+    suspend fun awards(slug: String?, year: String?, page: Int): AwardsPage =
+        request(HttpMethod.Get, "/api/v1/catalog/awards", configure = {
+            slug?.let { parameter("slug", it) }
+            year?.let { parameter("year", it) }
+            parameter("page", page)
+        }) {
+            decode<AwardsPage>(2 * 1024 * 1024).also { result ->
+                if (result.totalPrograms < 0 || result.programs.size > (if (slug == null) 12 else 1) ||
+                    result.programs.distinctBy { it.slug }.size != result.programs.size ||
+                    result.programs.any { program ->
+                        ViewerRoute.Detail.of(ViewerDetail.Award, program.slug, program.name) == null ||
+                            (slug != null && slug != program.slug) || program.totalEntries < 0 || program.workCount < 0 ||
+                            program.years.any { !validAwardYear(it) } ||
+                            program.selectedYear?.let { it !in program.years } == true ||
+                            program.propertyEntries.size > (if (slug == null) 5 else 40) ||
+                            program.propertyEntries.distinctBy { it.id }.size != program.propertyEntries.size ||
+                            program.propertyEntries.any { entry ->
+                                !isServerId(entry.id) || !isServerId(entry.workId) || entry.installmentId?.let(::isServerId) == false
+                            }
+                    }) throw ViewerException(ViewerError.InvalidResponse)
+            }
+        }
 
     suspend fun setWatched(id: String, installmentId: String?, watched: Boolean, episodeId: String? = null): WorkViewerState {
         require(isServerId(id) && (installmentId == null || isServerId(installmentId)))
@@ -268,7 +363,8 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
 
     suspend fun savePlaybackProgress(
-        target: LinkedTarget, baseline: io.nahhasio.client.api.model.ViewerUnitState, sample: PlaybackProgress,
+        target: LinkedTarget, baseline: io.nahhasio.client.api.model.ViewerUnitState, sample: PlaybackProgress?,
+        watched: Boolean? = null,
     ): WorkViewerState = request(HttpMethod.Patch, "/api/v1/works/${target.workId}/tracking", tracking = true, configure = {
         contentType(ContentType.Application.Json)
         setBody(buildJsonObject {
@@ -276,8 +372,11 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             target.episodeId?.let { put("episodeId", it) }
             baseline.revision?.let { put("expectedRevision", it) }
                 ?: baseline.updatedAt?.let { put("expectedUpdatedAt", it) }
-            put("positionSeconds", sample.position)
-            put("durationSeconds", sample.duration)
+            if (sample != null) {
+                put("positionSeconds", sample.position)
+                put("durationSeconds", sample.duration)
+            }
+            watched?.let { put("isPlayed", it) }
         }.toString())
     }) { verifiedWorkViewerState(target.workId) }
 
@@ -418,6 +517,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         torrent: Boolean = false,
         tracking: Boolean = false,
         contextualEditor: Boolean = false,
+        accountWrite: Boolean = false,
         configure: HttpRequestBuilder.() -> Unit = {},
         consume: suspend HttpResponse.() -> T,
     ): T = transport {
@@ -445,7 +545,11 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     }
                 } else null
                 throw ViewerException(reason ?: when (it.status.value) {
-                    400 -> if (authenticated) ViewerError.InvalidResponse else ViewerError.InvalidInput
+                    400 -> when {
+                        accountWrite && path == "/api/v1/me/password" -> ViewerError.PasswordRejected
+                        authenticated -> ViewerError.InvalidResponse
+                        else -> ViewerError.InvalidInput
+                    }
                     401 -> if (authenticated) ViewerError.Expired else ViewerError.InvalidCredentials
                     403 -> ViewerError.Forbidden
                     404 -> when {
@@ -457,6 +561,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     429 -> ViewerError.RateLimited
                     409 -> when {
                         contextualEditor -> ViewerError.EditorConflict
+                        accountWrite -> ViewerError.AccountConflict
                         tracking -> ViewerError.ProgressConflict
                         expectedStatus == 206 -> ViewerError.InvalidResponse
                         else -> ViewerError.Connection

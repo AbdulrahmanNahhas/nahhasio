@@ -96,7 +96,7 @@ static int start(struct proof *proof) {
     proof->player = mpv_create();
     int status = proof->player ? 0 : MPV_ERROR_NOMEM;
     const char *options[][2] = {
-        {"config", "no"}, {"load-scripts", "no"}, {"ytdl", "no"},
+        {"config", "no"},
         {"access-references", "no"}, {"demuxer", "lavf"},
         {"sub-auto", "no"}, {"sub-ass-override", "no"}, {"audio-file-auto", "no"},
         {"slang", "ar,ara,en,eng"}, {"subs-fallback", "yes"},
@@ -107,6 +107,12 @@ static int start(struct proof *proof) {
     };
     for (size_t i = 0; status >= 0 && i < sizeof(options) / sizeof(*options); i++) {
         status = mpv_set_option_string(proof->player, options[i][0], options[i][1]);
+    }
+    // These options are absent when the corresponding script support is compiled out.
+    const char *script_options[] = {"load-scripts", "ytdl"};
+    for (size_t i = 0; status >= 0 && i < sizeof(script_options) / sizeof(*script_options); i++) {
+        int result = mpv_set_option_string(proof->player, script_options[i], "no");
+        if (result != MPV_ERROR_OPTION_NOT_FOUND) status = result;
     }
     char *keys[] = {"protocol_whitelist", "format_whitelist"};
     mpv_node values[] = {

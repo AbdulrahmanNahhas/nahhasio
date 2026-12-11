@@ -2,13 +2,11 @@
 
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.NahhasioTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -26,9 +24,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.platform.Font
+import io.nahhasio.client.ui.rememberDesktopTypography
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
@@ -43,11 +39,31 @@ import java.awt.FileDialog
 import java.awt.Dialog
 import java.awt.KeyboardFocusManager
 import java.io.IOException
+import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    if (args.firstOrNull() == "--import-legacy-connections") {
+        if (args.size != 2) {
+            System.err.println("Usage: --import-legacy-connections PATH_TO_CONNECTIONS_JSON")
+            exitProcess(2)
+        }
+        try {
+            val result = runBlocking {
+                importLegacyConnections(Path.of(args[1]), DesktopLibraryStore(desktopLibraryDirectory()))
+            }
+            println("Connections: ${result.added} imported, ${result.existing} already enrolled, ${result.unverified} without a verified server ID.")
+        } catch (_: Exception) {
+            // JSON/SSL exceptions may include file contents. Never print those details.
+            System.err.println("Could not import legacy connections; the existing enrollment was kept.")
+            exitProcess(1)
+        }
+        return
+    }
     when (args.singleOrNull()) {
         "--playback-proof-smoke" -> runPlaybackProof()
         "--component-preview", "--review-catalog" ->
@@ -61,6 +77,7 @@ fun main(args: Array<String>) {
 
 private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
     var windowViewer by remember { mutableStateOf<ViewerViewModel?>(null) }
+    var windowConnection by remember { mutableStateOf<ConnectionViewModel?>(null) }
     var studioVisible by remember { mutableStateOf(false) }
     var local by remember { mutableStateOf<DesktopPlayback.Local?>(null) }
     val brand = remember {
@@ -89,6 +106,12 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
             } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && local != null) {
                 local = null
                 true
+            } else if (it.key == Key.Escape && it.type == KeyEventType.KeyDown &&
+                (viewer?.state?.value?.library == null || viewer.state.value.choosingLibrary)
+            ) {
+                windowConnection?.navigateBack(
+                    viewer?.takeIf { it.state.value.choosingLibrary }?.let { it::cancelLibraryChange },
+                ) ?: false
             } else if (!studioVisible && it.key == Key.Escape && it.type == KeyEventType.KeyDown && viewer?.state?.value?.canGoBack == true) {
                 viewer.back()
                 true
@@ -101,29 +124,26 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
             ViewerViewModel(::openDesktopHttpClient).apply { reviewLibrary?.let(::openLibrary) }
         }
         val state by viewer.state.collectAsState()
-        SideEffect { windowViewer = viewer }
         val connection = viewModel {
             ConnectionViewModel(::serverOrigin, ::probeDesktopServer, DesktopLibraryStore(desktopLibraryDirectory()))
         }
-        val family = remember {
-            FontFamily(
-                Font("fonts/IBMPlexSansArabic-Regular.ttf", FontWeight.Normal),
-                Font("fonts/IBMPlexSansArabic-SemiBold.ttf", FontWeight.SemiBold),
-            )
+        SideEffect {
+            windowViewer = viewer
+            windowConnection = connection
         }
-        NahhasioTheme(family) {
+        NahhasioTheme(rememberDesktopTypography()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize()) {
                     val localPlayback = local
                     if (localPlayback != null) {
                         PlayerWithFullscreen(localPlayback, { local = null }, placement,
                             title = localPlayback.path.fileName.toString())
-                    } else if (state.library == null) {
-                        ConnectionScreen(connection) { viewer.openLibrary(it) }
-                        if (desktopPlayerAvailable) {
-                            TextButton(
-                                modifier = Modifier.align(Alignment.TopEnd),
-                                onClick = {
+                    } else if (state.library == null || state.choosingLibrary) {
+                        ConnectionScreen(
+                            connection,
+                            onReturnToLogin = (viewer::cancelLibraryChange).takeIf { state.choosingLibrary },
+                            onOpenVideo = if (desktopPlayerAvailable && !state.choosingLibrary) {
+                                {
                                     val dialog = FileDialog(window, "فتح فيديو", FileDialog.LOAD)
                                     try {
                                         dialog.isVisible = true
@@ -131,9 +151,10 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                     } finally {
                                         dialog.dispose()
                                     }
-                                },
-                            ) { Text("فتح فيديو") }
-                        }
+                                }
+                            } else null,
+                            onContinue = viewer::openLibrary,
+                        )
                     } else {
                         val scope = rememberCoroutineScope()
                         ViewerScreen(

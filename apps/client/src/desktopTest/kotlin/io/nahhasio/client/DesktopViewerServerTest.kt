@@ -9,6 +9,7 @@ import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodedPath
+import io.nahhasio.client.api.model.ProfileUpdate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,6 +26,161 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopViewerServerTest {
+    @Test
+    fun opensTheAwardArchiveByYearAndReturnsFromTheAwardedWork() = runBlocking {
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(fixtureLibrary())
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Awards) }
+            val program = assertNotNull(viewer.idle().awards.result).programs.single { it.slug == "fixture-awards" }
+            assertEquals(2025, program.propertyEntries.single().year)
+            val route = assertNotNull(ViewerRoute.Detail.of(ViewerDetail.Award, program.slug, program.name))
+            withContext(Dispatchers.Main) { viewer.navigate(route) }
+            val archive = assertNotNull(viewer.idle().awardArchive?.program)
+            assertEquals(listOf("2025", "2024"), archive.years)
+            withContext(Dispatchers.Main) { viewer.changeAwardYear("2024") }
+            val entry = assertNotNull(viewer.idle().awardArchive?.program).propertyEntries.single()
+            assertEquals("nominee", entry.result.value)
+            withContext(Dispatchers.Main) { viewer.openWork(entry.workId, entry.installmentId) }
+            assertEquals(entry.workId, viewer.idle().work?.detail?.id)
+            withContext(Dispatchers.Main) { viewer.back() }
+            assertEquals("2024", viewer.idle().awardArchive?.year)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+        }
+    }
+
+    @Test
+    fun profileAndSettingsUseTheSignedInAccountAndServerRevisions() = runBlocking {
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(fixtureLibrary())
+                login("resume@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Settings) }
+            val original = assertNotNull(viewer.idle().ownProfile)
+            assertEquals("resume@demo.local", original.email)
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Profile) }
+            val profile = viewer.idle()
+            assertEquals(original.accountId, profile.publicProfile?.id)
+            assertNull(profile.error)
+            assertNotNull(profile.profileActivity?.overview?.viewing)
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Downloads) }
+            val downloads = viewer.idle()
+            assertNull(downloads.error)
+            assertNotNull(downloads.personalResults[PersonalSection.Downloads])
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Profile) }
+            viewer.idle()
+            val avatar = ProfileUpdate.AvatarKey.entries.single { it.value == original.avatarKey }
+            withContext(Dispatchers.Main) { viewer.saveOwnProfile(original.name, "نبذة تجريبية", avatar, original.updatedAt) }
+            val updated = assertNotNull(viewer.idle().ownProfile)
+            assertEquals("نبذة تجريبية", viewer.state.value.publicProfile?.bio)
+            assertTrue(original.updatedAt != updated.updatedAt)
+            withContext(Dispatchers.Main) { viewer.saveOwnProfile(original.name, original.bio, avatar, updated.updatedAt) }
+            assertEquals(original.bio, viewer.idle().ownProfile?.bio)
+            withContext(Dispatchers.Main) {
+                viewer.navigate(ViewerDestination.Settings)
+                viewer.changePassword("wrong-fixture-password", "fixture-new-password")
+            }
+            assertEquals(ViewerError.PasswordRejected, viewer.idle().error)
+            assertEquals(original.accountId, viewer.state.value.viewerAccountId)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            assertNull(viewer.idle().ownProfile)
+        }
+    }
+
+    @Test
+    fun updatesFavoritesThroughTheWorkAndRefreshesThePersonalLibrary() = runBlocking {
+        val workId = "97100000-0000-4000-8000-000000000001"
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(fixtureLibrary())
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Collections) }
+            val before = assertNotNull(viewer.idle().personalResults[PersonalSection.Favorites])
+            withContext(Dispatchers.Main) { viewer.openWork(workId) }
+            viewer.idle()
+            withContext(Dispatchers.Main) { viewer.loadWorkViewing(workId) }
+            val initial = assertNotNull(viewer.state.value.work?.viewing).isFavorite
+            withContext(Dispatchers.Main) { viewer.toggleWorkFavorite() }
+            assertEquals(!initial, viewer.idle().work?.viewing?.isFavorite)
+            withContext(Dispatchers.Main) { viewer.back() }
+            val after = assertNotNull(viewer.idle().personalResults[PersonalSection.Favorites])
+            assertEquals(!initial, after.items.any { it.workId == workId })
+            assertEquals(before.total + if (initial) -1 else 1, after.total)
+
+            withContext(Dispatchers.Main) {
+                viewer.openWork(workId)
+            }
+            viewer.idle()
+            withContext(Dispatchers.Main) {
+                viewer.loadWorkViewing(workId)
+                viewer.toggleWorkFavorite()
+            }
+            assertEquals(initial, viewer.idle().work?.viewing?.isFavorite)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            assertTrue(viewer.idle().personalResults.isEmpty())
+        }
+    }
+
+    @Test
+    fun globalSearchResolvesPartialTitlesAndAliasesAndRestoresResultsAfterBack() = runBlocking {
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient).apply {
+                openLibrary(fixtureLibrary())
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            withContext(Dispatchers.Main) {
+                viewer.navigate(ViewerDestination.Search)
+                viewer.changeSearch(SearchSelection("Moon"))
+            }
+            val works = viewer.idle().search
+            val moon = assertNotNull(works.works).items.single()
+            assertEquals("Moon Journey", moon.work.canonicalTitle)
+            withContext(Dispatchers.Main) { viewer.openWork(moon.work.id) }
+            assertEquals(moon.work.id, viewer.idle().work?.detail?.id)
+            withContext(Dispatchers.Main) { viewer.back() }
+            assertEquals(works, viewer.idle().search)
+
+            withContext(Dispatchers.Main) { viewer.changeSearch(SearchSelection("sal reem", SearchScope.People)) }
+            val people = viewer.idle().search
+            val person = people.links.getValue(SearchScope.People).single()
+            assertEquals("ريم سليم", person.label)
+            withContext(Dispatchers.Main) { viewer.navigate(person.route) }
+            assertEquals(moon.work.id, viewer.idle().entityWorks?.results?.items?.single()?.work?.id)
+            withContext(Dispatchers.Main) { viewer.back() }
+            assertEquals(people, viewer.idle().search)
+
+            withContext(Dispatchers.Main) { viewer.changeSearch(SearchSelection("المدار", SearchScope.Planets)) }
+            assertEquals("عالم المدار", viewer.idle().search.links.getValue(SearchScope.Planets).single().label)
+            withContext(Dispatchers.Main) { viewer.changeSearch(SearchSelection("المخفي", SearchScope.Movies)) }
+            assertEquals(0, viewer.idle().search.works?.total)
+            withContext(Dispatchers.Main) { viewer.changeSearch(SearchSelection("المخفي", SearchScope.Movies, includeHidden = true)) }
+            assertEquals("Hidden Film", viewer.idle().search.works?.items?.single()?.work?.canonicalTitle)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            assertEquals(SearchState(), viewer.idle().search)
+        }
+    }
+
     @Test
     fun switchesCalendarViewsAndRestoresTheSelectedDayAfterOpeningAnEpisode() = runBlocking {
         val library = fixtureLibrary()
@@ -582,6 +738,47 @@ class DesktopViewerServerTest {
                 api.savePlaybackProgress(target, original, assertNotNull(PlaybackProgress.from(24.0, 300.0)))
             }.reason)
             assertEquals(position, api.workViewerState(work.id).unit(target)?.positionSeconds)
+            val marked = assertNotNull(api.savePlaybackProgress(target, saved, null, watched = true).unit(target))
+            assertTrue(marked.isPlayed)
+            assertEquals(position, marked.positionSeconds)
+            val reset = PlaybackProgress.reset(marked.durationSeconds)
+            assertEquals(ViewerError.ProgressConflict, assertFailsWith<ViewerException> {
+                api.savePlaybackProgress(target, saved, reset, watched = false)
+            }.reason)
+            val cleared = assertNotNull(api.savePlaybackProgress(target, marked, reset, watched = false).unit(target))
+            assertEquals(0, cleared.positionSeconds)
+            assertEquals(300, cleared.durationSeconds)
+            assertTrue(!cleared.isPlayed)
+            api.logout()
+        } finally {
+            api.close()
+        }
+    }
+
+    @Test
+    fun appliesAndClearsPlayableFacetsInBothBrowseViews() = runBlocking {
+        val api = ViewerApi(fixtureLibrary(), desktopHttpClient())
+        try {
+            api.login("admin@demo.local", "demo12345")
+            for (view in BrowseView.entries) {
+                val options = BrowseOptions(view = view)
+                val facet = api.facets(options).groups.single { it.key == "playableStates" }
+                assertTrue(facet.options.any { it.value == "available" })
+                val all = api.browse("", 1, options)
+                val include = options.filters.withFacet(facet.key, "available", excluded = false)
+                val exclude = include.withFacet(facet.key, "available", excluded = true)
+                val cleared = exclude.withFacet(facet.key, "available", excluded = true)
+                val available = api.browse("", 1, options.copy(filters = include))
+                val unavailable = api.browse("", 1, options.copy(filters = exclude))
+                assertTrue(available.total > 0)
+                assertTrue(unavailable.total > 0)
+                assertEquals(all.total, available.total + unavailable.total)
+                assertEquals(all, api.browse("", 1, options.copy(filters = cleared)))
+                val privateOnly = options.copy(filters = BrowseFilters(privacy = BrowsePrivacy.Private))
+                assertEquals(1, api.browse("", 1, privateOnly, pageSize = 1).total)
+                val impossibleYear = options.copy(filters = BrowseFilters(yearFrom = 1, yearTo = 1))
+                assertEquals(0, api.browse("", 1, impossibleYear, pageSize = 1).total)
+            }
             api.logout()
         } finally {
             api.close()

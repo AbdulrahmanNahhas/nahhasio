@@ -1,5 +1,19 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.FramedArtwork
+import io.nahhasio.client.ui.SurfaceKind
+
+import io.nahhasio.client.ui.ViewerDialog
+import io.nahhasio.client.ui.ViewerChip
+import io.nahhasio.client.ui.ViewerCatalogSearch
+import io.nahhasio.client.ui.ViewerChoice
+import io.nahhasio.client.ui.ViewerConfirmation
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -31,8 +45,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.nahhasio.client.api.model.Artwork
 import io.nahhasio.client.api.model.CatalogPage
 import io.nahhasio.client.api.model.WorkDetail
@@ -74,7 +86,7 @@ internal fun ArtworkStudio(
         if (dirty) { discardStudio = studio; askDiscard = true }
         else if (studio) close() else workId = null
     }
-    Dialog(onDismissRequest = { leave(true) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    ViewerDialog(onDismissRequest = { leave(true) }) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 val studioWidth = maxWidth
@@ -125,9 +137,9 @@ private fun StudioGallery(service: ArtworkStudioService, model: ViewerViewModel,
         ViewerCatalogSearch(search, { search = it.take(100); page = 1 }, focus, {}, Modifier.fillMaxWidth(), "ابحث عن عمل…")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             StudioRole.entries.filter { it != StudioRole.Still && it != StudioRole.Profile }.forEach { kind ->
-                FilterChip(role == kind, { role = kind }, { Text(kind.label) })
+                ViewerChip(role == kind, { role = kind }, { Text(kind.label) })
             }
-            FilterChip(missing, { missing = !missing }, { Text("الصور الناقصة في هذه الصفحة") })
+            ViewerChip(missing, { missing = !missing }, { Text("الصور الناقصة في هذه الصفحة") })
         }
         error?.let { SourceNotice(it, error = true); WorkButton("إعادة المحاولة", ViewerGlyph.Reset, { retry++ }) }
         if (result == null && error == null) SourceNotice("جارٍ تحميل المعرض…", busy = true)
@@ -353,8 +365,7 @@ private fun StudioWork(
         StudioLibraryPicker(slot, doc.path(slot), draft[slot], service, model, decode,
             close = { library = false }, select = { draft[slot] = StudioDraft.Existing(it) })
     }
-    if (review) Dialog(onDismissRequest = { if (!busy) review = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    if (review) ViewerDialog(onDismissRequest = { if (!busy) review = false }) {
         Surface(Modifier.widthIn(max = 960.dp).fillMaxWidth(.94f).heightIn(max = 720.dp),
             shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.padding(18.dp)) {
@@ -423,7 +434,7 @@ internal fun StudioTile(role: StudioRole, bitmap: ImageBitmap?, title: String, d
     modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, fit: Boolean = false,
     selectionMark: ViewerGlyph? = null, open: (() -> Unit)? = null) {
     val theme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(15.dp)
+    val shape = Design.current.shape(SurfaceKind.Card)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
@@ -459,11 +470,12 @@ internal fun StudioTile(role: StudioRole, bitmap: ImageBitmap?, title: String, d
 internal fun StudioImage(role: StudioRole, bitmap: ImageBitmap?, modifier: Modifier, fit: Boolean = false,
     previewHeight: Dp? = null,
 ) {
-    Box(modifier.then(if (previewHeight != null) Modifier.height(previewHeight) else Modifier.aspectRatio(role.ratio)).clip(RoundedCornerShape(11.dp))
+    val shape = Design.current.shape(SurfaceKind.Card)
+    Box(modifier.then(if (previewHeight != null) Modifier.height(previewHeight) else Modifier.aspectRatio(role.ratio)).clip(shape)
         .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         Crossfade(bitmap, Modifier.matchParentSize(), label = "Artwork studio preview") { image ->
-            if (image != null) Image(image, null, Modifier.fillMaxSize(),
-                contentScale = if (fit || role == StudioRole.Logo) ContentScale.Fit else ContentScale.Crop)
+            if (image != null) FramedArtwork(image, Modifier.fillMaxSize(),
+                fit = fit || role == StudioRole.Logo || role == StudioRole.Poster)
             else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 ViewerIcon(ViewerGlyph.Poster, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(21.dp))
             }

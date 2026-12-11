@@ -1,5 +1,13 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerPagePanel
+
+import io.nahhasio.client.ui.ViewerDialog
+import io.nahhasio.client.ui.ViewerConfirmation
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -16,8 +24,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
@@ -66,7 +72,7 @@ internal fun ContextEditor(
         }
     }
 
-    Dialog(onDismissRequest = ::leave, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    ViewerDialog(onDismissRequest = ::leave) {
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
         val progress by animateFloatAsState(if (shown) 1f else 0f, tween(180), label = "Context editor entrance")
@@ -205,12 +211,9 @@ internal fun ContextEditor(
 
 @Composable
 internal fun ContextPanel(title: String, modifier: Modifier = Modifier.fillMaxWidth(), content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, viewerLine)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
+    ViewerPagePanel(modifier) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        content()
     }
 }
 

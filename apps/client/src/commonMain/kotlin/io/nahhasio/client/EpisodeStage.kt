@@ -1,5 +1,18 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerChip
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerSurfaceTokens
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.viewerButtonMotion
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -90,7 +103,7 @@ internal fun EpisodeListFilters(
         val filters: @Composable () -> Unit = {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 WorkEpisodeFilter.entries.forEach { option ->
-                    FilterChip(selected = option == filter, onClick = { choose(option) }, label = { Text(option.label) },
+                    ViewerChip(selected = option == filter, onClick = { choose(option) }, label = { Text(option.label) },
                         shape = RoundedCornerShape(10.dp), enabled = trackingAvailable || option == WorkEpisodeFilter.All)
                 }
             }
@@ -306,7 +319,8 @@ private fun EpisodeStill(
     bitmap: ImageBitmap?, modifier: Modifier, wide: Boolean, thumbnail: Boolean = false, shade: () -> Float,
 ) {
     val radius = if (thumbnail) 8.dp else if (wide) 19.dp else 13.dp
-    val shape = RoundedCornerShape(radius)
+    val design = Design.current
+    val shape = if (design.phantom && !thumbnail) design.shape(SurfaceKind.Media, 1) else RoundedCornerShape(radius)
     Box(modifier.aspectRatio(16f / 9f).shadow(if (thumbnail) 0.dp else if (wide) 17.dp else 8.dp, shape)
         .clip(shape).background(MaterialTheme.colorScheme.surface)
         .border(1.dp, Color.White.copy(alpha = .14f), shape)) {
@@ -367,7 +381,7 @@ private fun EpisodeEditorial(
                 }
                 WorkButton(label, if (watched && choice.linked) ViewerGlyph.Reset else ViewerGlyph.FilledPlay,
                     { model.playWork(choice.installmentId, episode.id, restart = watched) }, enabled = !busy,
-                    primary = true, neutralPrimary = true)
+                    primary = true, neutralPrimary = !Design.current.phantom)
             } else {
                 WorkTags(listOf(if (upcoming) "قريبًا" else "التشغيل غير متاح"), compact = true)
             }
@@ -402,7 +416,7 @@ private fun EpisodeEditorial(
                         if (!expanded) overflow = it.hasVisualOverflow
                     })
                 if (overflow || expanded) {
-                    TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    ViewerAction(style = ViewerActionStyle.Text, onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                         Text(if (expanded) "عرض أقل" else "عرض الملخص كاملًا", color = colors.onSurface)
                     }
                 }
@@ -454,7 +468,7 @@ private fun EpisodeFilmstrip(
         }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 8.dp)) {
-        HorizontalDivider(color = viewerLine)
+        ViewerDivider()
         Row(Modifier.fillMaxWidth().heightIn(min = if (compact) ViewerSurfaceTokens.touchTarget else 30.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.semantics { heading() }, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -511,7 +525,8 @@ private fun EpisodeFilmstrip(
                 val current = index == position
                 val seen = episode.id in watched
                 val shape = RoundedCornerShape(8.dp)
-                val tint = MaterialTheme.colorScheme.onSurface
+                val design = Design.current
+                val tint = if (current && design.phantom) design.colors.accent else design.colors.ink
                 val label = if (seen) "${episode.displayTitle()} · شُوهدت" else episode.displayTitle()
                 Surface(onClick = { navigate(episode, false) }, enabled = !busy, interactionSource = interaction,
                     shape = shape, color = MaterialTheme.colorScheme.surface,

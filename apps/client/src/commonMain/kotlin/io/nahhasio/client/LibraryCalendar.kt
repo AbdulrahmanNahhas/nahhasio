@@ -1,5 +1,20 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerChip
+import io.nahhasio.client.ui.ViewerChipStyle
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
+import io.nahhasio.client.ui.BrowseToolbarButton
+import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
+import io.nahhasio.client.ui.ViewerChoice
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.viewerButtonMotion
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.animation.animateColorAsState
@@ -138,7 +153,7 @@ internal fun LibraryCalendar(
                         model::refreshCalendar, { model.moreCalendar() })
                 }
                 fullWidth("undated-heading") {
-                    HorizontalDivider(Modifier.padding(bottom = 16.dp), color = viewerLine)
+                    ViewerDivider(Modifier.padding(bottom = 16.dp), color = viewerLine)
                     CalendarHeading("بانتظار تحديد الموعد", "إصدارات معلنة دون تاريخ مسجّل؛ لا تظهر في يوم أو موسم تقديري.")
                 }
                 seasonCards(calendar.undated, display, "undated", state.busy, model, decodeImage)
@@ -155,22 +170,26 @@ internal fun LibraryCalendar(
 
 @Composable
 private fun CalendarTabs(active: CalendarView, compact: Boolean, change: (CalendarView) -> Unit) {
+    val design = Design.current
+    val tabShape = if (design.phantom) design.shape(SurfaceKind.Control, 1) else CircleShape
     Row(Modifier.then(if (compact) Modifier.fillMaxWidth() else Modifier).selectableGroup()
-        .background(MaterialTheme.colorScheme.surface, CircleShape).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        .then(if (design.phantom) Modifier else Modifier.background(design.colors.panel, CircleShape).padding(4.dp)),
+        horizontalArrangement = Arrangement.spacedBy(if (design.phantom) 5.dp else 3.dp)) {
         CalendarView.entries.forEach { view ->
             val source = remember { MutableInteractionSource() }
             val hovered by source.collectIsHoveredAsState()
             val focused by source.collectIsFocusedAsState()
             val selected = view == active
-            val color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            val colors = MaterialTheme.colorScheme
+            val color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
             val tint by animateColorAsState(when {
-                selected -> MaterialTheme.colorScheme.surfaceVariant
+                selected -> colors.primaryContainer
                 hovered || focused -> MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)
+                design.phantom -> colors.surface
                 else -> Color.Transparent
             })
             Row(Modifier.then(if (compact) Modifier.weight(1f) else Modifier).height(36.dp)
-                .viewerButtonMotion(source).clip(CircleShape).background(tint)
+                .viewerButtonMotion(source).clip(tabShape).background(tint)
                 .pointerHoverIcon(PointerIcon.Hand).hoverable(source)
                 .selectable(selected, interactionSource = source, indication = null, role = Role.Tab) { change(view) }
                 .padding(horizontal = if (compact) 2.dp else 12.dp),
@@ -233,13 +252,12 @@ private fun SeasonsControls(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             row.forEach { (index, label) ->
                                 val chosen = if (index == 4) selection.wholeYear else !selection.wholeYear && index + 1 == season
-                                FilterChip(selected = chosen, onClick = {
+                                ViewerChip(selected = chosen, onClick = {
                                     change(selection.copy(wholeYear = index == 4,
                                         month = if (index == 4) selection.month else index * 3 + 1, day = null))
                                 }, label = {
                                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Text(label, maxLines = 1) }
-                                        }, shape = CircleShape, border = null, modifier = Modifier.weight(1f).pointerHoverIcon(PointerIcon.Hand),
-                                            colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surface))
+                                        }, modifier = Modifier.weight(1f).pointerHoverIcon(PointerIcon.Hand), style = ViewerChipStyle.Calendar)
                             }
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -263,7 +281,7 @@ private fun MonthControls(calendar: CalendarState, change: (CalendarSelection) -
                     year > 1 || month > 1, year < 9999 || month < 12,
                     { change(selection.shiftMonths(it)) }, { change(selection.copy(month = it, day = null)) })
                 calendar.asOf?.let { date ->
-                    TextButton(onClick = { change(selection.withDate(date)) }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+                    ViewerAction(style = ViewerActionStyle.Text, onClick = { change(selection.withDate(date)) }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                         Text("اليوم")
                     }
                 }
@@ -432,7 +450,7 @@ private fun LazyGridScope.agenda(
                     CalendarHeading(date?.let { "${calendarMonths[it.month.ordinal]} ${it.year}" } ?: "دون موعد")
                     CalendarCaption("${events.size} موعد")
                 }
-                HorizontalDivider(color = viewerLine)
+                ViewerDivider()
             }
         }
         items(events, key = { "agenda:${it.first().releaseDate}:${it.first().installmentId}" }) {
@@ -449,7 +467,9 @@ private fun ScheduleEvent(
     val start = entries.firstOrNull { !it.isEpisode }
     val item = start ?: entries.first()
     val date = calendarDate(item.releaseDate)
-    val shape = RoundedCornerShape(18.dp)
+    val design = Design.current
+    val p = design.colors
+    val shape = design.shape(SurfaceKind.Card, item.installmentId.hashCode().mod(3))
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
@@ -463,49 +483,51 @@ private fun ScheduleEvent(
     val liftArtwork = entries.firstOrNull { it.isEpisode }?.viewing?.artwork ?: item.work?.banner ?: item.poster
     val episodes = entries.filter { it.isEpisode }
     val face: @Composable (Modifier, Boolean) -> Unit = { modifier, interactive ->
-        Box(modifier.fillMaxWidth().heightIn(min = 126.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.matchParentSize()) {
-                Box(Modifier.align(Alignment.CenterStart).width(72.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceVariant),
+        Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = 104.dp)) {
+            Row(Modifier.weight(1f).align(Alignment.CenterVertically).padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                val coverShape = design.shape(SurfaceKind.Card, 1)
+                Box(Modifier.width(58.dp).aspectRatio(2f / 3f).clip(coverShape).background(p.raised),
                     contentAlignment = Alignment.Center) {
-                    bitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-                        ?: ViewerIcon(ViewerGlyph.Calendar, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(26.dp))
+                    val cover = bitmap
+                    if (cover != null) Image(cover, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                    else ViewerIcon(ViewerGlyph.Calendar, p.muted, Modifier.size(24.dp))
                 }
-                if (showDate && date != null) {
-                    Row(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.width(58.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(date.day.toString(), style = MaterialTheme.typography.headlineSmall)
-                            CalendarCaption(calendarWeekdays[date.sundayIndex])
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("⁨${item.calendarWorkTitle}⁩", maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                    item.installmentTitle?.takeIf { it.isNotBlank() && it != item.calendarWorkTitle }?.let { CalendarCaption("⁨$it⁩") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (start != null) CalendarTag(when (item.installmentKind) {
+                            "season" -> "بداية الموسم"
+                            "movie" -> "فيلم"
+                            else -> "إصدار خاص"
+                        })
+                        if (date != null && date == asOf) CalendarTag("اليوم")
+                    }
+                    if (episodes.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        episodes.forEachIndexed { index, episode ->
+                            CalendarEpisodeChip(episode, index + 1, episodes.size > 1, interactive && !busy) { if (interactive) model.openCalendarEntry(episode) }
                         }
                     }
                 }
             }
-            Column(
-                Modifier.fillMaxWidth().padding(start = 82.dp, end = if (showDate && date != null) 69.dp else 10.dp,
-                    top = 7.dp, bottom = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text("⁨${item.calendarWorkTitle}⁩", maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
-                item.installmentTitle?.takeIf { it.isNotBlank() && it != item.calendarWorkTitle }?.let { CalendarCaption("⁨$it⁩") }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (start != null) CalendarTag(when (item.installmentKind) {
-                        "season" -> "بداية الموسم"
-                        "movie" -> "فيلم"
-                        else -> "إصدار خاص"
-                    })
-                    if (date != null && date == asOf) CalendarTag("اليوم")
-                }
-                if (episodes.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    episodes.forEachIndexed { index, episode ->
-                        CalendarEpisodeChip(episode, index + 1, episodes.size > 1, interactive && !busy) { if (interactive) model.openCalendarEntry(episode) }
-                    }
+            if (showDate && date != null) {
+                val today = date == asOf
+                Column(Modifier.width(64.dp).fillMaxHeight().background(if (today) p.accent else p.raised)
+                    .padding(end = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    Text("⁦${date.day}⁩", color = if (today) p.onAccent else p.ink, style = MaterialTheme.typography.titleLarge)
+                    Text(calendarWeekdays[date.sundayIndex], color = if (today) p.onAccent else p.muted,
+                        style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
     }
     val (pending, lift) = rememberCardLiftPress {
         if (!busy && bounds.height > 0) overlay?.show(CardLift(
-            token, bounds.pressedCardBounds(), 16f / 9f, 520.dp,
+            token, if (design.motion.feedback == 0) bounds else bounds.pressedCardBounds(), 16f / 9f, 520.dp,
             item.calendarWorkTitle, listOfNotNull(date?.calendarLabel(), item.installmentTitle).joinToString(" · "),
             entries.map { entry -> CardLiftAction(
                 if (entry.isEpisode) releaseEpisodeLabel(entry) else "عرض الإصدار",
@@ -521,7 +543,13 @@ private fun ScheduleEvent(
             CalendarEventCover(item, cover, it.fillMaxSize())
         })
     }
-    val scale by animateFloatAsState(if (pending) cardLiftPressScale else if (!busy && hovered) 1.015f else 1f, tween(145))
+    val scale by animateFloatAsState(when {
+        design.motion.feedback == 0 -> 1f
+        pending -> cardLiftPressScale
+        keyboardFocus && !busy -> .982f
+        hovered && !busy -> 1.012f
+        else -> 1f
+    }, tween(design.motion.feedback))
     val fill by animateColorAsState(if (hovered || keyboardFocus) MaterialTheme.colorScheme.surfaceVariant
         else MaterialTheme.colorScheme.surface)
     Surface(Modifier.fillMaxWidth().onGloballyPositioned {
@@ -530,7 +558,7 @@ private fun ScheduleEvent(
         alpha = if (overlay?.isLifted(token) == true) 0f else 1f
         scaleX = scale
         scaleY = scale
-    }.viewerButtonMotion(interaction, enabled = !busy)
+    }
         .focusRequester(focus).onPreviewKeyEvent {
             if (!busy && it.type == KeyEventType.KeyDown && (it.key == Key.Menu || (it.key == Key.F10 && it.isShiftPressed))) {
                 lift()
@@ -540,7 +568,7 @@ private fun ScheduleEvent(
         .clip(shape).hoverable(interaction, enabled = !busy)
         .combinedClickable(interactionSource = interaction, indication = null, enabled = !busy, role = Role.Button,
             onLongClickLabel = "خيارات الموعد", onLongClick = lift, onClick = open),
-        shape = shape, color = fill, border = if (keyboardFocus) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null) {
+        shape = shape, color = fill, border = BorderStroke(1.dp, if (keyboardFocus) p.accent else p.line.copy(alpha = .54f))) {
         face(Modifier, true)
     }
 }
@@ -576,7 +604,7 @@ private fun releaseEpisodeLabel(episode: ReleaseEntry): String {
 
 @Composable
 private fun CalendarEventCover(item: ReleaseEntry, bitmap: ImageBitmap?, modifier: Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+    Surface(modifier, shape = Design.current.shape(SurfaceKind.Media, 1), color = MaterialTheme.colorScheme.surfaceVariant) {
         androidx.compose.animation.Crossfade(bitmap, Modifier.fillMaxSize(), tween(180), label = "Calendar still") { image ->
             Box(Modifier.fillMaxSize().background(Color(0xFF141319)), contentAlignment = Alignment.Center) {
                 if (image != null) {
@@ -616,8 +644,9 @@ private fun LazyGridScope.seasonCards(
 
 @Composable
 private fun CalendarPanel(padding: Int = 13, filled: Boolean = true, content: @Composable () -> Unit) {
-    val color = if (filled) MaterialTheme.colorScheme.surface.copy(alpha = .48f) else Color.Transparent
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), color = color) {
+    val design = Design.current
+    val color = if (filled) design.colors.panel else Color.Transparent
+    Surface(Modifier.fillMaxWidth(), shape = design.shape(SurfaceKind.Card, 1), color = color) {
         Box(Modifier.padding(padding.dp)) { content() }
     }
 }
@@ -655,7 +684,7 @@ private fun CalendarStatus(
                 busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 error != null -> {
                     Status(error.message, error = true)
-                    TextButton(onClick = if (results?.nextPage != null) more else retry,
+                    ViewerAction(style = ViewerActionStyle.Text, onClick = if (results?.nextPage != null) more else retry,
                         modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) { Text("إعادة المحاولة") }
                 }
                 results?.total == 0 -> Status(empty)

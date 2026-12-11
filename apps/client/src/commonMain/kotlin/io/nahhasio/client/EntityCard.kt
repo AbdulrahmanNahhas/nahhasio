@@ -1,11 +1,23 @@
 package io.nahhasio.client
 
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+
+import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -47,22 +59,32 @@ internal fun EntityCard(
     val logoBackground by rememberEntityBackground(studio, art)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val focusVisible = focused && LocalViewerKeyboardNavigation.current
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val focusVisible = focused && LocalViewerKeyboardNavigation.current && LocalWindowInfo.current.isWindowFocused
+    val highlighted = open != null && (hovered || focusVisible)
+    val design = Design.current
+    val variant = (entityId ?: label).hashCode().mod(3)
     val overlay = LocalCardOverlay.current
     val token = remember { Any() }
     val focus = remember { FocusRequester() }
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val ratio = aspectRatio ?: if (studio) 1f else .8f
+    val motion = design.motion
     val (pending, lift) = rememberCardLiftPress {
         if (open != null) overlay?.show(CardLift(
-            token, bounds.pressedCardBounds(), ratio, 310.dp, label, details,
+            token, if (motion.feedback > 0) bounds.pressedCardBounds() else bounds, ratio, 310.dp, label, details,
             listOf(CardLiftAction(if (studio) "افتح الاستوديو" else "افتح صفحة الصانع",
                 if (studio) ViewerGlyph.Studio else ViewerGlyph.People, open)) +
                 listOfNotNull(edit),
             { focus.requestFocus() },
-        ) { EntityArtwork(label, studio, art, logoBackground, false, it.fillMaxSize()) })
+        ) { EntityArtwork(label, studio, art, logoBackground, true, it.fillMaxSize(), variant) })
     }
-    Column(modifier.viewerButtonMotion(interaction, enabled = open != null).focusRequester(focus)
+    val scale by rememberWorkCardScale(pressed || pending, focusVisible, hovered && open != null)
+    val tilt by animateFloatAsState(
+        if (!pressed && !pending && highlighted && motion.feedback > 0) cardTilt(label) else 0f, tween(155),
+    )
+    Column(modifier.focusRequester(focus)
         .onPreviewKeyEvent {
             if (open != null && it.type == KeyEventType.KeyDown && (it.key == Key.Menu || (it.key == Key.F10 && it.isShiftPressed))) {
                 lift()
@@ -73,13 +95,15 @@ internal fun EntityCard(
         .combinedClickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = open != null,
             onLongClickLabel = "خيارات البطاقة", onLongClick = lift, onClick = { open?.invoke() }),
         verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        EntityArtwork(label, studio, art, logoBackground, focusVisible, Modifier.fillMaxWidth().aspectRatio(ratio)
-            .onGloballyPositioned { bounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())) }
-            .graphicsLayer {
+        Box(Modifier.fillMaxWidth().aspectRatio(ratio)
+            .onGloballyPositioned { bounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())) }) {
+            EntityArtwork(label, studio, art, logoBackground, highlighted, Modifier.matchParentSize().graphicsLayer {
                 alpha = if (overlay?.isLifted(token) == true) 0f else 1f
-                scaleX = if (pending) cardLiftPressScale else 1f
-                scaleY = scaleX
-            })
+                scaleX = scale
+                scaleY = scale
+                rotationZ = tilt
+            }, variant)
+        }
         Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("⁨$label⁩", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             metadata()
@@ -100,14 +124,16 @@ private fun rememberEntityBackground(studio: Boolean, art: ImageBitmap?) = produ
 }
 
 @Composable
-private fun EntityArtwork(label: String, studio: Boolean, art: ImageBitmap?, logoBackground: Color?, focusVisible: Boolean, modifier: Modifier) {
+private fun EntityArtwork(label: String, studio: Boolean, art: ImageBitmap?, logoBackground: Color?, focusVisible: Boolean,
+    modifier: Modifier, variant: Int = 0,
+) {
         Surface(modifier,
-            shape = RoundedCornerShape(21.dp),
+            shape = Design.current.shape(SurfaceKind.Card, variant),
             color = if (studio && art != null) logoBackground ?: Color.White else Color(0xFF27282A),
             border = BorderStroke(1.dp, if (focusVisible) MaterialTheme.colorScheme.primary else viewerLine)) {
             Box(contentAlignment = Alignment.Center) {
                 if (art != null) {
-                    if (studio) Image(art, null, Modifier.fillMaxSize().padding(if (logoBackground == null) 19.dp else 0.dp),
+                    if (studio) Image(art, null, Modifier.fillMaxSize(if (logoBackground == null) .82f else .94f),
                         contentScale = ContentScale.Fit)
                     else Image(art, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
                 } else if (studio) {

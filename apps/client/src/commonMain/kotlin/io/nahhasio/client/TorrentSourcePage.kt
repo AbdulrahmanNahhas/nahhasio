@@ -1,5 +1,16 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+
+import io.nahhasio.client.ui.ViewerChip
+import io.nahhasio.client.ui.ViewerCatalogSearch
+import io.nahhasio.client.ui.ViewerChoice
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerSurfaceTokens
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -210,7 +221,7 @@ private fun SourcePageFilters(
     val languages = remember(sources) { sources.flatMap { it.languages() }.distinct().sortedBy(::languageMarker) }
     val audio = remember(sources) { sources.mapNotNull { it.audioTag }.distinct() }
     val codecs = remember(sources) { sources.mapNotNull { it.codec }.distinct().sorted() }
-    Surface(shape = RoundedCornerShape(18.dp), color = colors.onSurface.copy(alpha = .045f),
+    Surface(shape = Design.current.shape(SurfaceKind.Card), color = Design.current.colors.panel,
         border = BorderStroke(1.dp, viewerLine)) {
         Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val search: @Composable (Modifier) -> Unit = { modifier ->
@@ -256,7 +267,7 @@ private fun SourcePageFilters(
                     { it?.let(::audioLabel) ?: "كل أنواع الصوت" }, Modifier.width(142.dp)) { update(filters.copy(audioTag = it)) }
                 if (codecs.isNotEmpty() || filters.codec != null) ViewerChoice("الترميز", filters.codec, listOf(null) + codecs,
                     { it ?: "كل الترميزات" }, Modifier.width(142.dp)) { update(filters.copy(codec = it)) }
-                if (sources.any { it.hdr } || filters.hdrOnly) FilterChip(selected = filters.hdrOnly,
+                if (sources.any { it.hdr } || filters.hdrOnly) ViewerChip(selected = filters.hdrOnly,
                     onClick = { update(filters.copy(hdrOnly = !filters.hdrOnly)) }, label = { Text("⁦HDR⁩") })
             }
         }
@@ -267,7 +278,9 @@ private fun SourcePageFilters(
 internal fun SourceResultCard(source: TorrentSourceChoice, active: Boolean, status: String?, playing: Boolean = false, onPlay: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    val shape = ViewerSurfaceTokens.card
+    val design = Design.current
+    val p = design.colors
+    val shape = design.shape(SurfaceKind.Card)
     val input = remember { MutableInteractionSource() }
     val focused by input.collectIsFocusedAsState()
     val hovered by input.collectIsHoveredAsState()
@@ -278,16 +291,17 @@ internal fun SourceResultCard(source: TorrentSourceChoice, active: Boolean, stat
             .clickable(input, null, role = Role.Button, onClickLabel = status ?: "تشغيل المصدر", onClick = onPlay))
             .semantics { selected = active },
         shape = shape,
-        color = if (active || focused || hovered) colors.surfaceVariant else colors.surface,
-        border = BorderStroke(1.dp, if (focused || active) colors.onSurface.copy(alpha = .68f) else viewerLine),
+        color = if (active || focused || hovered) p.raised else p.panel,
+        border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused || active || (hovered && design.phantom)) p.accent else p.line),
     ) {
-        Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.width(73.dp).heightIn(min = 45.dp).clip(RoundedCornerShape(9.dp))
-                    .background(colors.onSurface.copy(alpha = .09f)).padding(horizontal = 4.dp, vertical = 6.dp),
+                Column(Modifier.width(73.dp).heightIn(min = 45.dp).clip(design.shape(SurfaceKind.Control))
+                    .background(if (design.phantom) p.accent.copy(alpha = .13f) else p.raised).padding(horizontal = 4.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Text(source.resolution?.let { "⁦${it}p⁩" } ?: "غير محددة",
-                        style = if (source.resolution == null) type.labelSmall else type.titleMedium, maxLines = 1)
+                        style = if (source.resolution == null) type.labelSmall else type.titleMedium,
+                        color = if (design.phantom) p.accent else p.ink, maxLines = 1)
                     if (source.hdr) Text("⁦HDR⁩", style = type.labelSmall, color = colors.onSurfaceVariant)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -300,13 +314,16 @@ internal fun SourceResultCard(source: TorrentSourceChoice, active: Boolean, stat
                         facts.forEach { Text(it, color = colors.onSurfaceVariant, style = type.labelMedium) }
                     }
                 }
-                Box(Modifier.size(40.dp).clip(CircleShape).background(colors.onSurface.copy(alpha = .10f)),
+                val vividAction = design.phantom && (active || focused || hovered)
+                val playInk = if (vividAction) p.onAccent else p.ink
+                Box(Modifier.size(40.dp).clip(design.shape(SurfaceKind.Control, 1))
+                    .background(if (vividAction) p.accent else p.raised),
                     contentAlignment = Alignment.Center) {
                     if (active && onPlay == null && status != null && !playing) {
-                        CircularProgressIndicator(Modifier.size(17.dp), color = colors.onSurface, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(17.dp), color = playInk, strokeWidth = 2.dp)
                     } else {
                         ViewerIcon(if (onPlay != null) ViewerGlyph.FilledPlay else if (active) ViewerGlyph.Check else ViewerGlyph.Layers,
-                            if (onPlay != null || active) colors.onSurface else colors.onSurfaceVariant, Modifier.size(17.dp))
+                            if (onPlay != null || active) playInk else p.muted, Modifier.size(17.dp))
                     }
                 }
             }
@@ -327,7 +344,8 @@ internal fun SourceResultCard(source: TorrentSourceChoice, active: Boolean, stat
 @Composable
 private fun SourceTag(label: String, emphasized: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    Text(label, Modifier.clip(CircleShape).background(colors.onSurface.copy(alpha = if (emphasized) .16f else .07f))
+    Text(label, Modifier.clip(Design.current.shape(SurfaceKind.Control, 1))
+        .background(colors.onSurface.copy(alpha = if (emphasized) .16f else .07f))
         .padding(horizontal = 8.dp, vertical = 3.dp), color = if (emphasized) colors.onSurface else colors.onSurfaceVariant,
         style = MaterialTheme.typography.labelSmall)
 }

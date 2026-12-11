@@ -1,5 +1,18 @@
 package io.nahhasio.client
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.hoverable
+import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -86,7 +99,7 @@ internal fun WorkScoreHeader(detail: WorkDetail, helpOpen: Boolean, toggleHelp: 
         if (rating != null) {
             val color = scoreColor(rating)
             Surface(
-                shape = RoundedCornerShape(17.dp), color = color.copy(alpha = .10f),
+                shape = Design.current.shape(SurfaceKind.Card, 1), color = color.copy(alpha = .12f),
                 border = BorderStroke(1.dp, color.copy(alpha = .35f)),
             ) {
                 Column(Modifier.sizeIn(minWidth = 62.dp, minHeight = 62.dp).padding(horizontal = 8.dp, vertical = 5.dp),
@@ -129,7 +142,7 @@ internal fun WorkScore(detail: WorkDetail, showHelp: Boolean) {
     var expanded by remember(detail.id) { mutableStateOf(setOf<String>()) }
 
     if (showHelp) {
-        Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF222222)) {
+        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("كيف يُحسب التقييم؟", style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -151,7 +164,10 @@ internal fun WorkScore(detail: WorkDetail, showHelp: Boolean) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 540.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CriterionRows(averages, Modifier.weight(1f))
+                    Surface(Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)) {
+                        CriterionRows(averages, Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+                    }
                     ScoreRadar(averages, rating, Modifier.weight(1f))
                 }
             } else {
@@ -164,40 +180,44 @@ internal fun WorkScore(detail: WorkDetail, showHelp: Boolean) {
     }
 
     if (parts.size > 1 || rating == null) {
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
-            color = Color.Transparent, border = BorderStroke(1.dp, viewerLine)) {
-            Column {
-                parts.forEachIndexed { index, (part, values) ->
-                    key(part.id) {
-                        val open = part.id in expanded
-                        val partRating = installmentScore(values)
-                        val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                        if (index > 0) HorizontalDivider(color = viewerLine)
-                        Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+        val design = Design.current
+        val p = design.colors
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            parts.forEach { (part, values) ->
+                key(part.id) {
+                    val open = part.id in expanded
+                    val partRating = installmentScore(values)
+                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                    val interaction = remember { MutableInteractionSource() }
+                    val hovered by interaction.collectIsHoveredAsState()
+                    val focused by interaction.collectIsFocusedAsState()
+                    val shape = design.shape(SurfaceKind.Control, 1)
+                    Row(
+                        Modifier.fillMaxWidth().clip(shape).background(if (open || hovered || focused) p.raised else p.canvas)
+                            .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
                                 expanded = if (open) expanded - part.id else expanded + part.id
                             }.semantics { stateDescription = if (open) "موسّع" else "مطوي" }
-                                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("⁨${part.displayTitle()}⁩", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            if (partRating == null) {
-                                Text(if (values.any { it != null }) "غير مكتمل" else "غير مقيّم",
-                                    color = muted, style = MaterialTheme.typography.labelMedium)
-                            } else {
-                                Text(buildAnnotatedString {
-                                    append("⁦")
-                                    withStyle(SpanStyle(color = scoreColor(partRating), fontWeight = FontWeight.SemiBold)) {
-                                        append(partRating.toString())
-                                    }
-                                    withStyle(SpanStyle(color = muted)) { append(" / 10") }
-                                    append("⁩")
-                                })
-                            }
-                            ViewerIcon(ViewerGlyph.Chevron, muted, Modifier.size(18.dp).rotate(if (open) 180f else 0f))
+                            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("⁨${part.displayTitle()}⁩", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        if (partRating == null) {
+                            Text(if (values.any { it != null }) "غير مكتمل" else "غير مقيّم",
+                                color = muted, style = MaterialTheme.typography.labelMedium)
+                        } else {
+                            Text(buildAnnotatedString {
+                                append("⁦")
+                                withStyle(SpanStyle(color = scoreColor(partRating), fontWeight = FontWeight.SemiBold)) {
+                                    append(partRating.toString())
+                                }
+                                withStyle(SpanStyle(color = muted)) { append(" / 10") }
+                                append("⁩")
+                            })
                         }
-                        if (open) CriterionRows(values, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                        ViewerIcon(ViewerGlyph.Chevron, muted, Modifier.size(18.dp).rotate(if (open) 180f else 0f))
                     }
+                    if (open) CriterionRows(values, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                 }
             }
         }
@@ -208,7 +228,7 @@ internal fun WorkScore(detail: WorkDetail, showHelp: Boolean) {
 private fun CriterionRows(values: List<Double?>, modifier: Modifier) {
     Column(modifier) {
         scoreCriteria.forEachIndexed { index, criterion ->
-            if (index > 0) HorizontalDivider(color = viewerLine)
+            if (index > 0) ViewerDivider()
             val value = values[index]
             Row(Modifier.fillMaxWidth().heightIn(min = 39.dp).padding(vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -219,7 +239,7 @@ private fun CriterionRows(values: List<Double?>, modifier: Modifier) {
                         Text("غير مقيّم", Modifier.fillMaxWidth(), textAlign = TextAlign.End,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                     } else {
-                        Box(Modifier.weight(1f).height(8.dp).background(Color(0xFF272727), CircleShape)) {
+                        Box(Modifier.weight(1f).height(8.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .11f), CircleShape)) {
                             Box(Modifier.fillMaxWidth((value / 10).toFloat()).fillMaxHeight().background(scoreColor(value), CircleShape))
                         }
                         Text("⁦${formatCriterionScore(value)}⁩", Modifier.width(40.dp), textAlign = TextAlign.End,

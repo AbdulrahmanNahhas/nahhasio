@@ -7,11 +7,17 @@ decision. See the [released GTK feature baseline](current-product.md) for parity
 
 ## Current implementation and verification
 
-Compose has session-local sign-in, Browse and facets, Home, Work, episodes, Calendar,
-Planets, Studios and People. Standalone Search, personal library and offline state are not
-at parity. Linux has a software libmpv path and Rust-owned torrent leases, with online revisioned
-progress. Android has an opt-in host without Media3 playback. Installed Compose Flatpak
-acceptance is separate. See [viewer commands](../../apps/client/README.md) and [verification](../development/testing.md).
+Compose has sign-in, Home, Browse and facets, Global Search, Work and episodes, Calendar, Planets,
+Studios, People and Awards. The online personal workspace includes favorites, collection summaries,
+viewing history, saved markers, profile and settings. The owner profile shows a UTC activity chart
+from completed viewing records. Downloads shows the account's registered download records and,
+for administrators, the most recent server media jobs. Managed device downloads and offline state
+are still open, as are the remaining online viewer journeys tracked in `nah-viewer-parity`.
+
+Linux has a software libmpv path and Rust-owned torrent leases, with online revisioned progress.
+A side-by-side test Flatpak exists; signed upgrade, rollback and installed playback acceptance are
+separate. Android has an opt-in host without Media3 playback.
+See [viewer commands](../../apps/client/README.md) and [verification](../development/testing.md).
 
 ## Contextual desktop editors
 

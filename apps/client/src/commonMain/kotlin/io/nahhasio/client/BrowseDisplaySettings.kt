@@ -1,10 +1,20 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerSegments
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ActionTone
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.DesignAction
+import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerSurfaceTokens
+import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.viewerButtonMotion
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -30,19 +40,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BrowseDisplaySettings(display: BrowseDisplay, change: (BrowseDisplay) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    BrowseToolbarButton("العرض", { open = true }, leading = ViewerGlyph.Settings)
+    DesignAction("خيارات العرض", { open = true }, tone = ActionTone.Secondary, icon = ViewerGlyph.Banner)
     if (open) ModalBottomSheet(
         onDismissRequest = { open = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -71,29 +78,19 @@ internal fun BrowseDisplaySettings(display: BrowseDisplay, change: (BrowseDispla
                 .padding(start = 16.dp, end = 16.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val glass = rememberHazeState()
-            val active = if (display.table) CardArtwork.entries.size else display.artwork.ordinal
-            val position by animateFloatAsState(active.toFloat(), spring(dampingRatio = .79f, stiffness = 510f),
-                label = "Display selection")
-            BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).padding(4.dp)) {
-                val slot = maxWidth / (CardArtwork.entries.size + 1)
-                Box(Modifier.matchParentSize().hazeSource(glass).background(MaterialTheme.colorScheme.background))
-                Box(Modifier.offset(x = slot * position).width(slot).height(64.dp)
-                    .padding(horizontal = 2.dp).viewerGlass(glass, RoundedCornerShape(14.dp), outlined = false))
-                Row(Modifier.fillMaxWidth().selectableGroup()) {
-                    for (artwork in CardArtwork.entries) {
-                        val glyph = when (artwork) {
-                            CardArtwork.Poster -> ViewerGlyph.Poster
-                            CardArtwork.Banner -> ViewerGlyph.Banner
-                            CardArtwork.Logo -> ViewerGlyph.Type
-                        }
-                        LayoutTile(artwork.label, glyph, !display.table && display.artwork == artwork, Modifier.weight(1f)) {
-                            change(display.copy(artwork = artwork, table = false))
-                        }
+            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (artwork in CardArtwork.entries) {
+                    val glyph = when (artwork) {
+                        CardArtwork.Poster -> ViewerGlyph.Poster
+                        CardArtwork.Banner -> ViewerGlyph.Banner
+                        CardArtwork.Logo -> ViewerGlyph.Type
                     }
-                    LayoutTile("جدول", ViewerGlyph.Table, display.table, Modifier.weight(1f)) {
-                        change(display.copy(table = true))
+                    LayoutTile(artwork.label, glyph, !display.table && display.artwork == artwork, Modifier.weight(1f)) {
+                        change(display.copy(artwork = artwork, table = false))
                     }
+                }
+                LayoutTile("جدول", ViewerGlyph.Table, display.table, Modifier.weight(1f)) {
+                    change(display.copy(table = true))
                 }
             }
             if (display.table) {
@@ -101,7 +98,7 @@ internal fun BrowseDisplaySettings(display: BrowseDisplay, change: (BrowseDispla
                     DisplayChoiceRow("لغة العنوان") {
                         TitleLanguageChoices(display.tableOptions.originalTitle) { change(display.editTable { copy(originalTitle = it) }) }
                     }
-                    HorizontalDivider(color = viewerLine)
+                    ViewerDivider()
                     DisplayChoiceRow("كثافة الصفوف") {
                         CardChoices(CardDensity.entries, display.tableDensity, { if (it == CardDensity.Compact) "مكثّفة" else "مريحة" }) {
                             change(display.copy(tableDensity = it))
@@ -127,7 +124,7 @@ internal fun BrowseDisplaySettings(display: BrowseDisplay, change: (BrowseDispla
                     CardChoices(CardDensity.entries, display.card.density, CardDensity::label) { change(display.editCard { copy(density = it) }) }
                 }
                 if (display.artwork == CardArtwork.Logo) {
-                    HorizontalDivider(color = viewerLine)
+                    ViewerDivider()
                     DisplayToggle("شعارات دون إطار", ViewerGlyph.Banner, display.card.borderless) { change(display.editCard { copy(borderless = it) }) }
                 }
             }
@@ -155,24 +152,30 @@ private fun DrawerIcon(label: String, glyph: ViewerGlyph, action: () -> Unit) {
 
 @Composable
 private fun DrawerGroup(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth().animateContentSize(tween(190)), shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, viewerLine)) {
+    val design = Design.current
+    Surface(Modifier.fillMaxWidth().animateContentSize(tween(190)), shape = design.shape(SurfaceKind.Card, 1),
+        color = design.colors.panel, border = BorderStroke(1.dp, design.colors.line.copy(alpha = .46f))) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), content = content)
     }
 }
 
 @Composable
 private fun LayoutTile(label: String, glyph: ViewerGlyph, selected: Boolean, modifier: Modifier, choose: () -> Unit) {
-    val shape = RoundedCornerShape(13.dp)
-    val colors = MaterialTheme.colorScheme
+    val design = Design.current
+    val p = design.colors
+    val shape = design.shape(SurfaceKind.Control, 1)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
-    val tint by animateColorAsState(if (selected || focused) colors.onSurface else colors.onSurfaceVariant, tween(145))
+    val tint by animateColorAsState(if (selected) p.onAccent else if (focused) p.ink else p.muted, tween(145))
     Column(
         modifier.height(64.dp).padding(horizontal = 2.dp).viewerButtonMotion(interaction).clip(shape)
-            .background(if (hovered) colors.onSurface.copy(alpha = .07f) else Color.Transparent)
-            .then(if (focused) Modifier.border(1.dp, colors.onSurface.copy(alpha = .68f), shape) else Modifier)
+            .background(when {
+                selected -> p.accent
+                hovered || focused -> p.raised
+                else -> Color.Transparent
+            })
+            .then(if (focused) Modifier.border(1.dp, p.ink, shape) else Modifier)
             .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand)
             .selectable(selected, interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = choose),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -194,13 +197,7 @@ private fun DisplayChoiceRow(label: String, choices: @Composable () -> Unit) {
 
 @Composable
 private fun <T> CardChoices(options: List<T>, selected: T, label: (T) -> String, choose: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow {
-        for ((index, option) in options.withIndex()) SegmentedButton(
-            selected = option == selected, onClick = { choose(option) },
-            shape = SegmentedButtonDefaults.itemShape(index, options.size),
-            label = { Text(label(option), maxLines = 1) },
-        )
-    }
+    ViewerSegments(options, selected, label, choose)
 }
 
 @Composable
@@ -214,8 +211,8 @@ private fun DisplayToggle(label: String, glyph: ViewerGlyph, value: Boolean, cha
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
-    val track by animateColorAsState(if (value) colors.onSurface else colors.surfaceVariant, tween(150))
-    val thumb by animateColorAsState(if (value) colors.surface else colors.onSurfaceVariant, tween(150))
+    val track by animateColorAsState(if (value) colors.primary else colors.surfaceVariant, tween(150))
+    val thumb by animateColorAsState(if (value) colors.onPrimary else colors.onSurfaceVariant, tween(150))
     val shift by animateDpAsState(if (value) 17.dp else 0.dp, tween(150))
     val shape = RoundedCornerShape(9.dp)
     Row(Modifier.fillMaxWidth().heightIn(min = ViewerSurfaceTokens.touchTarget).clip(shape)

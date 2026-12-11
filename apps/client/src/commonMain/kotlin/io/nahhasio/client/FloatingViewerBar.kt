@@ -1,5 +1,11 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.SurfaceKind
+
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.viewerGlass
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -78,10 +84,16 @@ internal fun FloatingViewerBar(
     val currentSelected by rememberUpdatedState(selectedSlot)
     val currentAccountOpen by rememberUpdatedState(accountOpen)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val design = Design.current
+    val indicatorShape = if (design.phantom) design.shape(SurfaceKind.Control) else CircleShape
     var dragPosition by remember { mutableStateOf<Float?>(null) }
     val center = dragPosition?.coerceIn(homeSlot.toFloat(), searchSlot.toFloat()) ?: selectedSlot.coerceAtLeast(0).toFloat()
     val position = animateFloatAsState(center,
-        if (dragPosition != null) snap() else spring(dampingRatio = .72f, stiffness = 520f),
+        when {
+            dragPosition != null || design.motion.selection == 0 -> snap()
+            design.phantom -> androidx.compose.animation.core.tween(design.motion.selection, easing = design.motion.curve)
+            else -> spring(dampingRatio = .72f, stiffness = 520f)
+        },
         label = "Navigation indicator center")
     val stretch = animateFloatAsState(
         dragPosition?.let { 1.06f + (abs(it - center) * .10f).coerceAtMost(.12f) } ?: 1f,
@@ -91,7 +103,11 @@ internal fun FloatingViewerBar(
     BoxWithConstraints(
         Modifier.padding(start = 16.dp, end = 16.dp, bottom = floatingBarInset)
             .widthIn(max = 350.dp).fillMaxWidth().height(floatingBarHeight)
-            .viewerGlass(haze, CircleShape)
+            .then(if (design.phantom) Modifier
+                .background(design.colors.ink, design.shape(SurfaceKind.Banner, 1))
+                .padding(start = 3.dp, end = 3.dp, top = 2.dp, bottom = 4.dp)
+                .background(design.colors.canvas, design.shape(SurfaceKind.Banner))
+            else Modifier.viewerGlass(haze, CircleShape))
             .padding(4.dp),
     ) {
         val width = maxWidth / slotCount
@@ -122,14 +138,16 @@ internal fun FloatingViewerBar(
             )
         }) {
             Box(Modifier.offset { IntOffset((width * position.value + inset).roundToPx(), 0) }
-                .width((width - inset * 2).coerceAtLeast(0.dp)).fillMaxHeight().graphicsLayer {
+                .width((width - inset * 2).coerceAtLeast(0.dp)).fillMaxHeight()
+                .then(if (design.phantom) Modifier.padding(vertical = 3.dp) else Modifier).graphicsLayer {
                     alpha = opacity.value
                     scaleX = stretch.value
                     scaleY = 1f - (stretch.value - 1f) * .40f
                 }
-                .clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(Color(0x41FFFFFF), Color(0x1FFFFFFF))))
-                .border(1.dp, Color.White.copy(alpha = .29f), CircleShape))
+                .clip(indicatorShape)
+                .background(Brush.verticalGradient(if (design.phantom) listOf(design.colors.accent, design.colors.accent)
+                    else listOf(Color(0x41FFFFFF), Color(0x1FFFFFFF))))
+                .border(1.dp, Color.White.copy(alpha = .29f), indicatorShape))
             val shownSlot = dragPosition?.let { nearestNavDestination(it, enabledDestinations) } ?: selectedSlot
             Row(Modifier.fillMaxSize()) {
                 BarDestination(ViewerDestination.Home.label, ViewerGlyph.Home, selectedSlot == homeSlot, home, Modifier.weight(1f),
@@ -158,19 +176,24 @@ private fun BarDestination(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val scale = animateFloatAsState(if (pressed) .88f else 1f, spring(dampingRatio = .70f), label = "Navigation press")
+    val design = Design.current
+    val scale = animateFloatAsState(if (pressed) design.motion.pressScale else 1f,
+        if (design.motion.feedback == 0) snap() else spring(dampingRatio = .70f), label = "Navigation press")
     val color = when {
-        highlighted -> Color(0xFFF9F7FF)
+        highlighted -> if (design.phantom) design.colors.onAccent else Color(0xFFF9F7FF)
         action == null -> Color(0xFF82808C)
         else -> Color(0xFFD8D5E4)
     }
-    Box(modifier.fillMaxHeight().clip(CircleShape)
-        .then(if (focused && showFocus) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+    val shape = if (design.phantom) design.shape(SurfaceKind.Control) else CircleShape
+    Box(modifier.fillMaxHeight().clip(shape)
+        .then(if (focused && showFocus) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
         .then(if (action != null) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
         .clickable(interactionSource = interaction, indication = null, enabled = action != null,
             role = Role.Tab) { action?.invoke() }
         .semantics { selected = active; contentDescription = label },
         contentAlignment = Alignment.Center) {
-        ViewerIcon(glyph, color, Modifier.size(24.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value })
+        val avatar = LocalNavigationAvatar.current
+        if (glyph == ViewerGlyph.Account && avatar != null) avatar(Modifier.size(30.dp))
+        else ViewerIcon(glyph, color, Modifier.size(24.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value })
     }
 }

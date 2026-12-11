@@ -13,8 +13,9 @@ wide Browse keeps them on one row, and short Work windows reduce the hero height
 and results share one scroll region so the toolbar cannot crowd out posters in a short window.
 On desktop, hovering over or using the keyboard to focus the RTL rail reveals destination labels
 without moving the grid. The sidebar links to the viewer destinations, and the account menu
-opens the full page directory on compact screens. Unmigrated pages are explicitly labeled
-as coming soon. Search links back to working catalog search in Browse.
+opens the full page directory on compact screens. Search groups work, people, studio, planet,
+and page results. Ctrl+K focuses Search on desktop, and Back returns to the previous result list.
+Unmigrated pages are explicitly labeled as coming soon.
 At compact widths the [floating glass bar](../../docs/project/compose-migration.md#adaptive-navigation-direction)
 supports tapping or dragging between Home, Browse, and Search.
 Browse can show works or seasons and releases, in cards or a table. Its toolbar includes library
@@ -49,8 +50,11 @@ The test and recheck use the anonymous server-info endpoint. A library with a kn
 the check if the server replies with a different or missing UUID. Android, accounts and device
 files still have their own acceptance requirements. Connections are saved under
 `${XDG_CONFIG_HOME:-$HOME/.config}/nahhasio-compose/libraries-v1.json` on Linux. For a disposable
-UI run, set `XDG_CONFIG_HOME` to a new absolute scratch directory. The GTK client's settings
-and credentials are separate.
+UI run, set `XDG_CONFIG_HOME` to a new absolute scratch directory. The Compose desktop launcher
+accepts `--import-legacy-connections PATH_TO_CONNECTIONS_JSON` to copy verified server enrollments
+from an explicitly selected GTK settings file. Existing origins retain their enrollment. Compose
+revalidates the server and its TLS trust before sign-in. Credentials, saved work, device media and
+pending progress are outside this import; the GTK profile stays intact.
 
 `desktopTest` verifies saved selection, stale-write rejection, and HTTPS with a generated CA,
 including rejection of a wrong fingerprint or hostname. On Shadow, the desktop entry point opened

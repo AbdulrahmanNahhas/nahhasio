@@ -26,7 +26,7 @@ abstract class PrepareBrandAssets @javax.inject.Inject constructor(
 
 android {
     namespace = "io.nahhasio.client.android"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "io.nahhasio.client"
         minSdk = 26

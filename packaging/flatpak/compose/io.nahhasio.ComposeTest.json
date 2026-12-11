@@ -1,0 +1,38 @@
+{
+  "app-id": "io.nahhasio.ComposeTest",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "26.08",
+  "sdk": "org.freedesktop.Sdk",
+  "sdk-extensions": ["org.freedesktop.Sdk.Extension.openjdk21"],
+  "default-branch": "test",
+  "command": "nahhasio-compose",
+  "finish-args": [
+    "--share=network",
+    "--share=ipc",
+    "--socket=x11",
+    "--socket=pulseaudio",
+    "--device=dri"
+  ],
+  "cleanup": ["/include", "/lib/pkgconfig", "/lib/cmake", "/lib/*.a", "/share/man"],
+  "modules": [
+    {
+      "name": "openjdk",
+      "buildsystem": "simple",
+      "build-commands": ["/usr/lib/sdk/openjdk21/install.sh"]
+    },
+    {
+      "name": "nahhasio-compose",
+      "buildsystem": "simple",
+      "build-commands": [
+        "cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -I/usr/lib/sdk/openjdk21/jvm/openjdk-21/include -I/usr/lib/sdk/openjdk21/jvm/openjdk-21/include/linux $(pkg-config --cflags mpv) playback_proof.c $(pkg-config --libs mpv) -o libnahhasio-player.so",
+        "install -Dm755 libnahhasio-player.so /app/lib/libnahhasio-player.so",
+        "install -Dm644 -t /app/share/nahhasio/lib classpath/*.jar",
+        "install -Dm755 nahhasio-compose /app/bin/nahhasio-compose",
+        "install -Dm644 io.nahhasio.ComposeTest.desktop /app/share/applications/io.nahhasio.ComposeTest.desktop",
+        "install -Dm644 nahhasio.png /app/share/icons/hicolor/512x512/apps/io.nahhasio.ComposeTest.png",
+        "install -Dm644 LICENSE /app/share/licenses/io.nahhasio.ComposeTest/LICENSE"
+      ],
+      "sources": [{"type": "dir", "path": "compose-source"}]
+    }
+  ]
+}

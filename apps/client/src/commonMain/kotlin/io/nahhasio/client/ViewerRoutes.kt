@@ -1,5 +1,6 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerGlyph
 internal enum class ViewerDestination(val label: String, val glyph: ViewerGlyph) {
     Home("الرئيسية", ViewerGlyph.Home),
     Browse("تصفّح المكتبة", ViewerGlyph.Browse),
@@ -37,12 +38,17 @@ internal val viewerAccountDestinations = listOf(
     ViewerDestination.Directory,
 )
 
+internal val viewerDirectoryGroups = listOf(
+    "ابدأ من هنا" to viewerRailDestinations.take(3),
+    "استكشف المكتبة" to viewerRailDestinations.drop(3).filterNot { it == ViewerDestination.Library },
+    "مساحتك" to listOf(ViewerDestination.Library, ViewerDestination.Downloads, ViewerDestination.Profile,
+        ViewerDestination.Settings, ViewerDestination.Watch),
+)
+
 internal fun ViewerDestination.childDestinations() = when (this) {
-    ViewerDestination.Directory -> viewerRailDestinations + listOf(
-        ViewerDestination.Downloads, ViewerDestination.Profile, ViewerDestination.Settings, ViewerDestination.Watch,
-    )
-    ViewerDestination.Library -> listOf(ViewerDestination.Saved, ViewerDestination.History, ViewerDestination.Collections)
+    ViewerDestination.Directory -> viewerDirectoryGroups.flatMap { it.second }
     ViewerDestination.Downloads -> listOf(ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads)
+    ViewerDestination.Library -> listOf(ViewerDestination.Saved, ViewerDestination.History, ViewerDestination.Collections)
     ViewerDestination.Calendar -> listOf(ViewerDestination.Episodes)
     ViewerDestination.Episodes -> listOf(ViewerDestination.Calendar)
     ViewerDestination.Settings -> listOf(ViewerDestination.About)
@@ -67,11 +73,11 @@ internal sealed interface ViewerRoute {
         override val destination get() = kind.parent
 
         companion object {
-            private val awardSlug = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
+            private val awardSlug = Regex("[\\p{L}\\p{N}][\\p{L}\\p{N} _.-]{0,199}")
 
             fun of(kind: ViewerDetail, id: String, title: String?): Detail? {
                 val valid = when (kind) {
-                    ViewerDetail.Award -> id.length <= 120 && awardSlug.matches(id)
+                    ViewerDetail.Award -> awardSlug.matches(id)
                     else -> isServerId(id)
                 }
                 return if (valid) Detail(kind, id, title?.trim()?.take(160)?.takeIf(String::isNotEmpty)) else null

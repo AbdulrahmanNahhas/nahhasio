@@ -20,6 +20,8 @@ internal data class ConnectionState(
     val result: ProbeResult? = null,
     val checkedOrigin: String? = null,
 ) {
+    val showAddForm: Boolean get() = adding || libraries?.servers?.isEmpty() == true
+
     val homeTrust: HomeCertificate?
         get() = certificate.takeIf { it.certificate.isNotBlank() || it.fingerprint.isNotBlank() }
 }
@@ -31,6 +33,7 @@ internal class ConnectionViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ConnectionState())
     val state = mutableState.asStateFlow()
+    private var pickerBeforeAdd: ConnectionState? = null
 
     init {
         reload()
@@ -49,13 +52,29 @@ internal class ConnectionViewModel(
     fun add() {
         val current = mutableState.value
         if (current.busy || current.libraries == null || current.libraries.servers.size >= Libraries.limit) return
+        pickerBeforeAdd = current
         mutableState.value = ConnectionState(libraries = current.libraries, adding = true)
     }
 
     fun back() {
         val current = mutableState.value
-        if (current.busy) return
-        mutableState.value = ConnectionState(libraries = current.libraries)
+        if (!current.showAddForm || current.busy) return
+        mutableState.value = pickerBeforeAdd?.takeIf { it.libraries == current.libraries }
+            ?: ConnectionState(libraries = current.libraries, storageError = current.storageError)
+        pickerBeforeAdd = null
+    }
+
+    fun navigateBack(onReturnToLogin: (() -> Unit)?): Boolean {
+        val current = state.value
+        if (current.showAddForm && current.busy) return true
+        if (current.adding) {
+            back()
+            return true
+        }
+        if (onReturnToLogin == null) return false
+        back()
+        onReturnToLogin()
+        return true
     }
 
     fun changeAddress(address: String) = changeDraft { copy(address = address.take(2048)) }
@@ -79,7 +98,7 @@ internal class ConnectionViewModel(
         val result = current.result as? ProbeResult.Found ?: return
         val origin = current.checkedOrigin ?: return
         val previous = current.libraries ?: return
-        if (!current.adding || previous.servers.size >= Libraries.limit) return
+        if (!current.showAddForm || previous.servers.size >= Libraries.limit) return
         runAction {
             val trust = current.homeTrust
             val verified = checked(origin, trust, result.server.serverId)
@@ -87,6 +106,7 @@ internal class ConnectionViewModel(
             val entry = SavedLibrary(origin, verified.server.name, verified.server.serverId, trust)
             val next = Libraries(origin, previous.servers + entry)
             store.save(previous, next)
+            pickerBeforeAdd = null
             ConnectionState(libraries = next, result = verified, checkedOrigin = origin)
         }
     }
@@ -114,7 +134,7 @@ internal class ConnectionViewModel(
 
     private fun changeDraft(change: ConnectionState.() -> ConnectionState) {
         val current = mutableState.value
-        if (!current.adding || current.busy) return
+        if (!current.showAddForm || current.busy) return
         mutableState.value = current.change().copy(addressError = null, result = null, checkedOrigin = null)
     }
 

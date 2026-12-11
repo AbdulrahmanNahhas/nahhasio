@@ -1,5 +1,13 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
+import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerSurfaceTokens
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -35,9 +43,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -394,7 +400,7 @@ internal fun PlayerChrome(
                                     drag = null
                                     show()
                                 })
-                            } else HorizontalDivider(Modifier.padding(vertical = 8.dp), color = playerInk.copy(alpha = .20f))
+                            } else ViewerDivider(Modifier.padding(vertical = 8.dp), color = playerInk.copy(alpha = .20f))
                             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                                 itemVerticalAlignment = Alignment.CenterVertically) {
                                 FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
@@ -485,12 +491,12 @@ internal fun PlayerChrome(
                         Text(heading, color = playerInk, style = MaterialTheme.typography.titleLarge)
                         Text(description, color = playerQuiet, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                         if (error != null) sources?.retry?.let { retry ->
-                            TextButton(onClick = retry, enabled = !sources.busy,
+                            ViewerAction(style = ViewerActionStyle.Text, onClick = retry, enabled = !sources.busy,
                                 modifier = if (sources.busy) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                                 Text("إعادة محاولة المصدر", color = playerInk)
                             }
                         }
-                        if (error != null) TextButton(onClick = if (sources != null) openSources else back,
+                        if (error != null) ViewerAction(style = ViewerActionStyle.Text, onClick = if (sources != null) openSources else back,
                             modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                             Text(if (sources != null) "جرّب مصدرًا آخر" else "العودة", color = playerAccent)
                         }
@@ -518,7 +524,7 @@ internal fun PlayerChrome(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(active.label, Modifier.weight(1f), color = playerInk, style = MaterialTheme.typography.headlineSmall)
                             if (active == PlayerPanel.Sources && sources != null) {
-                                TextButton(onClick = { sources.load(true) }, enabled = !sources.busy,
+                                ViewerAction(style = ViewerActionStyle.Text, onClick = { sources.load(true) }, enabled = !sources.busy,
                                     modifier = if (sources.busy) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                                     Text("تحديث", color = playerAccent)
                                 }
@@ -528,7 +534,7 @@ internal fun PlayerChrome(
                         LaunchedEffect(active) { panelFocus.requestFocus() }
                         val context = if (active == PlayerPanel.Episodes) episodes?.release else detail
                         Text(context?.let { "⁨$title⁩ · ⁨$it⁩" } ?: "⁨$title⁩", style = MaterialTheme.typography.bodyMedium, color = playerQuiet)
-                        HorizontalDivider(color = viewerLine)
+                        ViewerDivider()
                         val listState = key(active, episodes?.selectedIndex) {
                             rememberLazyListState(
                                 initialFirstVisibleItemIndex = if (active == PlayerPanel.Episodes) episodes?.selectedIndex ?: 0 else 0,
@@ -656,10 +662,10 @@ private fun CaptionStyleControls(
 ) {
     val textStyle = track?.codec in setOf("subrip", "srt", "webvtt", "mov_text", "text", "ttml")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider(color = viewerLine)
+        ViewerDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("خيارات الترجمة", Modifier.weight(1f), color = playerInk, style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { change(PlayerCaptionStyle()) }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
+            ViewerAction(style = ViewerActionStyle.Text, onClick = { change(PlayerCaptionStyle()) }, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)) {
                 Text("إعادة الضبط", color = playerInk)
             }
         }
@@ -683,12 +689,12 @@ private fun CaptionStyleControls(
 private fun CaptionAdjustment(label: String, value: String, decrease: () -> Unit, increase: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = playerInk)
-        TextButton(onClick = decrease, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+        ViewerAction(style = ViewerActionStyle.Text, onClick = decrease, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
             .semantics { contentDescription = "تقليل $label" }) {
             Text("−", color = playerInk)
         }
         Text(value, color = playerInk)
-        TextButton(onClick = increase, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+        ViewerAction(style = ViewerActionStyle.Text, onClick = increase, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
             .semantics { contentDescription = "زيادة $label" }) {
             Text("+", color = playerInk)
         }

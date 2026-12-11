@@ -1,4 +1,4 @@
-package io.nahhasio.client
+package io.nahhasio.client.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

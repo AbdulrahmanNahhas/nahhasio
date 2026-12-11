@@ -1,5 +1,20 @@
 package io.nahhasio.client
 
+import androidx.compose.foundation.selection.selectableGroup
+import io.nahhasio.client.ui.ActionSize
+import io.nahhasio.client.ui.ActionTone
+import io.nahhasio.client.ui.DesignAction
+import io.nahhasio.client.ui.DesignEmpty
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.ViewerSegments
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
+import io.nahhasio.client.ui.BrowseToolbarButton
+import io.nahhasio.client.ui.ViewerCatalogSearch
+import io.nahhasio.client.ui.ViewerChoice
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -61,9 +76,15 @@ internal fun Browse(
     }
     val changeOptions: (BrowseOptions) -> Unit = { model.browse(query, options = it) }
     var showFilters by remember { mutableStateOf(false) }
+    val filtersFocus = remember { FocusRequester() }
+    var restoreFiltersFocus by remember { mutableStateOf(false) }
     if (showFilters) {
-        BrowseFiltersDialog(current.options, !state.busy, model::browseFacets, { showFilters = false }) {
-            changeOptions(current.options.copy(filters = it))
+        BrowseFiltersDialog(current.options, layout, state.viewerIsAdmin, !state.busy, model::browseFacets,
+            preview = { model.previewBrowse(query, it) }, dismiss = {
+            showFilters = false
+            restoreFiltersFocus = true
+        }) {
+            changeOptions(current.options.copy(filters = it, publicOnly = false))
         }
     }
     val entries = page?.items.orEmpty()
@@ -98,7 +119,15 @@ internal fun Browse(
         item(key = "browse-header", span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 BrowseHeader(current, query, changeQuery, searchFocus, search, display, changeDisplay, changeOptions,
+                    filtersFocus = filtersFocus,
                     openFilters = { showFilters = true })
+                LaunchedEffect(restoreFiltersFocus) {
+                    if (restoreFiltersFocus) {
+                        withFrameNanos { }
+                        filtersFocus.requestFocus()
+                        restoreFiltersFocus = false
+                    }
+                }
                 if (page != null) {
                     Box(Modifier.fillMaxWidth().height(2.dp)) {
                         if (state.busy) LinearProgressIndicator(Modifier.fillMaxSize())
@@ -106,9 +135,25 @@ internal fun Browse(
                 }
                 state.error?.let {
                     Status(it.message, error = true)
-                    TextButton(onClick = search) { Text("إعادة المحاولة") }
+                    ViewerAction(style = ViewerActionStyle.Text, onClick = search) { Text("إعادة المحاولة") }
                 }
-                if (page?.items?.isEmpty() == true && !state.busy) Status("لا توجد نتائج.")
+                if (page?.items?.isEmpty() == true && !state.busy && state.error == null) {
+                    val reset = current.options.copy(
+                        watch = BrowseWatch.All, library = BrowseLibrary.All, releasedOnly = false,
+                        filters = BrowseFilters(privacy = current.options.filters.privacy),
+                    )
+                    val constrained = current.options != reset || query.isNotBlank()
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DesignEmpty("لا توجد نتائج مطابقة",
+                            if (constrained) "جرّب اسمًا أقصر أو امسح البحث وعوامل التصفية." else "لا توجد أعمال في هذا العرض حاليًا.",
+                            ViewerGlyph.Search)
+                        if (constrained) DesignAction("مسح البحث وعوامل التصفية", {
+                            changeQuery("")
+                            model.browse("", options = reset)
+                        }, tone = ActionTone.Outline, icon = ViewerGlyph.Reset)
+                    }
+                }
             }
         }
         if (skeletonAlpha != null) {
@@ -166,12 +211,12 @@ internal fun Browse(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
+                    ViewerAction(style = ViewerActionStyle.Text,
                         onClick = { model.browse(current.query, page.page - 1) },
                         enabled = !state.busy && page.page > 1,
                     ) { Text("السابق") }
                     Text("صفحة ⁦${page.page}⁩")
-                    TextButton(
+                    ViewerAction(style = ViewerActionStyle.Text,
                         onClick = { model.browse(current.query, page.page + 1) },
                         enabled = !state.busy && page.page.toLong() * browsePageSize < page.total,
                     ) { Text("التالي") }
@@ -191,6 +236,7 @@ private fun BrowseHeader(
     display: BrowseDisplay,
     changeDisplay: (BrowseDisplay) -> Unit,
     changeOptions: (BrowseOptions) -> Unit,
+    filtersFocus: FocusRequester,
     openFilters: () -> Unit,
 ) {
     val options = state.options
@@ -223,7 +269,7 @@ private fun BrowseHeader(
             }
             val gap = 8.dp
             val choiceWidth = if (width < 660.dp) ((width - gap) / 2).coerceAtLeast(0.dp) else 152.dp
-            val actionsInline = width >= 980.dp
+            val actionsInline = width >= 1040.dp
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.CenterVertically) {
                 ViewerChoice("فئة المكتبة", options.library, BrowseLibrary.entries, BrowseLibrary::label, Modifier.width(choiceWidth)) {
@@ -246,7 +292,7 @@ private fun BrowseHeader(
                 ) {
                     BrowseToolbarButton(
                         if (options.filters.count == 0) "تصفية النتائج" else "تصفية النتائج · ⁦${options.filters.count}⁩",
-                        openFilters, leading = ViewerGlyph.Settings,
+                        openFilters, modifier = Modifier.focusRequester(filtersFocus), leading = ViewerGlyph.Settings,
                     )
                     BrowseDisplaySettings(display, changeDisplay)
                     BrowseViewSelector(options.view) { changeOptions(options.copy(view = it)) }
@@ -273,56 +319,19 @@ private fun BrowseHeader(
 }
 
 @Composable
-internal fun ViewerCatalogSearch(
-    query: String, edit: (String) -> Unit, focus: FocusRequester, submit: () -> Unit, modifier: Modifier,
-    hint: String = "ابحث في النتائج…",
-) {
-    val shape = CircleShape
-    androidx.compose.foundation.text.BasicTextField(
-        query, edit, modifier.focusRequester(focus).semantics { contentDescription = hint },
-        singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { submit() }),
-        decorationBox = { input ->
-            Row(Modifier.fillMaxWidth().height(44.dp).clip(shape).background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, viewerLine, shape).padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ViewerIcon(ViewerGlyph.Search, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(17.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isBlank()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    input()
-                }
-                if (query.isNotEmpty()) IconButton(
-                    onClick = { edit(""); focus.requestFocus() },
-                    modifier = Modifier.size(32.dp).pointerHoverIcon(PointerIcon.Hand)
-                        .semantics { contentDescription = "مسح البحث" },
-                ) { ViewerIcon(ViewerGlyph.Close, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(16.dp)) }
-            }
-        },
-    )
-}
-
-@Composable
 private fun BrowseViewSelector(selected: BrowseView, change: (BrowseView) -> Unit) {
-    SingleChoiceSegmentedButtonRow {
-        BrowseView.entries.forEachIndexed { index, view ->
-            SegmentedButton(
-                selected = view == selected, onClick = { change(view) },
-                shape = SegmentedButtonDefaults.itemShape(index, BrowseView.entries.size, CircleShape),
-                modifier = Modifier.width(42.dp).pointerHoverIcon(PointerIcon.Hand)
-                    .semantics { contentDescription = view.label },
-                border = BorderStroke(1.dp, viewerLine),
-                contentPadding = PaddingValues(0.dp),
-                icon = {},
-                label = {
-                    ViewerIcon(if (view == BrowseView.Works) ViewerGlyph.Episodes else ViewerGlyph.Layers,
-                        LocalContentColor.current, Modifier.size(18.dp))
-                },
-            )
+    if (Design.current.phantom) {
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            BrowseView.entries.forEach { view ->
+                DesignAction(view.label, { change(view) }, tone = ActionTone.Secondary, size = ActionSize.Small,
+                    selected = view == selected, iconOnly = true,
+                    icon = if (view == BrowseView.Works) ViewerGlyph.Layers else ViewerGlyph.Episodes)
+            }
         }
-    }
+    } else ViewerSegments(BrowseView.entries, selected, BrowseView::label, change, iconContent = { view ->
+        ViewerIcon(if (view == BrowseView.Works) ViewerGlyph.Layers else ViewerGlyph.Episodes,
+            LocalContentColor.current, Modifier.size(18.dp))
+    })
 }
 
 @Composable

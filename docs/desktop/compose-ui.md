@@ -1,15 +1,16 @@
 # Shared Compose UI
 
-The component owners below are in
-[`apps/client/src/commonMain/kotlin/io/nahhasio/client`](../../apps/client/src/commonMain/kotlin/io/nahhasio/client).
+Shared controls live in
+[`apps/client/src/commonMain/kotlin/io/nahhasio/client/ui`](../../apps/client/src/commonMain/kotlin/io/nahhasio/client/ui).
+Media and navigation surfaces use those controls from the parent package.
 Search for the name and a caller before making a new control.
 
 | Need                             | Use                                                                         | Example                                   |
 | -------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------- |
-| Theme, Arabic direction and type | `NahhasioTheme`; `ViewerSurfaceTokens` for shared dimensions                | `ViewerScreen`                            |
-| Compact control or picker        | `BrowseToolbarButton`, `ViewerChoice`, `ViewerMenu` in `ViewerControls.kt`  | `BrowseDisplaySettings`, `WorkActionMenu` |
-| Bordered dialog                  | `ViewerPanelDialog`; use `ViewerConfirmation` for confirm/cancel            | `ContextDialog`, `WorkWatchConfirmation`  |
-| Button with an accessible label  | `WorkButton` / `WorkIconButton` in `WorkControls.kt`                        | `BrowseFiltersDialog`                     |
+| Theme, Arabic direction and type | `NahhasioTheme`, `Design.current`, `ViewerSurfaceTokens`                   | `ViewerScreen`                            |
+| Picker or anchored menu          | `ViewerChoice`, `DesignDropdown`, `DesignAnchored`                         | `BrowseDisplaySettings`, `WorkActionMenu` |
+| Bordered dialog                  | `ViewerPanelDialog` or `ViewerDialogFrame`; `ViewerConfirmation` for decisions | `ContextDialog`, `WorkInfoDialog`         |
+| Button with an accessible label  | `DesignAction`, `WorkButton`, `WorkIconButton`                             | `SearchPage`, `BrowseFiltersDialog`       |
 | Result cards and card actions    | `CatalogCard`, `EpisodeCard`, `EntityCard`, `PlanetCard` with `CardOverlay` | `BrowseScreen`, `DiscoveryPages`          |
 | Layout, rail and dock            | `ViewerLayout`, `ViewerNavigation`, `FloatingViewerBar`                     | `ViewerScreen`                            |
 | Playback controls                | `PlayerChrome`, `PlayerControls`, `PlayerEpisodes`                          | Linux desktop playback                    |

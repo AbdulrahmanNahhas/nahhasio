@@ -4,13 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.ktor.client.HttpClient
 import io.nahhasio.client.api.model.CatalogEntry
+import io.nahhasio.client.api.model.CatalogEntryWatchProgress
 import io.nahhasio.client.api.model.CatalogPlanet
 import io.nahhasio.client.api.model.Episode
 import io.nahhasio.client.api.model.FacetCatalog
 import io.nahhasio.client.api.model.HomeViewingItem
+import io.nahhasio.client.api.model.PasswordUpdate
+import io.nahhasio.client.api.model.ProfileUpdate
 import io.nahhasio.client.api.model.ReleaseEntry
 import io.nahhasio.client.api.model.TorrentPlaybackLease
 import io.nahhasio.client.api.model.WorkDetail
+import io.nahhasio.client.api.model.WorkViewerState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -47,15 +51,18 @@ internal class ViewerViewModel(
     }
 
     fun changeLibrary() {
-        if (state.value.viewerName != null) return
-        cancelRequest()
-        clearSession()
-        mutableState.value = ViewerState()
+        val current = state.value
+        if (current.library == null || current.viewerName != null || current.busy) return
+        mutableState.value = current.copy(choosingLibrary = true)
+    }
+
+    fun cancelLibraryChange() {
+        mutableState.update { it.copy(choosingLibrary = false) }
     }
 
     fun login(email: String, password: String) {
         val library = state.value.library ?: return
-        if (state.value.busy || api != null) return
+        if (state.value.busy || state.value.choosingLibrary || api != null) return
         val user = email.trim()
         if (user.isEmpty() || user.encodeToByteArray().size > 254 || password.isEmpty() ||
             password.encodeToByteArray().size > 512
@@ -89,7 +96,10 @@ internal class ViewerViewModel(
         mutableState.update {
             val directory = EntityDirectory.forPage(route.destination)
             val selected = if (route is ViewerRoute.Detail && (directory != null || route.kind == ViewerDetail.Planet)) {
-                EntityWorksState(route.id, route.kind, directory?.let { current.directory(it).includeHidden } ?: false)
+                val hidden = if (current.destination == ViewerDestination.Search && current.work == null) {
+                    current.search.selection.includeHidden && current.viewerIsAdmin
+                } else directory?.let { current.directory(it).includeHidden } ?: false
+                EntityWorksState(route.id, route.kind, hidden)
             } else it.entityWorks
             it.copy(route = route, history = current.rememberLocation(), work = null, torrent = null, workInfo = null,
                 entityWorks = selected,
@@ -101,10 +111,47 @@ internal class ViewerViewModel(
     private fun loadDestination(transport: ViewerApi) {
         val current = state.value
         when (current.destination) {
-            ViewerDestination.Home -> if (current.home == null) runRequest {
+            ViewerDestination.Home, ViewerDestination.Library -> if (current.home == null) runRequest {
                 loadHome(transport)
             }
             ViewerDestination.Browse -> if (current.browse.page == null) browse(current.browse.query)
+            ViewerDestination.Search -> if (!current.search.loaded && current.search.selection.query.isNotEmpty()) {
+                loadSearch(transport)
+            }
+            ViewerDestination.Collections, ViewerDestination.History, ViewerDestination.Saved, ViewerDestination.Downloads -> {
+                val section = checkNotNull(current.personalSection)
+                if (section !in current.personalResults) loadPersonal(section, 1)
+            }
+            ViewerDestination.ServerDownloads -> if (current.viewerIsAdmin) runRequest {
+                val jobs = transport.serverMediaJobs()
+                mutableState.update { it.copy(serverMediaJobs = jobs) }
+            }
+            ViewerDestination.Settings -> if (current.ownProfile == null) runRequest { loadOwnProfile(transport) }
+            ViewerDestination.Profile -> {
+                val target = (current.route as? ViewerRoute.Detail)?.id ?: current.viewerAccountId
+                val own = target != null && target.equals(current.viewerAccountId, ignoreCase = true)
+                val loadProfile = target != null && !current.publicProfile?.id.equals(target, ignoreCase = true)
+                if (target != null && (loadProfile || (own && current.profileActivity == null))) runRequest {
+                    if (own && state.value.ownProfile == null) loadOwnProfile(transport)
+                    if (loadProfile) {
+                        val profile = transport.publicProfile(target)
+                        mutableState.update { it.copy(publicProfile = profile) }
+                    }
+                    if (own && current.profileActivity == null) {
+                        val activity = transport.viewingActivity(target)
+                        mutableState.update { it.copy(profileActivity = activity) }
+                    }
+                }
+            }
+            ViewerDestination.Awards -> {
+                val archive = current.route as? ViewerRoute.Detail
+                if (archive == null) {
+                    if (current.awards.result == null) loadAwards(transport, current.awards.page)
+                } else {
+                    val previous = current.awardArchive?.takeIf { it.slug == archive.id } ?: AwardArchiveState(archive.id)
+                    if (!previous.ready) loadAwardArchive(transport, previous)
+                }
+            }
             ViewerDestination.Episodes -> if (current.episodes.results == null) loadEpisodes(transport)
             ViewerDestination.Calendar -> {
                 if (current.calendar.feed == null || current.calendar.selection.view == CalendarView.Upcoming &&
@@ -344,7 +391,7 @@ internal class ViewerViewModel(
 
     fun reloadHome() {
         val transport = api ?: return
-        if (state.value.destination == ViewerDestination.Home && state.value.work == null) {
+        if (state.value.destination in setOf(ViewerDestination.Home, ViewerDestination.Library) && state.value.work == null) {
             runRequest { loadHome(transport) }
         }
     }
@@ -396,7 +443,7 @@ internal class ViewerViewModel(
     }
 
     fun setHomeWatched(item: HomeViewingItem) {
-        if (state.value.destination != ViewerDestination.Home || state.value.work != null) return
+        if (state.value.destination !in setOf(ViewerDestination.Home, ViewerDestination.Library) || state.value.work != null) return
         if (!isServerId(item.work.id) || !isServerId(item.installmentId) ||
             (item.episodeId != null && !isServerId(item.episodeId))) return
         setWatched(item.work.id, item.installmentId, !item.isPlayed, item.episodeId)
@@ -421,6 +468,224 @@ internal class ViewerViewModel(
     }
 
     suspend fun browseFacets(options: BrowseOptions) = api?.facets(options)
+
+    suspend fun previewBrowse(query: String, options: BrowseOptions): Int? =
+        api?.browse(query.trim().take(searchQueryLimit), page = 1, options = options, pageSize = 1)?.total
+
+    fun changeAwardsPage(page: Int) {
+        val transport = api ?: return
+        val current = state.value
+        if (current.destination != ViewerDestination.Awards || current.work != null || current.busy || page !in 1..discoveryPageLimit) return
+        val route = current.route as? ViewerRoute.Detail
+        if (route == null) loadAwards(transport, page)
+        else current.awardArchive?.takeIf { it.slug == route.id }?.let { loadAwardArchive(transport, it.copy(page = page)) }
+    }
+
+    fun changeAwardYear(year: String) {
+        val transport = api ?: return
+        val current = state.value
+        val route = current.route as? ViewerRoute.Detail ?: return
+        val archive = current.awardArchive?.takeIf { it.slug == route.id } ?: return
+        if (current.work != null || current.busy || year !in archive.program?.years.orEmpty()) return
+        loadAwardArchive(transport, archive.copy(year = year, page = 1))
+    }
+
+    private fun loadAwards(transport: ViewerApi, page: Int) = runRequest {
+        val result = transport.awards(null, null, page)
+        mutableState.update { it.copy(awards = AwardsDirectoryState(page, result)) }
+    }
+
+    private fun loadAwardArchive(transport: ViewerApi, archive: AwardArchiveState) = runRequest {
+        val program = transport.awards(archive.slug, archive.year, archive.page).programs.singleOrNull()
+        mutableState.update { it.copy(awardArchive = archive.copy(year = program?.selectedYear, program = program, ready = true)) }
+    }
+
+    private suspend fun loadOwnProfile(transport: ViewerApi) {
+        val profile = transport.ownProfile()
+        if (!profile.accountId.equals(state.value.viewerAccountId, ignoreCase = true)) throw ViewerException(ViewerError.InvalidResponse)
+        if (api === transport) mutableState.update { it.copy(ownProfile = profile) }
+    }
+
+    fun refreshOwnProfile() {
+        val transport = api ?: return
+        if (state.value.busy) return
+        runRequest { loadOwnProfile(transport) }
+    }
+
+    fun beginAccountEdit() {
+        if (!state.value.busy) mutableState.update { it.copy(error = null, accountNotice = null) }
+    }
+
+    fun saveOwnProfile(name: String, bio: String, avatar: ProfileUpdate.AvatarKey, revision: String) {
+        val profile = state.value.ownProfile ?: return
+        if (profile.updatedAt != revision || name.isBlank() || name.length > 80 || bio.length > 500) return
+        writeAccount {
+            val saved = updateProfile(ProfileUpdate(name.trim(), bio.trim(), avatar, revision))
+            if (api !== this) return@writeAccount
+            if (!saved.accountId.equals(profile.accountId, ignoreCase = true)) throw ViewerException(ViewerError.InvalidResponse)
+            mutableState.update {
+                val public = it.publicProfile
+                val updated = public?.takeIf { item -> item.id.equals(saved.accountId, ignoreCase = true) }
+                    ?.copy(name = saved.name, bio = saved.bio, avatarKey = saved.avatarKey) ?: public
+                it.copy(ownProfile = saved, viewerName = saved.name, publicProfile = updated, accountNotice = profileSavedNotice)
+            }
+        }
+    }
+
+    fun changePassword(current: String, replacement: String) {
+        if (current.isBlank() || current.length > 128 || replacement.length !in 6..128) return
+        writeAccount {
+            updatePassword(PasswordUpdate(current, replacement))
+            if (api === this) mutableState.update { it.copy(accountNotice = passwordChangedNotice) }
+        }
+    }
+
+    suspend fun avatar(key: String) = api?.avatar(key)
+
+    private fun writeAccount(write: suspend ViewerApi.() -> Unit) {
+        val owner = session ?: return
+        if (state.value.busy) return
+        mutableState.update { it.copy(mutating = true, error = null, accountNotice = null) }
+        mutation = viewModelScope.launch {
+            try {
+                owner.api.write()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (session === owner) reportRequestError(error)
+            } finally {
+                if (session === owner) mutableState.update { it.copy(mutating = false) }
+            }
+        }
+    }
+
+    fun selectPersonalSection(section: PersonalSection) {
+        val current = state.value
+        if (current.work != null || current.destination != section.group || current.personalSection == section) return
+        cancelRequest()
+        mutableState.update { it.copy(personalSelections = it.personalSelections + (section.group to section), error = null) }
+        if (section !in current.personalResults) loadPersonal(section, 1)
+    }
+
+    fun refreshPersonal() {
+        val current = state.value
+        val section = current.personalSection ?: return
+        if (current.work != null || current.busy) return
+        mutableState.update { it.copy(personalResults = it.personalResults - section) }
+        loadPersonal(section, 1)
+    }
+
+    fun loadMorePersonal() {
+        val current = state.value
+        val section = current.personalSection ?: return
+        if (current.work != null) return
+        val results = current.personalResults[section]
+        val page = if (results == null) 1 else results.nextPage ?: return
+        loadPersonal(section, page)
+    }
+
+    private fun loadPersonal(section: PersonalSection, page: Int) {
+        val session = session ?: return
+        runRequest {
+            val account = session.accountScope?.accountId ?: throw ViewerException(ViewerError.InvalidResponse)
+            val result = session.api.profileEntries(account, section.section, page)
+            mutableState.update {
+                val previous = it.personalResults[section]?.items.orEmpty().takeIf { page > 1 }.orEmpty()
+                val loaded = DiscoveryResults.page(result.items, result.total, page, result.pageSize, { it.id }, previous)
+                it.copy(personalResults = it.personalResults + (section to loaded))
+            }
+        }
+    }
+
+    fun changeSearch(selection: SearchSelection) {
+        val transport = api ?: return
+        val current = state.value
+        if (current.destination != ViewerDestination.Search || current.work != null) return
+        val next = selection.copy(text = selection.text.take(searchQueryLimit),
+            includeHidden = selection.includeHidden && current.viewerIsAdmin)
+        if (current.search.selection == next) return
+        cancelRequest()
+        mutableState.update { it.copy(search = SearchState(selection = next), error = null) }
+        if (next.query.isNotEmpty()) loadSearch(transport, debounce = true)
+    }
+
+    fun moreSearchLinks(section: SearchScope) {
+        if (state.value.destination != ViewerDestination.Search || state.value.work != null) return
+        mutableState.update {
+            val search = it.search
+            val limit = minOf(search.limit(section) + browsePageSize, search.links[section].orEmpty().size)
+            it.copy(search = search.copy(limits = search.limits + (section to limit)))
+        }
+    }
+
+    fun moreSearchWorks() {
+        val transport = api ?: return
+        val current = state.value
+        if (current.destination != ViewerDestination.Search || current.work != null) return
+        val search = current.search
+        if (!search.loaded) {
+            if (search.selection.query.isNotEmpty()) loadSearch(transport)
+            return
+        }
+        val nextPage = search.works?.nextPage ?: return
+        runRequest {
+            val works = searchWorks(transport, search.selection, nextPage, search.works.items)
+            mutableState.update { it.copy(search = it.search.copy(works = works)) }
+        }
+    }
+
+    private fun loadSearch(transport: ViewerApi, debounce: Boolean = false) {
+        val selection = state.value.search.selection
+        runRequest {
+            if (debounce) delay(220)
+            val works = if (selection.scope.searchesWorks) searchWorks(transport, selection, 1) else null
+            val links = buildMap {
+                if (selection.scope.searchesEntities) putAll(searchEntities(transport, selection))
+                if (selection.includes(SearchScope.Pages)) {
+                    val tokens = selection.query.directoryTokens()
+                    put(SearchScope.Pages, ViewerDestination.entries.filter { page ->
+                        val words = page.label.directoryTokens()
+                        page != ViewerDestination.Search && tokens.isNotEmpty() &&
+                            tokens.all { token -> words.any { token in it } }
+                    }.map { SearchLink(ViewerRoute.Page(it), it.label) })
+                }
+            }
+            mutableState.update { it.copy(search = it.search.copy(works = works, links = links, loaded = true)) }
+        }
+    }
+
+    private suspend fun searchWorks(
+        transport: ViewerApi, selection: SearchSelection, page: Int, previous: List<CatalogEntry> = emptyList(),
+    ): DiscoveryResults<CatalogEntry> {
+        val options = BrowseOptions(sort = BrowseSort.Title, publicOnly = !selection.includeHidden,
+            filters = selection.scope.workFilters())
+        val result = transport.browse(selection.query, page, options, includeHidden = selection.includeHidden)
+        return DiscoveryResults.page(result.items, result.total, page, result.pageSize, { it.work.id }, previous)
+    }
+
+    private suspend fun searchEntities(transport: ViewerApi, selection: SearchSelection): Map<SearchScope, List<SearchLink>> {
+        loadEntityFacets(transport, selection.includeHidden)
+        val current = state.value
+        val options = DirectoryOptions(query = selection.query)
+        return buildMap {
+            for ((scope, directory) in listOf(SearchScope.People to EntityDirectory.People, SearchScope.Studios to EntityDirectory.Studios)) {
+                if (!selection.includes(scope)) continue
+                put(scope, current.entities(directory, selection.includeHidden).matchingEntities(options).distinctBy { it.value }.mapNotNull { item ->
+                    ViewerRoute.Detail.of(directory.detail, item.value, item.label)?.let { SearchLink(it, item.label, artworkId = item.artworkId, workCount = item.count) }
+                })
+            }
+            if (selection.includes(SearchScope.Planets)) {
+                // The directory includes all active planets. Search only planets attached to works
+                // in the account's scoped facets, then resolve their slugs to stable route IDs.
+                val facets = current.entityFacets[selection.includeHidden]?.groups
+                val allowed = facets?.firstOrNull { it.key == "planets" }?.options.orEmpty()
+                    .matchingEntities(options).map { it.value }.toSet()
+                if (allowed.isNotEmpty()) put(SearchScope.Planets, loadPlanets(transport).filter { it.slug in allowed }.mapNotNull { planet ->
+                    ViewerRoute.Detail.of(ViewerDetail.Planet, planet.id, planet.nameAr)?.let { SearchLink(it, planet.nameAr, planet = planet) }
+                })
+            }
+        }
+    }
 
     fun openWork(id: String, installmentId: String? = null, showReleases: Boolean = false) =
         openCatalogTarget(id, installmentId, showReleases = showReleases)
@@ -510,6 +775,7 @@ internal class ViewerViewModel(
         val eligible = when (state.value.destination) {
             ViewerDestination.Home -> state.value.homeReleases.any { it.browseKey == entry.browseKey }
             ViewerDestination.Browse -> current.page?.items?.any { it.browseKey == entry.browseKey } == true
+            ViewerDestination.Search -> state.value.search.works?.items?.any { it.browseKey == entry.browseKey } == true
             else -> false
         }
         if (eligible) setWatched(entry.work.id, entry.installment?.id, entry.watchState != "watched")
@@ -568,14 +834,56 @@ internal class ViewerViewModel(
         setWatched(route.id, installmentId, watched, episodeId)
     }
 
-    // Navigation cancels reads, not a write already sent to the server.
     private fun setWatched(workId: String, installmentId: String?, watched: Boolean, episodeId: String? = null) {
+        mutateWorkState(workId) { tracking.set(workId, installmentId, watched, episodeId) }
+    }
+
+    fun toggleWorkFavorite() {
+        val viewing = state.value.work?.viewing ?: return
+        mutateWorkState(viewing.workId) { api.setFavorite(viewing.workId, !viewing.isFavorite) }
+    }
+
+    fun removePersonalFavorite(workId: String) {
+        if (state.value.personalSection != PersonalSection.Favorites || state.value.work != null || !isServerId(workId)) return
+        mutateWorkState(workId) { api.setFavorite(workId, false) }
+    }
+
+    suspend fun personalWatchDetails(workId: String): Pair<WorkDetail, WorkViewerState> {
+        val owner = session ?: throw ViewerException(ViewerError.Expired)
+        val work = owner.api.work(workId)
+        val viewing = owner.tracking.state(workId)
+        if (session !== owner) throw ViewerException(ViewerError.Expired)
+        return work to viewing
+    }
+
+    fun openPersonalWatchUnit(detail: WorkDetail, unit: io.nahhasio.client.api.model.ViewerUnitState) {
+        val target = LinkedTarget.from(detail, unit.installmentId, unit.episodeId) ?: return
+        val current = state.value
+        openCatalogTarget(target.workId, target.installmentId, target.episodeId,
+            startAt = unit.positionSeconds.takeUnless { unit.isPlayed } ?: 0,
+            backFromEpisodeTo = current.destination, requireInstallment = true)
+    }
+
+    fun editPersonalWatch(
+        detail: WorkDetail, unit: io.nahhasio.client.api.model.ViewerUnitState, clear: Boolean, saved: (WorkViewerState) -> Unit,
+    ) {
+        if (state.value.work != null || state.value.destination !in listOf(ViewerDestination.History, ViewerDestination.Profile)) return
+        val target = LinkedTarget.from(detail, unit.installmentId, unit.episodeId) ?: return
+        if (!unit.isReleased) return
+        val reset = PlaybackProgress.reset(unit.durationSeconds).takeIf { clear }
+        mutateWorkState(detail.id, saved) { api.savePlaybackProgress(target, unit, reset, watched = !clear && !unit.isPlayed) }
+    }
+
+    // Navigation cancels reads, not a write already sent to the server.
+    private fun mutateWorkState(
+        workId: String, saved: (WorkViewerState) -> Unit = {}, write: suspend ViewerSession.() -> WorkViewerState,
+    ) {
         val owner = session ?: return
         if (mutation?.isActive == true || state.value.reading) return
         mutableState.update { it.copy(mutating = true, error = null) }
         mutation = viewModelScope.launch {
             try {
-                val viewing = owner.tracking.set(workId, installmentId, watched, episodeId)
+                val viewing = owner.write()
                 // Wait for any navigational read already underway before publishing invalidation.
                 while (session === owner) {
                     val read = request?.takeIf { it.isActive } ?: break
@@ -588,6 +896,16 @@ internal class ViewerViewModel(
                     it.copy(
                         work = it.work?.let { route -> if (route.id == workId) route.copy(viewing = viewing) else route },
                         home = null, episodes = it.episodes.copy(results = null), browse = it.browse.copy(page = null),
+                        profileActivity = null,
+                        personalResults = it.personalResults - setOf(PersonalSection.Favorites, PersonalSection.Watching, PersonalSection.Watched),
+                        search = it.search.copy(works = it.search.works?.let { result ->
+                            val summary = viewing.summary
+                            result.copy(items = result.items.map { entry ->
+                                if (entry.work.id == workId) entry.copy(watchState = summary.watchState.value,
+                                    watchProgress = CatalogEntryWatchProgress(summary.releasedUnits, summary.watchedReleasedUnits))
+                                else entry
+                            })
+                        }),
                         history = it.history.map { location ->
                             location.copy(work = location.work?.let { route ->
                                 if (route.id == workId) route.copy(viewing = viewing) else route
@@ -595,6 +913,7 @@ internal class ViewerViewModel(
                         },
                     )
                 }
+                saved(viewing)
                 if (current.work == null && current.destination == ViewerDestination.Browse) {
                     readBrowse(owner.api, current.browse.query, page, current.browse.options, retreatOnEmpty = true)
                 } else if (current.work == null) {
@@ -815,6 +1134,8 @@ internal class ViewerViewModel(
         mutableState.update {
             it.copy(playback = playback, playbackProvider = provider, playbackStart = player.positions[unit] ?: 0.0,
                 progressNotice = it.progressNotice.takeIf { sameUnit },
+                profileActivity = null,
+                personalResults = it.personalResults - setOf(PersonalSection.Watching, PersonalSection.Watched),
                 torrent = it.torrent?.copy(visible = false))
         }
     }

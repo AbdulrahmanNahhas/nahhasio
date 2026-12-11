@@ -1,5 +1,14 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerField
+import io.nahhasio.client.ui.ViewerFieldStyle
+import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerChip
+import io.nahhasio.client.ui.ViewerChipStyle
+import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.WorkButton
+import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -54,20 +63,13 @@ internal fun ContextInput(label: String, value: String, limit: Int, enabled: Boo
     val submit = if (onDone == null) modifier else modifier.onPreviewKeyEvent {
         if (it.key == Key.Enter && it.type == KeyEventType.KeyDown) { onDone(); true } else false
     }
-    OutlinedTextField(value, { update(it.take(limit)) }, modifier = submit, enabled = enabled,
+    ViewerField(value, { update(it.take(limit)) }, modifier = submit, enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = if (ltr) KeyboardType.Ascii else KeyboardType.Text,
             imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
-        keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default, shape = RoundedCornerShape(15.dp),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = if (ltr) TextDirection.Ltr else TextDirection.Content),
-        label = { Text(label) }, singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 8,
-        colors = contextInputColors())
+        keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default, style = ViewerFieldStyle.Editor,
+        direction = if (ltr) TextDirection.Ltr else TextDirection.Content,
+        label = label, singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 8)
 }
-
-@Composable
-internal fun contextInputColors() = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.onSurface,
-            focusedLabelColor = MaterialTheme.colorScheme.onSurface, cursorColor = MaterialTheme.colorScheme.onSurface,
-            unfocusedBorderColor = viewerLine, focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .35f),
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .22f))
 
 @Composable
 internal fun ContextFields(kind: ContextKind, draft: JsonObject, enabled: Boolean, change: (String, JsonElement) -> Unit) {
@@ -107,12 +109,12 @@ internal fun ContextFields(kind: ContextKind, draft: JsonObject, enabled: Boolea
             "إضافة ترجمة", { buildJsonObject { put("language", ""); put("name", ""); put("description", "") } },
             { row -> row.string("name")?.takeIf(String::isNotBlank) ?: row.string("description").orEmpty() },
             { change("translations", it) })
-        HorizontalDivider(color = viewerLine)
+        ViewerDivider()
         CompactRows("الأسماء البديلة", draft.children("aliases"), enabled, 50,
             listOf(EditField("alias", "الاسم البديل", 300), EditField("language", "رمز اللغة", 30, optional = true)),
             "إضافة اسم بديل", { buildJsonObject { put("id", JsonNull); put("alias", ""); put("language", JsonNull) } },
             { it.string("alias").orEmpty() }, { change("aliases", it) })
-        HorizontalDivider(color = viewerLine)
+        ViewerDivider()
         CompactRows("المراجع الخارجية", draft.children("urls"), enabled, 30,
             listOf(EditField("label", "اسم المرجع", 100), EditField("url", "الرابط", 2000)),
             "إضافة مرجع", { buildJsonObject { put("label", ""); put("url", "") } }, { it.string("label").orEmpty() },
@@ -270,8 +272,8 @@ private fun PlanetAppearance(draft: JsonObject, enabled: Boolean, change: (Strin
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val choices = (if (icon.isNotBlank() && icons.none { it.first == icon }) listOf(icon to "الأيقونة الحالية") else emptyList()) + icons
         choices.forEach { (value, label) ->
-            FilterChip(icon == value, { change("icon", JsonPrimitive(value)) }, { Text(value) },
-                modifier = Modifier.semantics { contentDescription = label }, enabled = enabled, colors = studioChipColors())
+            ViewerChip(icon == value, { change("icon", JsonPrimitive(value)) }, { Text(value) },
+                modifier = Modifier.semantics { contentDescription = label }, enabled = enabled, style = ViewerChipStyle.Editor)
         }
     }
     PaletteControl("اللون الأساسي", draft.string("primaryColor").orEmpty(), enabled) { change("primaryColor", JsonPrimitive(it)) }
