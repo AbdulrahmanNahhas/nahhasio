@@ -3,7 +3,7 @@
 This records the released GTK baseline. For the active app and host direction see [project ownership](overview.md#product-ownership).
 
 [Documentation index](../README.md) · [Current behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) ·
-[Feature checklist](features.md) · [Release policy](0.2x-plan.md) ·
+[Release policy](roadmap.md) ·
 [Private tracker](../development/tracker.md)
 
 Source inventory reviewed on 2026-11-29 against the 0.2.0 checkout at `feb334b` and its
@@ -99,7 +99,7 @@ verified adoption.
 | **0.2.5**          | Target the verified server schema and capability contract for Android. No separate Android catalog engine or second migration ledger is planned.                                                                                   |
 
 Use the [pre-Android migration plan](../catalog/pre-android-migration.md) for dispositions and
-the [delivery plan](0.2x-plan.md) for sequence. PostgreSQL remains the catalog engine for these
+the [Release policy](roadmap.md) for sequence. PostgreSQL remains the catalog engine for these
 phases. Every migration is explicit and uses the same journal.
 
 ## Recorded acceptance and outstanding scope
@@ -118,4 +118,4 @@ Major planned items are navigation placement and compact modes, the fourth store
 provider-assisted initial catalog drafts and schedule refresh, scoped operator CLI, separate
 account-synced My Library/Home, external tracking and Direct Watch, server-enforced restricted
 catalogs, private remote browsing, and Android. See the
-[release policy](0.2x-plan.md) and [active roadmap](roadmap.md) for scope.
+[Roadmap and release policy](roadmap.md) for scope.

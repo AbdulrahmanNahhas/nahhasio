@@ -5,6 +5,8 @@ import io.nahhasio.client.ui.Design
 import io.nahhasio.client.ui.ViewerField
 import io.nahhasio.client.ui.ViewerFieldStyle
 import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
 import io.nahhasio.client.ui.ViewerPill
@@ -277,7 +279,8 @@ private fun CompactWorkOverview(
                     maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
                     onTextLayout = { if (!expanded) truncated = it.hasVisualOverflow })
                 if (truncated || expanded) {
-                    TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    ViewerAction(onClick = { expanded = !expanded }, style = ViewerActionStyle.Text,
+                        useThemeShape = false, contentPadding = PaddingValues(horizontal = 4.dp)) {
                         Text(if (expanded) "عرض أقل" else "عرض المزيد", color = p.muted)
                     }
                 }

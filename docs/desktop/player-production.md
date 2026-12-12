@@ -33,7 +33,7 @@ established native HDR, cross-vendor window acceptance, or installed Flatpak beh
   The software path still copies RGB through JNI and does not own compositor presentation
   timestamps. This is a bounded improvement for the default player, not the 4K GPU cutover.
   See the [native preview](../../apps/client/src/desktopMain/native/playback_proof.c) and
-  [Compose desktop adapter](../../apps/client/src/desktopMain/kotlin/io/nahhasio/client/DesktopPlayer.kt).
+  [Compose desktop adapter](../../apps/client/src/desktopMain/kotlin/DesktopPlayer.kt).
 - NuvioDesktop **0.1.41-alpha** uses different hosts. Its [Linux bridge](https://github.com/NuvioMedia/NuvioDesktop/blob/ba5fa773593395ea17485427c656dfc0e2538ac2/composeApp/src/desktopMain/native/linux/player_bridge.cpp#L1830-L1920)
   embeds mpv's own `vo=gpu` window into an AWT X11 child using `wid`. It tries X11 EGL, then
   X11 Vulkan with copy-back decoding. Its [WebKit controls](https://github.com/NuvioMedia/NuvioDesktop/blob/ba5fa773593395ea17485427c656dfc0e2538ac2/composeApp/src/desktopMain/native/linux/player_bridge.cpp#L739-L767)

@@ -101,4 +101,4 @@ migrates or seeds; schema and PostgreSQL major upgrades are explicit maintenance
 - [Operations](../operations/runbook.md): runtime configuration, trust and recovery.
 - [Deployment](../operations/deployment.md): hosting sequence and remaining acceptance.
 - [Current product inventory](current-product.md): features in the published 0.2.0 baseline.
-- [Feature checklist](features.md) and [roadmap](roadmap.md): release candidates and unassigned work.
+- [Roadmap and release policy](roadmap.md): delivery order and tracker entry points.

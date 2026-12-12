@@ -1,7 +1,7 @@
 # Shared Compose UI
 
 Shared controls live in
-[`apps/client/src/commonMain/kotlin/io/nahhasio/client/ui`](../../apps/client/src/commonMain/kotlin/io/nahhasio/client/ui).
+[`apps/client/src/commonMain/kotlin/ui`](../../apps/client/src/commonMain/kotlin/ui).
 Media and navigation surfaces use those controls from the parent package.
 Search for the name and a caller before making a new control.
 

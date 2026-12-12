@@ -1,6 +1,6 @@
 # Development guide
 
-[Documentation index](../README.md) · [Verification](testing.md) · [Agent playbook](agent-playbook.md)
+[Documentation index](../README.md) · [Verification](testing.md)
 
 ## Repository map
 
@@ -113,3 +113,9 @@ devenv --profile compose shell -- apps/client/gradlew -p apps/client desktopTest
 ```
 
 See the [verification guide](testing.md) for isolated server and Compose integration suites.
+
+## Agent workflow
+
+Start with [AGENTS.md](../../AGENTS.md), the relevant [Beads issue](tracker.md), and its owning
+source and verification command. Use the catalog skills for record and editorial changes.
+Compose UI review uses [Hot Reload](compose-hot-reload.md) with one window owner.

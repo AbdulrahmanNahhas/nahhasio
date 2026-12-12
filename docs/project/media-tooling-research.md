@@ -1,6 +1,6 @@
 # Media tools and integration research
 
-[API register](media-api-register.md) · [0.2.x phases](0.2x-plan.md) ·
+[API register](media-api-register.md) · [Release policy](roadmap.md) ·
 [Provider plan](provider-plan.md) · [External library plan](external-library-plan.md)
 
 Research reviewed on 2026-11-29. These are candidates and workflow references. Provider and tool

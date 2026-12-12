@@ -8,6 +8,8 @@ import io.nahhasio.client.ui.DesignAction
 
 import io.nahhasio.client.ui.ViewerTooltip
 import io.nahhasio.client.ui.ViewerDivider
+import io.nahhasio.client.ui.ViewerAction
+import io.nahhasio.client.ui.ViewerActionStyle
 import io.nahhasio.client.ui.LocalDetailGlass
 import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
 import io.nahhasio.client.ui.ViewerChoice
@@ -215,7 +217,9 @@ internal fun WorkPage(
                                     hideWatchedBadge = false)
                             }
                         }
-                        TextButton(onClick = model::showWorkReleases) { Text("كل الحلقات · ⁦$episodeCount⁩") }
+                        ViewerAction(onClick = model::showWorkReleases, style = ViewerActionStyle.Text, useThemeShape = false) {
+                            Text("كل الحلقات · ⁦$episodeCount⁩")
+                        }
                     }) else if (inlineReleases) ({
                         WorkReleaseSection(detail, part, route.viewing,
                             if (canPlay) detail.firstPlayableRelease(listOf(part)) else null, canPlay, state.busy, false, reverse,
@@ -759,7 +763,8 @@ private fun CompactWorkMasthead(
                 )
                 facts.forEach { Text(it, color = p.muted, style = MaterialTheme.typography.labelLarge) }
                 detail.score.rating?.let { rating ->
-                    TextButton(onClick = { onInfo(WorkInfoSheet.Score) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    ViewerAction(onClick = { onInfo(WorkInfoSheet.Score) }, style = ViewerActionStyle.Text,
+                        useThemeShape = false, contentPadding = PaddingValues(horizontal = 4.dp)) {
                         ViewerIcon(ViewerGlyph.Star, p.muted, Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("⁦${(rating * 10).roundToInt()}⁩", color = p.ink)
@@ -938,8 +943,8 @@ internal fun WorkPlayButton(
         DesignAction(label, play, modifier, enabled = !busy, size = ActionSize.Large, icon = glyph, overArtwork = true)
     } else if (compactHero) {
         val p = Design.current.colors
-        Button(play, modifier, enabled = !busy, shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = p.ink, contentColor = p.canvas)) {
+        ViewerAction(play, modifier, enabled = !busy, shape = CircleShape, useThemeShape = false,
+            containerColor = p.ink, contentColor = p.canvas) {
             ViewerIcon(glyph, LocalContentColor.current, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(label, maxLines = 1)

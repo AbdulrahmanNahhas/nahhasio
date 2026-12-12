@@ -1,7 +1,7 @@
 # External titles in My Library
 
 [Viewer plan](viewer-plan.md) · [Shared catalog providers](provider-plan.md) ·
-[Family account access](account-access-plan.md) · [Delivery phases](0.2x-plan.md)
+[Family account access](account-access-plan.md) · [Release policy](roadmap.md)
 
 Let an administrator or family member, as their access allows, keep an external film or
 series in **My Library** and track it without preparing a curated work. The home server

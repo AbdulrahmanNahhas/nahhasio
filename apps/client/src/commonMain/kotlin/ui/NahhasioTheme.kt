@@ -39,5 +39,4 @@ internal fun NahhasioTheme(family: FontFamily, content: @Composable () -> Unit) 
     }
 }
 
-internal val nahhasioIndigo = Color(0xFF665BFF)
 internal val viewerLine = Color.White.copy(alpha = .10f)

@@ -60,6 +60,13 @@ including rejection of a wrong fingerprint or hostname. On Shadow, the desktop e
 and rechecked a saved library against a disposable loopback HTTP server. LAN and installed-client
 acceptance are separate.
 
+## Source layout
+
+Handwritten Kotlin starts at `src/<sourceSet>/kotlin/`; the shared `io.nahhasio.client` path
+prefix is omitted from disk. Kotlin `package` declarations stay fully qualified, and shared
+controls remain in `kotlin/ui/`. Gradle still separates common, JVM-shared, desktop, Android,
+and test sources. Generated contract files keep the generator's own package layout.
+
 ## Linux viewer preview
 
 Sign-in verifies the saved library UUID again before sending credentials. Linux development builds

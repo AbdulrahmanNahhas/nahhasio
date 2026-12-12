@@ -1,6 +1,6 @@
 # Shared catalog providers
 
-[Catalog and administration](catalog-admin-plan.md) · [0.2.x delivery plan](0.2x-plan.md) ·
+[Catalog and administration](catalog-admin-plan.md) · [Release policy](roadmap.md) ·
 [Current provider configuration](../development/getting-started.md#environment-configuration) ·
 [API register](media-api-register.md)
 

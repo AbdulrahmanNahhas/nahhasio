@@ -1,6 +1,6 @@
 # Family account access and remote browsing
 
-[0.2.x delivery plan](0.2x-plan.md) · [Project scope](overview.md) ·
+[Release policy](roadmap.md) · [Project scope](overview.md) ·
 [Authorization ownership](../catalog/service-ownership.md) · [Current account behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#linux-settings-sign-in-and-artwork)
 
 Give the operator an easy way to answer two questions. What can this account see, and what can it

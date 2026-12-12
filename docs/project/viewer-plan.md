@@ -1,6 +1,6 @@
 # Viewer and shared UI plan
 
-[0.2.x delivery plan](0.2x-plan.md) · [Current client behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) ·
+[Release policy](roadmap.md) · [Current client behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) ·
 [Design rules](../desktop/design-rules.md) · [Client architecture](../desktop/architecture.md)
 
 The examples from Nuvio suggest three changes worth testing in Nahhasio's own visual language.

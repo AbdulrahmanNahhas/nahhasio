@@ -1,6 +1,6 @@
 # Airing works, dates, and status refresh
 
-[Delivery phases](0.2x-plan.md) · [Provider plan](provider-plan.md) ·
+[Release policy](roadmap.md) · [Provider plan](provider-plan.md) ·
 [Viewer plan](viewer-plan.md#discovery-and-library-ideas)
 
 ## 0.2.1 consistent release behavior

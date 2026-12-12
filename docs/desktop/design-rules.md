@@ -1,21 +1,14 @@
 # Desktop design and composition
 
-[Documentation index](../README.md) · [Client behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) · [Agent playbook](../development/agent-playbook.md)
+[Documentation index](../README.md) · [Client behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) · [Agent playbook](../development/getting-started.md#agent-workflow)
 
-The legacy desktop UI is `apps/linux/ui`: Arabic/RTL React/Vite with TanStack Router/Query,
-Tailwind 4 and official shadcn Base UI. `components.json` uses `base-maia`/Mist; checked-in tokens
-and Aqua's reviewed source/screens are authoritative. Old purple/Nova/website palette plans are
-superseded. Preserve current design during technical changes.
-
-The [Compose visual parity process](../project/compose-migration.md#visual-parity) uses this
-React app as the baseline for each ported screen. Take colors, type, composition, assets, and
-interactions from the reviewed Nahhasio implementation at the same viewport and state.
+[Compose components](compose-ui.md) own the current UI. Use the published GTK client only as a
+reference for reviewed behavior and visual identity.
 
 ## Compose design rules
 
-Compose in `apps/client` owns the replacement viewer and contextual Artwork Studio. Use reviewed
-Compose surfaces first; use the legacy client as a reference for behavior and visual identity,
-not as a pixel-copy requirement.
+Preserve Arabic RTL, adaptive layouts, and the reviewed Compose surfaces for the viewer and
+contextual Artwork Studio.
 
 - **Adapt the composition, not just the width.** On wide windows use available space to surface
   useful content together; on narrow windows reflow in task order instead of stretching or shrinking
@@ -74,8 +67,7 @@ Use the single-film overview for story and useful facts. Collections and series 
 selector and installment context. Keep playback first, surface watched state in the episode
 thumbnail, and keep secondary actions in episode details. On phones, put the release controls
 between the release card and episode list. Keep the expanded episode view focused on filtering
-and playback. The [Work page behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#work-page-details) records the exact current
-section and action order.
+and playback. The [Work page behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#work-page-details) records the released GTK baseline.
 
 ## Current work-editor language
 
@@ -93,35 +85,19 @@ results. Search sits opposite the heading in wide RTL layouts and directly below
 windows. Keep filters and secondary actions on the next row. Let longer lists of filter choices
 wrap or use dropdowns. Keep page-specific result layouts independent of the shared header.
 
-Use existing official primitives and variants; Field/FieldGroup for forms, complete Card
-composition, Alert/Empty/Badge for status, titled dialogs and labelled/icon-named controls.
-Use semantic tokens, logical RTL layout, gaps, static utilities and cn. Native link semantics,
-keyboard focus, reduced motion and narrow-window behavior remain required.
+Use the shared Compose controls and tokens for interaction states, labels, focus, and reduced
+motion. Feature code owns state and actions; the Rust API owns access and credentials. Use the
+[verification guide](../development/testing.md) for visual and automated checks.
 
-Shared buttons and button-styled links use brief 97% scaling while pressed. Reduced-motion
-settings replace scaling with a color change. Disabled and pending controls remain still.
-Consult UI SDK first for new interactive behavior. Shared wrappers live in
-`apps/linux/ui/src/components/ui-sdk/`. Use them for menus, mobile drawers, switches, progress
-bars, selects, checkboxes, collapsible panels and separators. Keep shared styling and SDK-specific
-API adaptations in the owning wrapper. Keep feature state, labels and actions at the call site.
-Review the installed SDK docs and exercise representative viewer and admin callers when changing
-a wrapper or updating the SDK. Verify popup nesting, focus return and RTL in Chromium and packaged
-WebKit when replacing a popup primitive.
+## Design references
 
-Preserve shadcn's reviewed layout primitives and desktop dialog composition. Use a bottom drawer
-below 768 px for longer detail and selection flows. Allow one scroll region within the drawer,
-including short phone screens. Keep the SDK's optional global stylesheet out of the desktop bundle.
+- [Nuvio](https://nuvio.tv/) is the reference for player interactions. Its profile chooser also
+  gives a useful ordering: wordmark, remembered accounts and add-account action, then library
+  status and recovery. Keep the primary action visible when no profiles are remembered or when
+  the library is unavailable.
+- [Muvy](https://muvyapp.com/ar) is a reference for Arabic-first browsing and tracking.
+- [Movie Paradise](https://movieparadise.app/) is a reference for catalog presentation and discovery.
 
-Tailwind owns feature presentation. Keep fonts, tokens and essential global rules in the
-stylesheet. Use static utilities and configured tokens for new code. Runtime geometry follows
-the existing typed boundary. Fix caller errors at the caller and keep approved official
-components scoped to their consumers. Run the shadcn lint rules with `pnpm lint`.
-
-Do not put HTTP/session secrets, arbitrary native operations or direct server fetch in UI code.
-Desktop uses Vite/Router/Query, not TanStack Start. The former TanStack Start web dashboard is retired.
-
-Use the desktop, UI SDK, and shadcn skills as appropriate. A visual checkpoint includes desktop
-and mobile with realistic data, no page-level horizontal overflow, natural Tab order, physical
-RTL arrows, Escape, and focus return. Report the actual viewport and distinguish browser fixtures
-from native GTK and physical input verification. Follow [Testing](../development/testing.md) for
-the relevant acceptance scope.
+See the [tooling research](../project/media-tooling-research.md#nuvio-and-stremio-ideas-to-adapt)
+for source badges, setup and shelves. The future admin dashboard's UI SDK decision lives in the
+[release roadmap](../project/roadmap.md).

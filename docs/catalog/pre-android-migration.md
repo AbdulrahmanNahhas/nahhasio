@@ -1,6 +1,6 @@
 # Catalog migration and compatibility before Android
 
-[Delivery phases](../project/0.2x-plan.md) · [Migration baseline](migration-baseline.md) ·
+[Release policy](../project/roadmap.md) · [Migration baseline](migration-baseline.md) ·
 [Service ownership](service-ownership.md) · [Database guide](database.md)
 
 Complete a catalog cleanup and compatibility checkpoint before 0.2.5. The checkpoint decides

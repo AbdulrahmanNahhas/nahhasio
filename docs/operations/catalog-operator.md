@@ -1,7 +1,7 @@
 # Catalog editing over HTTPS
 
 [Development operator guide](../development/getting-started.md#direct-database-operator-cli) ·
-[Family-server handoff](family-server.md) · [Delivery phases](../project/0.2x-plan.md)
+[Family-server handoff](family-server.md) · [Release policy](../project/roadmap.md)
 
 ## Use the available path
 

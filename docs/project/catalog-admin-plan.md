@@ -1,6 +1,6 @@
 # Catalog and administration plan
 
-[0.2.x delivery plan](0.2x-plan.md) · [Service ownership](../catalog/service-ownership.md) ·
+[Release policy](roadmap.md) · [Service ownership](../catalog/service-ownership.md) ·
 [Database guide](../catalog/database.md) · [Editorial rubric](../../.agents/skills/nahhasio-cataloging/references/editorial-rubric.md)
 
 Make **Add Work** quick enough for everyday cataloging. An administrator should be able to confirm one

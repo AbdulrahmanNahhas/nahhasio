@@ -1,5 +1,7 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerDivider
+
 import io.nahhasio.client.ui.Design
 import io.nahhasio.client.ui.SurfaceKind
 import io.nahhasio.client.ui.ViewerGlyph
@@ -255,7 +257,7 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
                     translationY = 6.dp.toPx() * (1f - reveal)
                 }.clip(shape).background(p.panel).heightIn(max = actionHeight).verticalScroll(rememberScrollState())) {
                     options.forEachIndexed { index, item ->
-                        if (index > 0) HorizontalDivider(color = p.line.copy(alpha = .38f))
+                        if (index > 0) ViewerDivider(color = p.line.copy(alpha = .38f))
                         val action = item.invoke
                         val focusModifier = focusOrder[index]?.let {
                             Modifier.focusRequester(it).onFocusChanged { state ->
