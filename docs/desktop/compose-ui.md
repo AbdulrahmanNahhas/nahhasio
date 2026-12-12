@@ -5,15 +5,15 @@ Shared controls live in
 Media and navigation surfaces use those controls from the parent package.
 Search for the name and a caller before making a new control.
 
-| Need                             | Use                                                                         | Example                                   |
-| -------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------- |
-| Theme, Arabic direction and type | `NahhasioTheme`, `Design.current`, `ViewerSurfaceTokens`                   | `ViewerScreen`                            |
-| Picker or anchored menu          | `ViewerChoice`, `DesignDropdown`, `DesignAnchored`                         | `BrowseDisplaySettings`, `WorkActionMenu` |
+| Need                             | Use                                                                            | Example                                   |
+| -------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------- |
+| Theme, Arabic direction and type | `NahhasioTheme`, `Design.current`, `ViewerSurfaceTokens`                       | `ViewerScreen`                            |
+| Picker or anchored menu          | `ViewerChoice`, `DesignDropdown`, `DesignAnchored`                             | `BrowseDisplaySettings`, `WorkActionMenu` |
 | Bordered dialog                  | `ViewerPanelDialog` or `ViewerDialogFrame`; `ViewerConfirmation` for decisions | `ContextDialog`, `WorkInfoDialog`         |
-| Button with an accessible label  | `DesignAction`, `WorkButton`, `WorkIconButton`                             | `SearchPage`, `BrowseFiltersDialog`       |
-| Result cards and card actions    | `CatalogCard`, `EpisodeCard`, `EntityCard`, `PlanetCard` with `CardOverlay` | `BrowseScreen`, `DiscoveryPages`          |
-| Layout, rail and dock            | `ViewerLayout`, `ViewerNavigation`, `FloatingViewerBar`                     | `ViewerScreen`                            |
-| Playback controls                | `PlayerChrome`, `PlayerControls`, `PlayerEpisodes`                          | Linux desktop playback                    |
+| Button with an accessible label  | `DesignAction`, `WorkButton`, `WorkIconButton`                                 | `SearchPage`, `BrowseFiltersDialog`       |
+| Result cards and card actions    | `CatalogCard`, `EpisodeCard`, `EntityCard`, `PlanetCard` with `CardOverlay`    | `BrowseScreen`, `DiscoveryPages`          |
+| Layout, rail and dock            | `ViewerLayout`, `ViewerNavigation`, `FloatingViewerBar`                        | `ViewerScreen`                            |
+| Playback controls                | `PlayerChrome`, `PlayerControls`, `PlayerEpisodes`                             | Linux desktop playback                    |
 
 Use theme colors and existing token dimensions. Keep feature-specific layout in the feature.
 Use logical start/end for Arabic UI; keep the playback timeline chronological. Preserve semantic

@@ -100,7 +100,7 @@ episode, an undated entry, an existing match, missing Arabic text, and an unavai
 
 ### Browse all works from a studio
 
-Start from the existing [studio works page](../../apps/linux/ui/src/features/catalog/entity-works-page.tsx).
+Start from the existing [studio works page](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/catalog/entity-works-page.tsx).
 It already shows the studio identity, roles and works linked in Nahhasio. An admin can choose
 **Browse all works** to open the same Discover page used by Add Work, scoped to that studio.
 Keep the studio name, selected source and return path visible. Use two clear views, **In
@@ -114,7 +114,7 @@ screens, keep the main card action visible and put source links in the UI SDK ac
 | Conflicting ID or ambiguous match  | **Review match**. Show the possible existing records and the reason for uncertainty before starting a new draft.   |
 
 Use an existing verified company reference when available. The entity editor already manages
-[reference links](../../apps/linux/ui/src/features/admin/entities/entity-references.tsx). If there
+[reference links](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/entities/entity-references.tsx). If there
 is no recognized match, ask the admin to compare provider company candidates before browsing that
 company's works. A matching name alone is insufficient. TMDB's movie and TV Discover filters
 accept company IDs. Show the roles the provider actually supplies. A production-company match
@@ -140,7 +140,7 @@ leaving a draft creates no work, artwork or credit.
 
 ## Shared add-on capabilities
 
-Nahhasio already has [native Stremio-compatible torrent source discovery](../desktop/streaming.md#torrent-addon-configuration)
+Nahhasio already has [native Stremio-compatible torrent source discovery](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/streaming.md#torrent-addon-configuration)
 for explicitly configured endpoints. Stremio documents separate manifest, catalog, metadata,
 stream, and subtitle resources. Nuvio's TMDB-backed catalog add-on is an example of a discovery
 source that can be considered independently of video sources. Compatibility depends on the

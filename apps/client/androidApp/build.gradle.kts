@@ -37,7 +37,7 @@ android {
 }
 
 val brandAssets = tasks.register<PrepareBrandAssets>("prepareBrandAssets") {
-    assets.set(rootProject.layout.projectDirectory.dir("../linux/ui/src/assets"))
+    assets.set(rootProject.layout.projectDirectory.dir("../../assets"))
     output.set(layout.buildDirectory.dir("generated/brand-assets"))
 }
 androidComponents.onVariants {

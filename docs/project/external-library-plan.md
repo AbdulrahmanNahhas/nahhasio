@@ -28,8 +28,8 @@ titles into anyone's library.
 ## Direct Watch
 
 The account menu has a disabled **مشاهدة مباشرة** entry. The current
-[watch request](../../apps/linux/ui/src/features/player/watch-request.ts) requires a catalog UUID,
-and [playback](../../apps/linux/ui/src/features/player/playback.ts) uses it to resolve owned files
+[watch request](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/watch-request.ts) requires a catalog UUID,
+and [playback](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/playback.ts) uses it to resolve owned files
 and progress. Add a separate typed external target for Direct Watch and reuse the existing watch
 screen, player and source picker. Preserve the existing catalog playback path for matched works.
 

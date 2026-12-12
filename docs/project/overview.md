@@ -7,45 +7,21 @@ This guide owns product decisions. See [Deployment](../operations/deployment.md)
 
 ## Product ownership
 
-**Decision (2026-12-04):** Compose owns all regular user-facing workflows on Linux, Android,
-and Android TV. `apps/website` will become the authenticated, admin-only dashboard. The Rust
-server and PostgreSQL are shared by both. There will be no separate web viewer.
+Compose is the Arabic-first Nahhasio app on Linux, with separate Android and TV acceptance.
+It owns viewer journeys and contextual Artwork Studio. The previous GTK/React app and static
+site are retired from active source. Published versions remain available for recovery.
 
-**Artwork Studio exception (2026-12-06):** Compose owns contextual artwork editing for authorized
-administrators, including an artwork gallery entered from the Studio. The server continues to own
-provider integrations, imports, authorization, and reviewed writes. Comprehensive administration
-remains in the admin website. This exception does not move metadata, account, or server
-administration into Compose.
+Native NixOS hosting is the next deployment target: run the Rust API and media worker as native
+services against PostgreSQL. Preserve the existing identities and Drizzle ledger. Keep secrets
+outside the Nix store and rehearse backup, restore and rollback before moving the installed host.
 
-Complete and accept the Compose viewer migration **before implementing the admin website**.
-Until the website is accepted, keep the current GTK/React administration workflows, dependencies,
-authenticated API, fixtures and operating path available. Retire only workflows with an accepted
-replacement; preserve catalog identities, account data, tracking, artwork and device state.
-[Delivery gates](0.2x-plan.md) · [Administration plan](catalog-admin-plan.md#admin-website-cutover)
+Use the authenticated HTTP API and local Rust operator CLI for administration today. Build a scoped
+operator MCP or equivalent over those operations: bounded reads, reviewed and audited writes, and
+separate approval for destructive catalog or host actions. Database and provider credentials
+stay with the trusted operator/server. Local SQL access does not imply a remote SQL console.
 
-## Product and current release
-
-Nahhasio is an Arabic-first private family catalog, artwork and tracking system with a Linux
-viewing and administration client. The current source milestone is [0.2.0](../releases/0.2.0.md). Catalog identities and
-editorial data are the foundation; a work can exist without any available video.
-
-The home server targets Fedora Atomic/Silverblue with rootless Podman Quadlets and PostgreSQL.
-The GTK4/libadwaita/WebKitGTK/libmpv client ships as Flatpak. React/Vite/TypeScript provides its
-interface, with TanStack Router/Query and official shadcn Base UI Maia/Mist components. The
-installed server and operator CLI are Rust-only. Node/pnpm and Nix/devenv are development/build
-tools. The [website checkout](../../apps/website/README.md) still contains the static product site;
-it is not an admin deployment. The 0.2.0 Linux Flatpak includes both viewing and administration.
-The [0.2.x delivery plan](0.2x-plan.md) covers viewer and admin improvements.
-The [Compose migration](compose-migration.md) defines the replacement client for Linux and mobile.
-The [Android phone app](android.md) targets 0.2.5 as a signed APK on GitHub Releases. Android TV
-is an optional target for the same milestone.
-
-The current release covers rootless hosting, coordinated backup/restore, catalog transfer,
-independent laptop development, signed server/Flatpak delivery and app maintenance controls.
-The direct-media checkpoint replaces the former Jellyfin integration. Publishing a build or
-updating an installation is not the same as verifying recovery, reboot or playback. See the
-[family-server handoff](../operations/family-server.md) for dated installed evidence and [Testing](../development/testing.md)
-for the acceptance procedure.
+The future dashboard will be a new lightweight UI SDK application. Svelte is a candidate.
+There is no separate web viewer. See the [admin plan](catalog-admin-plan.md#admin-website-cutover).
 
 ## Family use and ownership
 
@@ -57,7 +33,7 @@ for the acceptance procedure.
 - PostgreSQL owns catalog records, identities, links, editorial notes/scores, permissions and
   personal tracking. The server owns artwork and private provider configuration.
 - The native client owns sessions, server trust, device storage, saved snapshots and queued
-  personal updates. The React interface uses the typed native bridge and contains no credentials.
+  personal updates.
 - Preserve the reviewed Arabic/RTL design. New features use existing tokens and components.
 - English audio with Arabic subtitles is the usual preference; Arabic dub and other available
   tracks remain selectable. Approximately 70 works have supplied Arabic-dubbed files.
@@ -69,7 +45,7 @@ starts a video download. **Download to device** retains device-owned video. **Do
 is an explicit acquisition job that retains server media. **Play** selects an available source.
 These actions have distinct state, ownership and recovery rules.
 
-Legacy GTK torrent playback runs on the device. Compose uses a short-lived, authorized transfer
+Compose uses a short-lived, authorized transfer
 on the server and decodes the original bytes on the device. Play does not retain server media
 or create a download job. Whole-work files-only policy suppresses torrent actions; there are
 no per-part/episode overrides initially. Existing files enter an explicit reviewed import. Same-filesystem moves avoid copying video;
@@ -111,26 +87,18 @@ must be inspected before adding replacements. See [DATABASE](../catalog/database
 
 ## Administration and delivery
 
-Administration lives in the Linux client. Permissions are enforced by server services; a table
-inspector or placeholder page does not establish mutation/job support. Provider keys stay
-server-owned, write-only through settings, with masked status responses.
-
-Server updates use verified artifacts, compatibility checks, recovery checkpoints and health
-rollback. The app requests self-updates through Flatpak; Software handles fallback and the host
-still owns automatic-update policy. Startup never
+The [HTTPS operator guide](../operations/catalog-operator.md) documents authorized catalog editing.
+The [direct-database operator CLI](../development/getting-started.md#direct-database-operator-cli)
+provides explicit host-side access. Provider credentials remain server-owned. Startup never
 migrates or seeds; schema and PostgreSQL major upgrades are explicit maintenance.
-
-The [HTTPS operator guide](../operations/catalog-operator.md) routes routine authorized
-catalog editing through the existing server editor. The scoped remote CLI is planned for 0.2.2.
-The direct-database Rust CLI remains available for local development and explicit host maintenance.
 
 ## Working guides
 
 - [Development](../development/getting-started.md): commands, architecture and storage boundaries.
-- [Client architecture](../desktop/architecture.md): reusable core, adapters and future repository/build boundaries.
-- [Client behavior](../desktop/behavior.md): reviewed administration/viewer behavior.
+- [Client architecture](../desktop/architecture.md): Compose, device state, server and playback boundaries.
+- [Client behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md): historical GTK administration/viewer baseline.
 - [Testing](../development/testing.md): isolated checks and acceptance limits.
 - [Operations](../operations/runbook.md): runtime configuration, trust and recovery.
 - [Deployment](../operations/deployment.md): hosting sequence and remaining acceptance.
-- [Current product inventory](current-product.md): implemented features, technology and migrations.
+- [Current product inventory](current-product.md): features in the published 0.2.0 baseline.
 - [Feature checklist](features.md) and [roadmap](roadmap.md): release candidates and unassigned work.

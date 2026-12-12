@@ -96,4 +96,3 @@ __pycache__/
 *.pyc
 
 # Isolated browser production bundles must not race native package builds.
-/apps/linux/ui/.playwright-build/

@@ -10,16 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHES = (
-    ".tanstack",
-    "apps/linux/ui/.tanstack",
-    "apps/linux/ui/.playwright-build",
     "node_modules/.cache",
     "node_modules/.vite",
     "node_modules/.vite-temp",
-    "apps/linux/ui/node_modules/.cache",
-    "apps/linux/ui/node_modules/.vite",
-    "apps/linux/ui/node_modules/.vite-temp",
-    "tools/architecture/__pycache__",
     "tools/docs/__pycache__",
     "packaging/flatpak/__pycache__",
     "packaging/operations/__pycache__",
@@ -28,6 +21,7 @@ CACHES = (
 )
 OUTPUTS = (
     "target",
+    "apps/client/build",
     "dist",
     ".flatpak/source",
     ".flatpak/build",
@@ -35,11 +29,8 @@ OUTPUTS = (
     ".flatpak/user",
     "data/previews",
     ".devenv/account-tmp",
-    "apps/linux/ui/dist",
-    "apps/linux/ui/test-results",
-    "apps/linux/ui/playwright-report",
 )
-BUILD_OUTPUTS = ("target", "apps/linux/ui/.playwright-build")
+BUILD_OUTPUTS = ("target", "apps/client/build")
 
 
 def safe_path(relative):
@@ -102,7 +93,7 @@ def main():
     selection.add_argument(
         "--build-only",
         action="store_true",
-        help="select only Rust and browser-test build output",
+        help="select only Rust and Compose build output",
     )
     args = parser.parse_args()
     if args.maintain and (args.cache_only or args.build_only):

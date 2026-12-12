@@ -9,7 +9,7 @@
   },
   "scripts": {
     "generate": "python scripts/generate.py",
-    "test": "node --test tests/viewer-state.test.mts tests/viewer-bridge.test.mts tests/releases.test.mts",
+    "test": "node --test tests/viewer-state.test.mts tests/server-info.test.mts tests/releases.test.mts",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit"
   },

@@ -2,9 +2,6 @@ import { defineConfig } from "oxlint";
 
 export default defineConfig({
   ignorePatterns: [
-    "apps/linux/ui/src/routeTree.gen.ts",
-    // Vendored shadcn output, replaced wholesale by the shadcn CLI — hand-edits would be lost.
-    "apps/linux/ui/src/components/ui/**",
     "tools/oxlint/anti-slop/**",
     ".agents/**",
     ".claude/**",
@@ -12,11 +9,8 @@ export default defineConfig({
     ".tmp/**",
     "target/**",
   ],
-  plugins: ["typescript", "unicorn", "oxc", "import", "vitest", "promise", "node", "react"],
-  jsPlugins: [
-    { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
-    "@shadcn/lint",
-  ],
+  plugins: ["typescript", "unicorn", "oxc", "import", "vitest", "promise", "node"],
+  jsPlugins: [{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" }],
   categories: {
     correctness: "error",
     suspicious: "error",
@@ -24,8 +18,6 @@ export default defineConfig({
   },
   rules: {
     "unicorn/filename-case": "off",
-    "react/react-in-jsx-scope": "off",
-    "react/jsx-key": "error",
     "import/no-unassigned-import": ["error", { allow: ["**/*.css"] }],
     // Sequential awaits inside SQL transactions and the v1 import scripts are deliberate: row
     // order and foreign keys depend on the previous statement having committed.
@@ -73,7 +65,6 @@ export default defineConfig({
         "anti-slop/no-chained-type-assertions": "off",
         "anti-slop/no-shape-in-symbol-names": "off",
         "anti-slop/require-safety-comment-for-type-assertion": "off",
-        "react/set-state-in-effect": "off",
       },
     },
   ],

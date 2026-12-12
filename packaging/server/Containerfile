@@ -6,10 +6,9 @@ FROM ${DENO_IMAGE} AS deno
 FROM ${RUST_IMAGE} AS build
 WORKDIR /build
 RUN apt-get update && apt-get install --yes --no-install-recommends \
-    cmake curl libboost-dev libssl-dev ninja-build pkg-config python3 \
+    cmake curl libboost-dev libssl-dev ninja-build pkg-config \
     && rm -rf /var/lib/apt/lists/*
 COPY packaging/build-libtorrent.sh packaging/build-libtorrent.sh
-COPY packaging/flatpak/io.nahhasio.Linux.json packaging/flatpak/io.nahhasio.Linux.json
 RUN NAHHASIO_NATIVE_ROOT=/opt/nahhasio-native bash packaging/build-libtorrent.sh
 ENV PKG_CONFIG_PATH=/opt/nahhasio-native/lib/pkgconfig
 COPY . .

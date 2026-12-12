@@ -1,6 +1,6 @@
 # Viewer and shared UI plan
 
-[0.2.x delivery plan](0.2x-plan.md) · [Current client behavior](../desktop/behavior.md) ·
+[0.2.x delivery plan](0.2x-plan.md) · [Current client behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) ·
 [Design rules](../desktop/design-rules.md) · [Client architecture](../desktop/architecture.md)
 
 The examples from Nuvio suggest three changes worth testing in Nahhasio's own visual language.
@@ -14,7 +14,7 @@ The [Compose migration](compose-migration.md) owns new client UI work. The curre
 components remain references for reviewed behavior and support work in the existing Linux client.
 Build the new navigation, posters and responsive layouts as Nahhasio Compose components.
 
-For fixes in the active GTK client, use the installed UI SDK reference and [existing wrappers](../../apps/linux/ui/src/components/ui-sdk). In Compose, carry over
+For fixes in the active GTK client, use the installed UI SDK reference and [existing wrappers](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/components/ui-sdk). In Compose, carry over
 reviewed gesture and focus behavior, Arabic typography, artwork layout and visual tokens.
 
 Start with the repeated patterns that make changes expensive today.
@@ -26,8 +26,8 @@ Start with the repeated patterns that make changes expensive today.
 | Responsive overlay and action list          | Preview actions, filters, episode details, provider matching, and review. Keep dialog and drawer focus behavior consistent.                                          |
 | Page header, results and status             | Viewer directories and admin workspaces. Include empty, pending, partial, unavailable, and recovery states where meaningful.                                         |
 
-Use the existing [components](../../apps/linux/ui/src/components),
-[Home shelves](../../apps/linux/ui/src/features/home), and [catalog views](../../apps/linux/ui/src/features/catalog)
+Use the existing [components](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/components),
+[Home shelves](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/home), and [catalog views](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/catalog)
 as behavior references when porting features.
 Use one interaction implementation per pattern after its callers agree on semantics. Keep route
 data, permission checks, and business actions with the feature that owns them.
@@ -35,8 +35,8 @@ data, permission checks, and business actions with the feature that owns them.
 ## Navigation and Work
 
 - Use one destination model for the top bar, right-hand RTL sidebar, and narrow navigation. The
-  [existing sidebar](../../apps/linux/ui/src/features/shell/library-navigation.tsx) and
-  [bottom navigation](../../apps/linux/ui/src/features/shell/bottom-navigation.tsx) are the baseline.
+  [existing sidebar](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/shell/library-navigation.tsx) and
+  [bottom navigation](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/shell/bottom-navigation.tsx) are the baseline.
   Main destinations are Home, Browse and My Library, with quick search and account/device actions in
   reach. Keep existing directory and admin routes reachable through their owning areas.
 - Offer **Top bar** and **Sidebar** in Appearance. Give users visual options for **Adaptive**,
@@ -64,8 +64,8 @@ data, permission checks, and business actions with the feature that owns them.
 | **My Library · مكتبتي**           | Watchlist, progress, completed works, favorites and personal lists. Reuse existing tracking and collection data where its semantics fit. |
 | **Device Library · مكتبة الجهاز** | Offline work snapshots, downloaded video and transfers on the current device.                                                            |
 
-[Home](../../apps/linux/ui/src/features/home/home-page.tsx) currently composes built-in shelves in
-source. [Browse preferences](../../apps/linux/ui/src/features/catalog/browse-preferences.ts) are
+[Home](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/home/home-page.tsx) currently composes built-in shelves in
+source. [Browse preferences](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/catalog/browse-preferences.ts) are
 device-local and scoped by server/account. Save Home configuration, private list definitions, and
 the poster logo preference to the signed-in account on its server. This includes stable section
 identity, name, order, visibility, and query settings. Scope any offline copy to the same account and
@@ -105,7 +105,7 @@ These are candidates for review alongside the 0.2.3 foundation. Start with the t
 make every day and keep optional controls close to the job they affect.
 
 - **A useful Home with any amount of history.** The current
-  [Continue Watching shelf](../../apps/linux/ui/src/features/home/continue-watching.tsx) groups
+  [Continue Watching shelf](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/home/continue-watching.tsx) groups
   films and episodes, deduplicates by work, and disappears when empty. Give a new account a
   usable starting layout such as featured, recent releases, and a discovery shelf. Let a new
   empty custom shelf lead its owner to edit its rules. For a returning viewer, put the resume or
@@ -119,11 +119,11 @@ make every day and keep optional controls close to the job they affect.
   the existing Browse filter builder. Only offer rules whose data and scope the server can
   evaluate, and show when a saved filter references something that was removed.
 - **Find a work, then do something with it.** The
-  [shared search dialog](../../apps/linux/ui/src/features/search/quick-search.tsx) already opens
+  [shared search dialog](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/search/quick-search.tsx) already opens
   from multiple entry points. Explore rememberable recent searches with a clear-history action,
   direct entry into My Library or Saved Works searches, and a handoff into Browse with the query
   and compatible scope preserved. The
-  [search model](../../apps/linux/ui/src/features/search/use-library-search.ts) currently searches
+  [search model](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/search/use-library-search.ts) currently searches
   works through a paginated query and matches people, studios and planets from facets. Evaluate a
   bounded server entity query when coverage or latency requires it. Keep Arabic aliases,
   mixed-script queries, and exact matches in the acceptance examples.
@@ -134,13 +134,13 @@ make every day and keep optional controls close to the job they affect.
   and optional personal notes and ratings one step deeper. Any family sharing should be an
   explicit action with a visible audience and an authorization check for every included item.
 - **Make the calendar personal.** Start with a **Following** view over the
-  [existing release model](../../apps/linux/ui/src/features/releases/release-model.ts).
+  [existing release model](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/releases/release-model.ts).
   Give each item its known date, installment or episode, and a deep link. Keep unknown dates,
   a work being released, and a playable source as distinct states. Consider in-app reminders
   later with account preferences and a clear way to dismiss or unfollow. The
   [airing plan](airing-plan.md) owns release rules and provider refresh.
 - **Give recommendations readable reasons.** The
-  [current Work recommendations](../desktop/behavior.md#work-recommendations) use catalog
+  [current Work recommendations](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#work-recommendations) use catalog
   similarity. Try short reasons such as a shared studio or genre on demand and use existing
   criteria before considering personalized ranking. A collection like **More from this studio**
   can link straight to a filtered result. Treat parental guidance as its own editorial information
@@ -153,7 +153,7 @@ playback sources. Ash reported intermittent black video and uneven performance d
 playback, plus an embedded video on Fedora Atomic that played only in fullscreen. First confirm
 which source and player each report used. The native torrent/mpv path and provider WebKit embed
 have separate lifecycles and can fail independently.
-[Current playback architecture](../desktop/streaming.md)
+[Current playback architecture](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/streaming.md)
 
 ### GTK top bar
 
@@ -165,7 +165,7 @@ shortcut and keyboard focus, and test the top-edge reveal while playback is acti
 revealing the header resizes the video aperture and causes a visible jump. Compare the current
 reserved-space layout with a stable playback layout before choosing an interaction. Review RTL
 order, long Arabic titles, narrow windows, and focus return after closing playback.
-[Current GTK header](../../apps/linux/src/playback_header.rs)
+[Current GTK header](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/src/playback_header.rs)
 
 ### Torrent startup, stalls, and black video
 
@@ -191,7 +191,7 @@ surface still need their own reproduction.
   retry, or pick another permitted source while retaining episode and resume context. Ensure a
   cancelled session cannot reclaim the player. Keep Play independent of explicit downloads and
   preserve existing watched and resume rules across retries.
-  [Native player](../../apps/linux/src/player.rs) · [Controlled torrent fixture](../../apps/linux/src/torrent_smoke.rs)
+  [Native player](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/src/player.rs) · [Controlled torrent fixture](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/src/torrent_smoke.rs)
 
 ### Fedora Atomic windowed embedded playback
 
@@ -203,18 +203,18 @@ embed, check WebKit video sizing and fullscreen enter/leave handling. If the rep
 native playback, check the player viewport and visible aperture. Record the app and runtime
 versions, compositor, display scale, renderer, and whether the app starts maximized. Confirm
 windowed playback and the round trip on Fedora before marking the report resolved.
-[WebKit embed](../../apps/linux/src/embed.rs) · [Renderer compatibility](../development/testing.md#desktop-renderer-compatibility)
+[WebKit embed](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/src/embed.rs) · [Renderer compatibility](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/development/testing.md#desktop-renderer-compatibility)
 
 Use the local diagnostics for fast regressions and the installed client for visual acceptance.
 The existing embed smoke checks page state, isolation and return to sources. Extend it with a
 video fixture to cover windowed presentation. Keep the installed check for the actual fullscreen
-round trip and first visible frame. [Acceptance guide](../development/testing.md#current-acceptance-gaps)
+round trip and first visible frame. [Acceptance guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/development/testing.md#current-acceptance-gaps)
 
 ## Playback, availability, and offline ideas
 
 - **Show the next valid action.** Use the existing
-  [watch intent](../../apps/linux/ui/src/features/player/watch-request.ts) and
-  [source controls](../../apps/linux/ui/src/features/player/source-selection.tsx) to keep a
+  [watch intent](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/watch-request.ts) and
+  [source controls](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/source-selection.tsx) to keep a
   common Play/Resume path from cards, Work and Watch. Where the client has verified an available
   local or server file, show the matching action. Use **Choose source** when a choice is needed.
   Provide episode or version context and keep detected audio/subtitle tracks distinct from
@@ -224,9 +224,9 @@ round trip and first visible frame. [Acceptance guide](../development/testing.md
   context available while retrying or switching. Preserve the selected episode and resume position.
   Put detailed diagnostics behind an explicit action and reuse the current redaction rules.
   Accept this with a failed lookup, working fallback, disconnected server, and a resumed
-  multi-episode title. [Current playback selection and diagnostics](../desktop/streaming.md#selection-and-diagnostics)
+  multi-episode title. [Current playback selection and diagnostics](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/streaming.md#selection-and-diagnostics)
 - **Explain what works offline.** Extend the
-  [offline library](../../apps/linux/ui/src/features/player/offline-library.tsx) with a compact
+  [offline library](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/offline-library.tsx) with a compact
   status and a useful way back to Saved Works or device video. Distinguish a saved metadata pack,
   playable downloaded video, and queued progress. A Home shelf may use cached results when
   available for the same server and account. Label stale content and preserve explicit sign-out

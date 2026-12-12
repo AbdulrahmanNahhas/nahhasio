@@ -1,0 +1,20 @@
+{
+  "name": "libplacebo",
+  "buildsystem": "meson",
+  "config-opts": [
+    "-Dvulkan=disabled",
+    "-Dshaderc=disabled",
+    "-Dglslang=disabled",
+    "-Ddemos=false",
+    "-Dtests=false",
+    "--buildtype=release"
+  ],
+  "sources": [
+    {
+      "type": "git",
+      "url": "https://github.com/haasn/libplacebo.git",
+      "tag": "v7.360.1",
+      "commit": "cee9b076f2c63104ccfd497fa79c39a867293ec4"
+    }
+  ]
+}

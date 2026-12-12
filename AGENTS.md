@@ -7,9 +7,9 @@
 - Pick a guide only when relevant: [development](docs/development/getting-started.md),
   [checks](docs/development/testing.md), [Compose components](docs/desktop/compose-ui.md),
   [catalog](docs/catalog/database.md), [recovery](docs/operations/runbook.md).
-- Compose owns the viewer and contextual Artwork Studio. Keep comprehensive GTK/React administration
-  until its replacement is accepted; start the admin website only after Compose viewer acceptance.
-  Keep authorization, provider credentials and native torrent transfers on the Rust server.
+- Compose owns the app and contextual Artwork Studio. Use the Rust API and operator CLI for
+  current administration. Native NixOS hosting and scoped AI operator tools come before a new
+  UI SDK dashboard. Keep authorization, credentials and native torrent transfers on the Rust server.
 - PostgreSQL is canonical. Preserve IDs and the single Drizzle history. Startup never migrates,
   seeds or purges. Keep contracts generated and enforce authorization in server operations.
 - Review Compose on Shadow's real local catalog, read-only. Coordinate one Hot Reload window owner.

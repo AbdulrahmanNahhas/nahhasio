@@ -1,7 +1,7 @@
 # Family account access and remote browsing
 
 [0.2.x delivery plan](0.2x-plan.md) · [Project scope](overview.md) ·
-[Authorization ownership](../catalog/service-ownership.md) · [Current account behavior](../desktop/behavior.md#linux-settings-sign-in-and-artwork)
+[Authorization ownership](../catalog/service-ownership.md) · [Current account behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#linux-settings-sign-in-and-artwork)
 
 Give the operator an easy way to answer two questions. What can this account see, and what can it
 do at home or away? Keep the family catalog, preferences, tracking, and grants on the home server.
@@ -23,8 +23,8 @@ account workspace can add additional policy controls after the server boundary i
   writes across every affected entry point.
 - The [schema](../../packages/database/src/schema.ts) has account capabilities, content policies,
   admin restrictions, and title/tag/genre/entity/planet block tables. The
-  [Accounts and Access workspace](../../apps/linux/ui/src/features/admin/accounts/accounts-page.tsx)
-  and [access details](../../apps/linux/ui/src/features/admin/accounts/account-details.tsx)
+  [Accounts and Access workspace](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/accounts/accounts-page.tsx)
+  and [access details](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/accounts/account-details.tsx)
   expose inspection, with create, invite and grant/edit controls disabled. Verify every
   enforcement path before enabling a corresponding switch.
 - The existing native client scopes remembered sessions and offline state to a server and

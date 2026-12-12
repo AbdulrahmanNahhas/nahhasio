@@ -6,7 +6,7 @@ license.workspace = true
 
 [features]
 test-fixtures = ["dep:tempfile"]
-http = ["dep:axum", "dep:nahhasio-client-core", "dep:tokio", "dep:tokio-stream"]
+http = ["dep:axum", "dep:tokio", "dep:tokio-stream"]
 
 [[bin]]
 name = "nahhasio-torrent-fixture"
@@ -19,7 +19,6 @@ serde = { workspace = true }
 serde_json.workspace = true
 thiserror = "2"
 axum = { workspace = true, optional = true }
-nahhasio-client-core = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tokio-stream = { version = "0.1", optional = true }
 tempfile = { version = "3", optional = true }

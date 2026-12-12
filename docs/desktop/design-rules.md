@@ -1,6 +1,6 @@
 # Desktop design and composition
 
-[Documentation index](../README.md) · [Client behavior](behavior.md) · [Agent playbook](../development/agent-playbook.md)
+[Documentation index](../README.md) · [Client behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) · [Agent playbook](../development/agent-playbook.md)
 
 The legacy desktop UI is `apps/linux/ui`: Arabic/RTL React/Vite with TanStack Router/Query,
 Tailwind 4 and official shadcn Base UI. `components.json` uses `base-maia`/Mist; checked-in tokens
@@ -74,7 +74,7 @@ Use the single-film overview for story and useful facts. Collections and series 
 selector and installment context. Keep playback first, surface watched state in the episode
 thumbnail, and keep secondary actions in episode details. On phones, put the release controls
 between the release card and episode list. Keep the expanded episode view focused on filtering
-and playback. The [Work page behavior](behavior.md#work-page-details) records the exact current
+and playback. The [Work page behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#work-page-details) records the exact current
 section and action order.
 
 ## Current work-editor language

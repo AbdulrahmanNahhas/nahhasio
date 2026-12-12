@@ -35,7 +35,7 @@ jobs:
       - name: Assemble the opt-in Android host
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager "platforms;android-37" "build-tools;36.0.0"
           apps/client/gradlew -p apps/client --no-daemon -Pnahhasio.android=true :androidApp:assembleDebug
 
   interface:
@@ -91,43 +91,6 @@ jobs:
         run: pnpm -r test
       - name: Build interface and shared tooling
         run: pnpm -r build
-      - name: Install browser fixture runtime
-        run: pnpm --filter @nahhasio/linux-ui exec playwright install --with-deps chromium
-      - name: Fixture-backed interface journeys
-        run: pnpm --filter @nahhasio/linux-ui test:e2e
-      - name: Keep failed browser diagnostics
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
-        with:
-          name: interface-test-results
-          path: apps/linux/ui/test-results
-          if-no-files-found: ignore
-          retention-days: 7
-
-  client-core:
-    name: UI-independent client core
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
-        with:
-          toolchain: 1.94.0
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: client-core-ubuntu24-rust1.94
-      - name: Core formatting and lint
-        run: |
-          cargo fmt -p nahhasio-client-core -- --check
-          cargo clippy --locked -p nahhasio-client-core --all-targets -- -D warnings
-      - name: Core policies and compatibility tests
-        run: cargo test --locked -p nahhasio-client-core
-      - name: Enforce the dependency boundary
-        run: |
-          python3 -m unittest discover -s tools/architecture -p 'test_*.py' -v
-          python3 tools/architecture/check_client_core.py
-
   server:
     name: Rust server and operator CLI
     runs-on: ubuntu-24.04
@@ -166,13 +129,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends flatpak ostree gnupg openssl zstd
       - name: Signatures, archives and private source exclusions
         run: python3 -m unittest discover -s packaging/release -p 'test_*.py' -v
-      - name: Verify signed app and AppStream pulls
-        run: |
-          bash packaging/release/test-flatpak-signing.sh
-          NAHHASIO_SIGNING_TEST_VERSION=0.2.0-rc.1 bash packaging/release/test-flatpak-signing.sh
-
-  native:
-    name: Rust Linux client and media core
+  torrent:
+    name: Native server torrent playback
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -191,28 +149,26 @@ jobs:
           sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|https://security.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
           apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
           sudo apt-get "${apt_options[@]}" update
-          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends pkg-config libssl-dev libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev libmpv-dev libboost-dev cmake ninja-build
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends pkg-config libssl-dev libboost-dev cmake ninja-build
       - name: Cache release-compatible libtorrent
         id: native-cache
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: /home/runner/.cache/nahhasio-ci/native
-          key: native-ubuntu24-${{ runner.arch }}-${{ hashFiles('packaging/flatpak/io.nahhasio.Linux.json', 'packaging/build-libtorrent.sh') }}
+          key: native-ubuntu24-${{ runner.arch }}-${{ hashFiles('packaging/build-libtorrent.sh') }}
       - name: Build verified libtorrent when not cached
         if: steps.native-cache.outputs.cache-hit != 'true'
         run: bash packaging/build-libtorrent.sh
       - name: Verify native dependency selection
         run: |
           pkg-config --atleast-version=2.0.12 libtorrent-rasterbar
-          pkg-config --modversion libtorrent-rasterbar gtk4 libadwaita-1 webkitgtk-6.0 mpv
+          pkg-config --modversion libtorrent-rasterbar
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: native-ubuntu24-rust1.94-${{ hashFiles('packaging/flatpak/io.nahhasio.Linux.json', 'packaging/build-libtorrent.sh') }}
+          shared-key: native-ubuntu24-rust1.94-${{ hashFiles('packaging/build-libtorrent.sh') }}
       - name: Native Rust lint
-        run: cargo clippy --locked -p nahhasio-linux -p nahhasio-native-player -p media-transfer --all-targets -- -D warnings
+        run: cargo clippy --locked -p media-transfer --features http --all-targets -- -D warnings
       - name: Native and media-core unit tests
-        run: cargo test --locked -p nahhasio-linux -p nahhasio-native-player -p media-transfer
+        run: cargo test --locked -p media-transfer --features http
       - name: Test release server torrent feature
         run: cargo test --locked -p nahhasio-server --features torrent-playback
-      - name: Build Linux shell
-        run: cargo build --locked -p nahhasio-linux

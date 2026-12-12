@@ -1,10 +1,12 @@
-//! Client-owned, thread-confined transfer engine. Blocking methods belong on a
-//! caller's blocking executor, never GTK. All transfers restore paused and recheck.
+//! Thread-confined torrent transfer engine. Blocking methods belong on a blocking executor.
+//! All transfers restore paused and recheck.
 #[allow(unsafe_code)]
 mod bridge;
 mod exports;
 #[cfg(feature = "http")]
 pub mod http;
+#[cfg(feature = "http")]
+mod media_range;
 use bridge::ffi;
 pub use exports::{SavedFile, work_directory};
 use rusqlite::{Connection, OptionalExtension, params};

@@ -94,20 +94,8 @@ establish installed Linux or Android TV acceptance.
 
 ## Monorepo layout
 
-| Path                                                                                                  | Owns                                                                                                                                                                                                                            |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [apps/client](../../apps/client/README.md)                                                            | One Gradle workspace for shared Kotlin and Compose code. Linux is the first development target. Add Android phone, Android TV and iOS hosts here as the workflows need them. Share the API, features, design system, and tests. |
-| [apps/server](../../apps/server) and [crates](../../crates)                                           | Rust/Axum server, catalog and worker logic, libmpv and Rust torrent responsibilities. Give clients small platform bindings instead of duplicating the native media engine.                                                      |
-| [packages/api-contract](../../packages/api-contract) and [packages/database](../../packages/database) | The canonical OpenAPI source and PostgreSQL migration history, respectively. All clients use the same server contracts.                                                                                                         |
-| [apps/website](../../apps/website) and [packaging](../../packaging)                                   | Future admin-only dashboard and platform-specific packaging. Keep platform install/update paths independent while keeping code, docs and fixtures in one repository.                                                            |
-
-The Nuvio repos show useful platform and engine boundaries. Android TV is a Compose target.
-Samsung Tizen and LG webOS use different runtimes, as NuvioTVSmart's JavaScript implementation
-illustrates. Evaluate a separate smart-TV host inside this repo only for hardware the family
-uses. Prioritize Linux and Android phone first. [Nuvio Desktop](https://github.com/NuvioMedia/NuvioDesktop) ·
-[Nuvio Mobile](https://github.com/NuvioMedia/NuvioMobile) ·
-[Nuvio TV Smart](https://github.com/NuvioMedia/NuvioTVSmart) ·
-[Nuvio engine](https://github.com/NuvioMedia/nuvio-engine)
+See the [repository map](../development/getting-started.md#repository-map). Compose consumes the
+shared OpenAPI contract. The Rust API and worker own catalog authorization and server-side media.
 
 ## Architecture
 
@@ -152,30 +140,9 @@ for active handoffs.
 
 ## Delivery order
 
-### From the viewer route checkpoint
-
-Make a separate test Flatpak early. Confirm essential Linux viewer parity and installed upgrade
-and rollback before starting the admin website. Keep GTK/React administration through accepted
-replacement. Release and retirement are different milestones.
-
-## Cutover and maintenance
-
-Keep the GTK/WebKit shell, React admin workspace, bridge, build profiles and any dependencies
-required by administration until the admin website passes its own acceptance. Remove legacy
-viewer code only when its Compose equivalent is accepted and the retained admin implementation
-does not depend on it. Move relevant fixtures before deleting an old path. Preserve the old
-numbered release and installed profile through the upgrade and rollback rehearsal. Verify that the previous signed client
-still connects, signs in and reads its supported catalog after the server upgrade. Verify
-that returning to the previous client preserves account data, media and pending progress.
-Adopt credentials only through a compatible secure platform store after checking server and
-account identity. Require reauthentication when secure adoption is unavailable. Keep server and
-website tooling and shared Rust code that the product still uses. Cutover depends on these
-acceptance checks and essential workflows. Optional catalog or provider changes ship separately.
-
-Maintain a small set of tested, pinned dependencies and one shared server configuration for
-family clients. Update dependencies in batches after running connection, playback and
-upgrade fixtures. Use [shared add-ons](provider-plan.md#shared-add-on-capabilities) to extend
-source coverage without maintaining a large collection of scrapers or per-device settings.
+The old GTK/React source is retired. Preserve compatible upgrades, rollback and device-state
+continuity for already-installed clients. Native NixOS hosting and a scoped operator interface
+precede a future UI SDK dashboard. See [product ownership](overview.md#product-ownership) and Beads.
 
 ## Playback and device migration
 

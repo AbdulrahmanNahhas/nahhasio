@@ -146,43 +146,17 @@ does not recover a failed disk; an optional independent copy can be added later.
 
 ## 3. Signed releases and updates
 
-The server remains a digest-qualified Rust OCI image; the client is now Flatpak. Nix/devenv is
-only for local development. The supported Flatpak build and publication procedure is in
-[packaging/flatpak/README.md](../../packaging/flatpak/README.md). It supersedes the AppImage prototype
-and custom client downloader. The existing Ed25519 server signing key remains valid.
+These procedures describe the existing Fedora/OCI installation and published signed GTK Flatpaks.
+They remain useful for recovery while native NixOS hosting is developed. The active source no
+longer includes the GTK build or publishing workflow. See [Flatpak recovery](../../packaging/flatpak/README.md)
+and [product ownership](../project/overview.md#product-ownership).
 
-The release workflow builds the UI conventionally with Node/pnpm, prepares verified offline
-sources and compiles the native client in the pinned GNOME SDK builder. Cached dependency
-modules reduce repeated compilation. The SDK is deliberately independent from Fedora's host
-libraries, so the same client can be installed on Fedora Atomic and other Flatpak hosts.
-
-The existing `NAHHASIO_RELEASE_SIGNING_KEY` secret and `NAHHASIO_RELEASE_PUBLIC_KEY` variable
-sign/verify the release manifest and installer archive. Flatpak additionally needs the dedicated
-`NAHHASIO_FLATPAK_GPG_KEY` secret and full `NAHHASIO_FLATPAK_GPG_FINGERPRINT` variable for OpenPGP
-commit/summary signatures. The release preflight refuses missing configuration before expensive
-builds. Private signing keys remain outside Git and are never included in artifacts.
-
-Preparation produces a draft release. Approved publication verifies its signed repository
-archive, retains previous objects on the `flatpak-repository` branch and deploys a static package
-feed using GitHub Pages (Actions source). The [static product site](../../apps/website/README.md)
-has a separate build. Keep the package feed independent when the website becomes the admin dashboard.
-Promote the server alpha manifest after package-feed deployment succeeds. Initial client
-trust can be bootstrapped through the existing independently trusted Ed25519 key; the manifest
-binds the Flatpak public key, repository URL and artifact hashes.
-
-Server updates still use the host maintenance worker, with exact schema/API compatibility,
-backup before replacement and readiness rollback. A schema-changing release requires explicit
-maintenance; startup never migrates. PostgreSQL major upgrades remain separately owned.
-
-Client updates use Flatpak/Software. Automatic-update policy belongs to the desktop host; the
-app shows its running version and manager and does not claim to know the host's policy. Updates
-preserve sandbox-private state and retained videos. There is no self-writing application or
-custom background updater. Initial import of any pre-Flatpak device state requires review and
-is separate from the server catalog transfer.
+Server maintenance still uses exact schema/API compatibility, verified artifacts, backup before
+replacement and readiness rollback. Compose packaging is independent of the installed host.
 
 ## 4. App controls and recovery
 
-Administration → Maintenance → Backups shows completed sets and submits fixed backup/restore
+In the published GTK client, Administration → Maintenance → Backups shows completed sets and submits fixed backup/restore
 requests. Restore requires typing the backup ID and creates a recovery checkpoint first.
 Maintenance → Updates shows server release status and compatible installation controls.
 Profile settings → Device also provides the running client version and update-manager information for ordinary users.

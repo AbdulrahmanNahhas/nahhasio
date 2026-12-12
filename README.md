@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="packaging/flatpak/io.nahhasio.Linux.png" alt="Nahhasio app icon" width="144" />
+<img src="assets/brand/nahhasio-512.png" alt="Nahhasio app icon" width="144" />
 
 # Nahhasio
 
@@ -13,11 +13,11 @@ Catalog Arabic dubs, keep a watch history for each account, and play videos from
 [![MIT License](https://img.shields.io/badge/License-MIT-287B62?style=for-the-badge)](LICENSE)
 
 [![Rust](https://img.shields.io/badge/Core-Rust-A94E39?style=for-the-badge&logo=rust&logoColor=white)](#built-with)
-[![GTK4](https://img.shields.io/badge/Desktop-GTK4-5267A5?style=for-the-badge)](#built-with)
+[![Compose](https://img.shields.io/badge/Desktop-Compose-5267A5?style=for-the-badge)](#built-with)
 [![libmpv](https://img.shields.io/badge/Playback-libmpv-78468B?style=for-the-badge)](#built-with)
 [![PostgreSQL](https://img.shields.io/badge/Catalog-PostgreSQL-336791?style=for-the-badge&logo=postgresql&logoColor=white)](#built-with)
 
-[About](#about-the-project) · [Screenshots](#screenshots) · [Highlights](#highlights) · [Installation](#installation) · [Development](#build-from-source) · [Docs](docs/README.md)
+[About](#about-the-project) · [Highlights](#highlights) · [Installation](#installation) · [Development](#build-from-source) · [Docs](docs/README.md)
 
 </div>
 
@@ -36,23 +36,7 @@ heavily on LLMs while building it, including **Claude Opus 5** and **GPT 6 Sol**
 
 ## Built with
 
-| Part               | Stack                                                              |
-| ------------------ | ------------------------------------------------------------------ |
-| Linux app          | Rust, GTK4, libadwaita, WebKitGTK                                  |
-| Interface          | React, TypeScript, Vite                                            |
-| Player             | libmpv                                                             |
-| Server and catalog | Rust, Axum, SQLx, PostgreSQL                                       |
-| Deployment         | Flatpak for the client, rootless Podman and Quadlet for the server |
-
----
-
-## Screenshots
-
-The website currently builds a public static site. After Compose viewer acceptance, it will become the
-[admin-only dashboard](docs/project/overview.md#product-ownership); there will be no web viewer. The [website guide](apps/website/README.md)
-documents the current build and screenshot wiring. Phone-width layouts are previews of the
-current shared interface. The [Compose migration](docs/project/compose-migration.md) starts
-with Linux. The next public Linux target is 0.5.0; phone and TV have separate acceptance.
+Compose and libmpv on Linux, Rust/Axum on the server, and PostgreSQL for catalog data.
 
 ## Highlights
 
@@ -61,46 +45,26 @@ with Linux. The next public Linux target is 0.5.0; phone and TV have separate ac
 - **Watch tracking for each account.** Resume where you left off, mark episodes or whole works as watched, and discuss titles with spoiler tags.
 - **Native playback.** Play server or device files in mpv and switch between available audio and subtitle tracks.
 - **Offline access.** Save catalog entries and artwork to browse offline, or download the actual video files for offline playback.
-- **Administration in the current GTK/React client.** Edit the catalog, manage artwork and credits, and review how video files match titles and episodes before importing them.
+- **Administration.** Use Compose Artwork Studio for contextual artwork and the authorized Rust API/CLI for catalog and operational work. A separate UI SDK dashboard is future work.
 
 ---
 
 ## Installation
 
-Nahhasio runs as a **home server** plus a **Linux Flatpak client**. You can install both on the same
-machine or connect the client to a server elsewhere on your home network.
-
-1. **Set up the server.** Follow the packaging guide to configure rootless Podman, PostgreSQL, and
-   HTTPS on a Fedora Atomic host such as Silverblue. [Server installation](packaging/server/README.md#prepare-an-installation)
-2. **Install the desktop app.** Follow the Flatpak guide to install the signed client as your
-   desktop user. [Flatpak installation](packaging/flatpak/README.md#install-and-update)
-3. **Connect and sign in.** Open Nahhasio, enter your server’s HTTPS address, and sign in with an
-   account on that server. [Server TLS and activation](packaging/server/README.md#tls-enrollment-activation-and-maintenance)
+See the [development guide](docs/development/getting-started.md#runbuild) to run Compose now.
+For published releases, see the [installation and recovery guides](docs/operations/deployment.md).
 
 ## Build from source
 
-### Try the local demo
-
-With Nix and devenv installed, run the following on your Linux machine.
+In separate terminals:
 
 ```sh
-git clone https://github.com/AbdulrahmanNahhas/nahhasio.git
-cd nahhasio
 devenv up
+devenv --profile compose shell -- nahhasio-compose-local
 ```
 
-This starts a local server and opens the GTK app with fictional shows. Use `admin@demo.local` to
-try catalog editing or `friend@demo.local` to try the viewing experience. Both accounts initially
-use the password `demo12345`.
-
-### Develop the UI or build a Flatpak
-
-- **Live UI development.** Run `devenv --profile dev up` for the same demo with Vite hot reload.
-  [Development guide](docs/development/getting-started.md#runbuild)
-- **Local Flatpak build.** Follow the packaging guide to produce an unsigned test bundle in
-  `dist/`. [Flatpak build guide](packaging/flatpak/README.md#build-and-runtime)
-
----
+The guarded local stack starts an empty catalog on first run. Demo accounts `admin@demo.local`
+and `friend@demo.local` initially use `demo12345`. See the [Compose client guide](apps/client/README.md).
 
 ## Feedback
 

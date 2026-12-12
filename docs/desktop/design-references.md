@@ -23,7 +23,7 @@ library status and recovery available below the account choice; a connection err
 easy to find without pushing the primary action below the first viewport. Compare the same
 states in both clients: saved accounts, no accounts, and an unavailable library. The Nahhasio
 feedback image shows the latter two together. Preserve
-[local account and device-library behavior](behavior.md#linux-settings-sign-in-and-artwork) in
+[local account and device-library behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#linux-settings-sign-in-and-artwork) in
 the Compose port.
 
 The Compose email-only preview uses the same visual order: wordmark, account action, then the

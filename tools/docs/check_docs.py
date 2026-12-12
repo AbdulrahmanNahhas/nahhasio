@@ -47,15 +47,6 @@ def anchors(path: Path) -> set[str]:
     return result
 
 
-def website_anchor(path: Path, fragment: str) -> bool:
-    content = ROOT / "apps/website/content"
-    if not path.is_relative_to(content) or not fragment.startswith("docs/"):
-        return False
-    _, article, *heading = fragment.split("/")
-    target = content / "guides" / f"{article}.md"
-    return target.is_file() and (not heading or len(heading) == 1 and heading[0] in anchors(target))
-
-
 def check_links(path: Path, text: str) -> list[str]:
     errors = []
     for line_number, line in prose(text):
@@ -72,7 +63,7 @@ def check_links(path: Path, text: str) -> list[str]:
                 errors.append(f"{location}: broken local link: {destination}")
             elif url.fragment and target.is_file() and target.suffix.lower() == ".md":
                 fragment = unquote(url.fragment)
-                if fragment not in anchors(target) and not website_anchor(path, fragment):
+                if fragment not in anchors(target):
                     errors.append(f"{location}: unknown heading: {destination}")
     return errors
 

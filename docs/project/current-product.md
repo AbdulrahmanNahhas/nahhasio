@@ -1,6 +1,8 @@
 # Nahhasio 0.2.0 feature and technology inventory
 
-[Documentation index](../README.md) · [Current behavior](../desktop/behavior.md) ·
+This records the released GTK baseline. For the active app and host direction see [project ownership](overview.md#product-ownership).
+
+[Documentation index](../README.md) · [Current behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) ·
 [Feature checklist](features.md) · [Release policy](0.2x-plan.md) ·
 [Private tracker](../development/tracker.md)
 
@@ -26,8 +28,8 @@ recorded separately below. For current Compose development evidence and cutover 
 | **Subtitles**                  | Configured OpenSubtitles search and explicit download, with server-owned credentials and native application. Retained episode/movie subtitle choice is scoped by server/account and catalog identity.                                                                                                                                          |
 | **Device and offline library** | Saved work snapshots with artwork/metadata, offline search and browse, device-video playback, download queue, status and storage, retry and recovery actions, explicit file deletion and torrent-cache cleanup. Queue authorized progress/watched changes for synchronization. Save work and video transfer are separate actions.              |
 
-Use the [desktop behavior guide](../desktop/behavior.md) for page-level controls, the
-[streaming guide](../desktop/streaming.md) for source policy and native limits, and the
+Use the [desktop behavior guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) for page-level controls, the
+[streaming guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/streaming.md) for source policy and native limits, and the
 [API schema](../../packages/api-contract/openapi.json) for the supported HTTP boundary. The
 localhost browser adapter supports development and selected browser playback paths. GTK,
 native file operations, and bundled playback require their own verification.
@@ -47,7 +49,7 @@ native file operations, and bundled playback require their own verification.
 | **Deployment and recovery**      | Rootless Fedora Atomic/Podman Quadlets, signed server and Flatpak release flow, coordinated host-tool updates, compatible backup/update flow, reviewed schema activation/restore, readiness and rollback, scheduled backups and host-managed update policy, explicit Flatpak portal updates and Software fallback.                 |
 | **Website**                      | Independent static product site with guides, gallery, and release highlights. The former web catalog dashboard is retired (historical). This 0.2.0 baseline predates the [new admin-only website decision](overview.md#product-ownership). The delivered server and clients run independently of the website.                      |
 
-Use [admin coverage](../desktop/behavior.md#administration-coverage),
+Use [admin coverage](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#administration-coverage),
 [database service ownership](../catalog/service-ownership.md),
 [verification](../development/testing.md#direct-server-media), and
 [deployment](../operations/deployment.md) to distinguish available routes, generic
@@ -71,7 +73,7 @@ server-backed Home and Browse, Work and episode navigation, watched marking, and
 linked and catalog torrent playback through libmpv. See the
 [migration checkpoint](compose-migration.md#progress-checkpoint) for tested scope and cutover gaps.
 
-See [Rust workspace](../../Cargo.toml), [UI dependencies](../../apps/linux/ui/package.json),
+See [Rust workspace](../../Cargo.toml), [UI dependencies](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/package.json),
 [development environment](../../devenv.nix), [architecture](../desktop/architecture.md), and
 [Android plan](android.md). Version ranges in manifests describe source requirements.
 

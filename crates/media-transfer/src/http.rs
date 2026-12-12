@@ -1,11 +1,11 @@
 //! Bounded HTTP delivery of verified pieces; callers own listener and authorization.
+use crate::media_range::{self, ByteRange};
 use crate::{Cancellation, Engine, File, TorrentId};
 use axum::{
     body::Body,
     http::{HeaderMap, Method, StatusCode, header},
     response::Response,
 };
-use nahhasio_client_core::media_range::{self, ByteRange};
 use std::{
     io,
     pin::Pin,

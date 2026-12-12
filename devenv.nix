@@ -30,7 +30,7 @@
     port = 23102;
   };
   env.DATABASE_URL = "postgresql://127.0.0.1:23102/nahhasio_development";
-  # Both profiles share this development-only cluster and stable fixture identity.
+  # The development profiles share this development-only cluster and stable fixture identity.
   env.PGDATA = lib.mkForce "${config.devenv.root}/.devenv/state/development-postgres";
   env.NAHHASIO_BIND = "127.0.0.1:23103";
   env.NAHHASIO_CONFIG_ROOT = "${config.devenv.root}/data/development-local/demo/server-config";
@@ -46,39 +46,14 @@
     deno
     podman
     flatpak-builder
-    appstream
-    chromium
     python3
-    (import ./packaging/linux/anipy-resolver.nix { inherit pkgs; })
     noto-fonts-color-emoji
-    gtk4
-    libadwaita
-    webkitgtk_6_0
-    gtk4.dev
-    libadwaita.dev
-    webkitgtk_6_0.dev
-    glib-networking
-    gst_all_1.gstreamer
-    gst_all_1.gst-plugins-base
-    gst_all_1.gst-plugins-good
-    gst_all_1.gst-plugins-bad
-    gst_all_1.gst-libav
     libtorrent-rasterbar
     libtorrent-rasterbar.dev
     boost.dev
     cmake
     stdenv.cc
   ];
-  # Remote WebKit playback needs HTTPS plus HLS/MP4 demuxers and audio/video decoders.
-  env.GIO_EXTRA_MODULES = "${pkgs.glib-networking}/lib/gio/modules";
-  env.GST_PLUGIN_SYSTEM_PATH_1_0 = pkgs.lib.makeSearchPath "lib/gstreamer-1.0" [
-    pkgs.gst_all_1.gst-plugins-base
-    pkgs.gst_all_1.gst-plugins-good
-    pkgs.gst_all_1.gst-plugins-bad
-    pkgs.gst_all_1.gst-libav
-  ];
-  env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH = "${pkgs.chromium}/bin/chromium";
-  env.NAHHASIO_ANIPY_HELPER = "${import ./packaging/linux/anipy-resolver.nix { inherit pkgs; }}/bin/nahhasio-anime-resolver";
 
   # Development bootstrap is explicit orchestration, separate from server startup.
   processes.server.exec = ''
@@ -97,70 +72,15 @@
     exec = ''exec bash "${config.devenv.root}/bin/nahhasio-dev-media-worker"'';
     after = [ "devenv:processes:server" ];
   };
-  scripts.nahhasio-client.exec = ''
-    exec bash "${config.devenv.root}/bin/nahhasio-dev-client"
-  '';
-  scripts.nahhasio-client-live.exec = ''
-    exec bash "${config.devenv.root}/bin/nahhasio-dev-client" --live
-  '';
-  scripts.nahhasio-ui-local.exec = ''
-    exec env NAHHASIO_BROWSER_SERVER_URL=http://127.0.0.1:23103 \
-      NAHHASIO_BROWSER_SERVER_ID=97900000-0000-4000-8000-000000000001 \
-      NAHHASIO_BROWSER_CA_FILE= pnpm --filter @nahhasio/linux-ui dev
-  '';
   scripts.nahhasio-test-recovery.exec = ''
     exec bash "${config.devenv.root}/bin/test-server-recovery"
   '';
   scripts.nahhasio-storage.exec = ''
     du -h -d 1 "${config.devenv.root}" | sort -h
   '';
-  processes.client = {
-    exec = lib.mkDefault "nahhasio-client";
-    after = [ "devenv:processes:server" ];
-    start.enable = lib.mkDefault true;
-  };
-
-  profiles.dev.module = {
-    scripts.nahhasio-client-dev.exec = ''
-      exec bash "${config.devenv.root}/bin/nahhasio-dev-client" --live
-    '';
-    processes.ui = {
-      exec = "nahhasio-ui-local";
-      ready = {
-        http.get = {
-          port = 23110;
-          path = "/";
-        };
-        period = 1;
-        timeout = 120;
-      };
-    };
-    processes.client = {
-      exec = "nahhasio-client-dev";
-      after = [ "devenv:processes:ui" ];
-      start.enable = true;
-    };
-  };
-
   scripts.nahhasio-tasks.exec = ''
     exec bash "${config.devenv.root}/bin/nahhasio-tasks" "$@"
   '';
-
-  profiles.browser.module = {
-    processes.ui = {
-      exec = "pnpm --filter @nahhasio/linux-ui dev";
-      after = [ "devenv:processes:server" ];
-      ready = {
-        http.get = {
-          port = 23110;
-          path = "/";
-        };
-        period = 1;
-        timeout = 120;
-      };
-    };
-    processes.client.start.enable = lib.mkForce false;
-  };
 
   profiles.compose.module = {
     scripts.nahhasio-compose-local.exec = ''

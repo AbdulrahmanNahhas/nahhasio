@@ -151,7 +151,7 @@ kotlin {
 }
 
 tasks.named<Copy>("desktopProcessResources") {
-    from("../linux/ui/src/assets") {
+    from("../../assets") {
         include("brand/nahhasio.png", "fonts/IBMPlexSansArabic-*.ttf", "fonts/OFL.txt")
     }
 }

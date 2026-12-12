@@ -338,10 +338,11 @@ async fn options(c: &mut PgConnection, kind: Kind, input: Options) -> Result<Val
         return Err(invalid("مرشحات الأعمال غير صالحة."));
     }
     if kind == Kind::Planet {
-        if let Some(source) = &input.source {
-            if source != "unassigned" && !valid_id(source) {
-                return Err(invalid("مصدر الكوكب غير صالح."));
-            }
+        if let Some(source) = &input.source
+            && source != "unassigned"
+            && !valid_id(source)
+        {
+            return Err(invalid("مصدر الكوكب غير صالح."));
         }
         return planets::context_works(
             c,

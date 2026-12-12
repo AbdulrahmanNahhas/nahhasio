@@ -9,26 +9,18 @@ editing and operational tools predictable homes, with the same UI SDK interactio
 
 ## Admin website cutover
 
-The [product decision](overview.md#product-ownership) makes `apps/website` the future admin-only
-dashboard. **Start implementation only after the Compose viewer migration is complete and
-accepted.** Until then, maintain existing admin workflows in GTK/React and retain their dependencies.
-The current static site and loopback React preview are not deployable admin products.
+The future dashboard will be a new lightweight UI SDK app; Svelte is a candidate. The GTK/React
+client and static site are retired. Current administration uses the Rust API, local operator CLI,
+and contextual tools in Compose. Native NixOS hosting, the working Compose app and a scoped
+operator MCP take priority over building the dashboard.
 
-Reuse the reviewed React admin routes and editors, shared RTL primitives, authentication and
-generated API contracts. Extract only the viewer-independent pieces they need. Do not retain a
-regular web viewer, promote the Vite development proxy, or copy the GTK IPC boundary into the web
-build. Plan private same-origin HTTPS, browser trust, session expiry/revocation, cache policy and
-CSRF handling if cookies are used. The Rust server must enforce administrative permissions on
-every operation, including write-time checks; browser routing is not authorization.
-
-Accept the built dashboard with disposable Rust/PostgreSQL data: member denial, admin sign-in and
-revocation, edits and conflicts, artwork/uploads, media jobs, and enabled maintenance operations.
-Move relevant tests first. Keep GTK/React admin and its dependencies until acceptance; preserve
-the server, migration history and user data. Keep signed client distribution independent.
+Reuse the Rust operation and generated-contract boundaries. Accept the future dashboard on a
+disposable catalog, including admin authorization and revocation, conflicts, artwork/uploads,
+media jobs, and enabled maintenance operations. Browser routing is not authorization.
 
 ## 0.2.1 fourth risk dimension
 
-The [Work parental guide](../../apps/linux/ui/src/features/work/parental-guide.tsx) renders
+The [Work parental guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/work/parental-guide.tsx) renders
 **الألفاظ النابية والكحول** as **غير مقيّم** in its full view. Its compact view omits that row.
 [PostgreSQL](../../packages/database/src/schema.ts) and the
 [domain classification](../../packages/domain/src/classification.ts) store three dimensions.
@@ -54,9 +46,9 @@ by the profanity and alcohol row.
 
 ## 0.2.2 provider-assisted Add Work
 
-The [current create route](../../apps/linux/ui/src/features/editor/work/work-editor-page.tsx)
+The [current create route](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/editor/work/work-editor-page.tsx)
 starts from an empty work draft. The
-[shared review flow](../../apps/linux/ui/src/features/editor/json/document/use-document-review.tsx)
+[shared review flow](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/editor/json/document/use-document-review.tsx)
 already previews and saves that document, and
 [Rust provider operations](../../crates/catalog-core/src/editor/providers.rs) already cover artwork
 discovery and TMDB season/episode data. Build Add Work around those boundaries so the structured editor,
@@ -119,9 +111,9 @@ The [viewer plan](viewer-plan.md#poster-and-preview-behavior) owns poster presen
 
 ## 0.2.2 admin organization
 
-The [admin navigation](../../apps/linux/ui/src/features/admin/navigation.ts) already groups
+The [admin navigation](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/navigation.ts) already groups
 catalog/editorial, data tools and server pages. The
-[overview](../../apps/linux/ui/src/features/admin/server/overview-page.tsx) already includes
+[overview](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/server/overview-page.tsx) already includes
 readiness and insights. Organize around the tasks administrators repeat.
 
 | Area                    | Primary jobs                                                                                             |
@@ -153,7 +145,7 @@ same review semantics in structured fields, JSON and bulk editing.
 ### Make editorial review faster
 
 - **Review meaningful changes by default.** The
-  [current review screen](../../apps/linux/ui/src/features/editor/json/document/change-review.tsx)
+  [current review screen](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/editor/json/document/change-review.tsx)
   shows values before and after and already has search. Group routine changes into identity,
   structure, artwork, and classification. Show what will be added, inherited, cleared or
   replaced with field-specific previews. Keep raw paths and JSON available for advanced use.
@@ -182,7 +174,7 @@ same review semantics in structured fields, JSON and bulk editing.
 ### Turn the dashboard into a place to resume work
 
 - **Work queues with a next action.** Extend the
-  [existing overview](../../apps/linux/ui/src/features/admin/server/overview-page.tsx) so each
+  [existing overview](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/server/overview-page.tsx) so each
   count opens a matching list and the list explains why each item is there. Useful queues
   include metadata gaps, unassessed risks, missing or unreadable artwork, unresolved external
   identities, unmatched files, and failed jobs. Show **next item** after a save and restore
@@ -190,11 +182,11 @@ same review semantics in structured fields, JSON and bulk editing.
 - **Fast, inspectable image work.** In the image picker, compare poster or banner choices at the
   actual card/hero crop, show textless status and assignment scope, and distinguish inherited,
   explicitly assigned, and missing images. Keep a before-and-after preview for a batch.
-  The [episode batch picker](../../apps/linux/ui/src/features/editor/artwork/episode-images-batch.tsx)
+  The [episode batch picker](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/editor/artwork/episode-images-batch.tsx)
   gives a starting point for selection and partial status. Reuse the existing Images service for
   assignments and deletion guards. Separate an unreadable or missing file from an unassigned asset.
 - **Improve vocabulary maintenance.** The
-  [current admin coverage](../desktop/behavior.md#administration-coverage) records read-only
+  [current admin coverage](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#administration-coverage) records read-only
   vocabulary inspection. Explore per-vocabulary search, translation gaps and usage counts
   with work links before adding write flows. If a reviewed merge is introduced, preview changed
   references and preserve identity or alias resolution as appropriate. Apply the same pattern
@@ -209,8 +201,8 @@ same review semantics in structured fields, JSON and bulk editing.
   Keep restoration and provider retry controls tied to actual server capabilities.
 - **Show jobs and provider status in context.** A failed import should identify the relevant
   work, stage, and retry or resolve action. Use the
-  [existing media workspace](../../apps/linux/ui/src/features/admin/media/media-page.tsx) and
-  [activity page](../../apps/linux/ui/src/features/admin/activity/activity-page.tsx) for the route
+  [existing media workspace](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/media/media-page.tsx) and
+  [activity page](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/activity/activity-page.tsx) for the route
   targets. Surface whether a provider is configured, reachable or rate-limited only when the
   service can establish that state. Keep storage, backup and update calls to action grounded in
   the existing server checks.

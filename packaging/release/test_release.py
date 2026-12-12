@@ -3,14 +3,11 @@
 import argparse
 import base64
 import contextlib
-import hashlib
 import importlib.util
 import io
-import json
 import os
 import subprocess
 import sys
-import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,36 +25,15 @@ def module(name, path):
     return result
 
 
-publish = module("publish", ROOT / "packaging/release/publish-flatpak.py")
-prepare = module("prepare", ROOT / "packaging/flatpak/prepare.py")
 transfer = module("transfer", ROOT / "packaging/server/transfer.py")
 installer = module("installer", ROOT / "packaging/server/install.py")
 
 
 class ReleaseBoundaries(unittest.TestCase):
-    def test_candidate_channel_and_descriptors_are_separate_from_alpha(self):
+    def test_release_channel_keeps_candidates_separate_from_alpha(self):
         manifest = module("release_manifest", ROOT / "packaging/release/manifest.py")
         self.assertEqual(manifest.release_channel("0.2.0-rc.1"), "rc")
         self.assertEqual(manifest.release_channel("0.2.0"), "alpha")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            key = root / "key.gpg"
-            key.write_bytes(b"disposable public key")
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(ROOT / "packaging/release/flatpak-descriptors.py"),
-                    str(key),
-                    str(root),
-                    "https://example.test/flatpak-rc/",
-                    "rc",
-                ],
-                check=True,
-            )
-            descriptor = (root / "nahhasio.flatpakref").read_text()
-            self.assertIn("Branch=rc\n", descriptor)
-            self.assertIn("SuggestRemoteName=nahhasio-rc\n", descriptor)
-            self.assertNotIn("Branch=alpha", descriptor)
 
     def test_source_connection_uses_explicit_libpq_fields_without_argv_secrets(self):
         connection = "postgresql://fixture:example%2Bpassword@127.0.0.1:25483/catalog?sslmode=require"
@@ -171,103 +147,6 @@ class ReleaseBoundaries(unittest.TestCase):
             self.assertIn("videos:/var/lib/nahhasio/videos:ro,z", api)
             self.assertEqual(
                 (config / "media-worker.env").stat().st_mode & 0o777, 0o600
-            )
-
-    def archive(self, root, entries):
-        path = root / "repo.tar.gz"
-        with tarfile.open(path, "w:gz") as output:
-            for name, content in entries.items():
-                entry = tarfile.TarInfo(name)
-                entry.size = len(content)
-                output.addfile(entry, io.BytesIO(content))
-        manifest = root / "manifest.json"
-        manifest.write_text(
-            json.dumps(
-                {
-                    "client": {
-                        "repositoryArchive": {
-                            "size": path.stat().st_size,
-                            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                        }
-                    }
-                }
-            )
-        )
-        return manifest, path
-
-    def test_promoting_a_release_retains_previous_objects(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            manifest, archive = self.archive(
-                root,
-                {
-                    "summary": b"new",
-                    "summary.sig": b"signature",
-                    "config": b"config",
-                    "objects/new": b"new object",
-                    "refs/heads/app/id/x86_64/alpha": b"new commit",
-                },
-            )
-            destination = root / "published"
-            (destination / "objects").mkdir(parents=True)
-            (destination / "objects/old").write_bytes(b"previous object")
-            publish.merge(manifest, archive, destination)
-            self.assertEqual(
-                (destination / "objects/old").read_bytes(), b"previous object"
-            )
-            self.assertEqual((destination / "summary").read_bytes(), b"new")
-
-    def test_archive_tampering_and_parent_traversal_are_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            manifest, archive = self.archive(root, {"../escaped": b"forbidden"})
-            with self.assertRaises(ValueError):
-                publish.merge(manifest, archive, root / "destination")
-            self.assertFalse((root / "escaped").exists())
-            archive.write_bytes(archive.read_bytes() + b"changed")
-            with self.assertRaises(ValueError):
-                publish.merge(manifest, archive, root / "other")
-
-    def test_source_staging_refuses_a_symlinked_flatpak_parent(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "elsewhere/source"
-            source.mkdir(parents=True)
-            (root / ".flatpak").symlink_to(source.parent, target_is_directory=True)
-            with (
-                patch.object(prepare, "ROOT", root),
-                self.assertRaisesRegex(ValueError, "symlink"),
-            ):
-                prepare.prepare()
-            self.assertTrue(source.is_dir())
-
-    def test_source_pack_excludes_credentials_and_catalog_even_if_tracked(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            paths = [
-                "Cargo.toml",
-                "apps/linux/src/main.rs",
-                "apps/server/.env",
-                "apps/linux/key.pem",
-                "data/catalog.dump",
-                ".env",
-                "apps/linux/../../data/secret",
-            ]
-            for name in paths[:-1]:
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("fixture")
-            destination = root / "source"
-            destination.mkdir()
-            with patch.object(prepare, "ROOT", root):
-                prepare.copy_sources(destination, paths)
-            self.assertEqual(
-                {
-                    str(path.relative_to(destination))
-                    for path in destination.rglob("*")
-                    if path.is_file()
-                },
-                {"Cargo.toml", "apps/linux/src/main.rs"},
             )
 
     def test_release_signatures_verify_exact_bytes(self):

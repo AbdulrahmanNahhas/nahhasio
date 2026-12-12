@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Reuse the release manifest's reviewed source/hash instead of maintaining another dependency pin.
 : "${NAHHASIO_NATIVE_ROOT:?Select the native dependency installation directory}"
-read -r source_url source_sha < <(python3 - <<'PY'
-import json
-with open('packaging/flatpak/io.nahhasio.Linux.json') as stream:
-    manifest = json.load(stream)
-source = next(module for module in manifest['modules'] if module['name'] == 'libtorrent')['sources'][0]
-print(source['url'], source['sha256'])
-PY
-)
+source_url=https://github.com/arvidn/libtorrent/releases/download/v2.0.12/libtorrent-rasterbar-2.0.12.tar.gz
+source_sha=25b898d02e02e43ee9a8ea5480c20007f129091b5754d0283f94e4d51d11a19e
 
 task_source=$(mktemp -d)
 trap 'rm -rf "$task_source"' EXIT

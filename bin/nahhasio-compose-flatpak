@@ -19,24 +19,9 @@ mkdir -- "$sources"
 cp -r -- "$NAHHASIO_COMPOSE_BUILD_DIR/flatpak-classpath" "$sources/classpath"
 cp -- "$root/LICENSE" "$root/apps/client/src/desktopMain/native/playback_proof.c" \
     "$flatpak/compose/nahhasio-compose" "$flatpak/compose/io.nahhasio.ComposeTest.desktop" "$sources/"
-cp -- "$flatpak/io.nahhasio.Linux.png" "$sources/nahhasio.png"
-
-# Reuse the pinned decoder modules while the numbered GTK package is supported.
-# Neither its application module nor the native torrent engine is packaged here.
-python3 - "$flatpak" "$workspace" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-flatpak, workspace = map(Path, sys.argv[1:])
-legacy = json.loads((flatpak / "io.nahhasio.Linux.json").read_text())
-name = "io.nahhasio.ComposeTest.json"
-manifest = json.loads((flatpak / "compose" / name).read_text())
-modules = {module["name"]: module for module in legacy["modules"]}
-media = ["ffmpeg", "libass", "libplacebo", "libmpv"]
-manifest["modules"][1:1] = [modules[name] for name in media]
-(workspace / name).write_text(json.dumps(manifest, indent=2) + "\n")
-PY
+cp -- "$root/assets/brand/nahhasio-512.png" "$sources/nahhasio.png"
+cp -- "$flatpak/io.nahhasio.ComposeTest.json" "$workspace/"
+cp -r -- "$flatpak/media" "$workspace/"
 
 cd -- "$workspace"
 flatpak-builder --disable-rofiles-fuse --disable-updates --repo=repo build io.nahhasio.ComposeTest.json

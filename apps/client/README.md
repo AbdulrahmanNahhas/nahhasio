@@ -66,9 +66,8 @@ Sign-in verifies the saved library UUID again before sending credentials. Linux 
 with Secret Service and `secret-tool` can opt in to one remembered session per enrolled library.
 Passwords are never stored. If secure storage is unavailable, sign in without remembering the
 session. The test Flatpak still needs an accepted sandbox credential-store binding.
-Comprehensive administration stays in GTK/React, with contextual Artwork Studio in Compose,
-until the separate [admin website](../../docs/project/catalog-admin-plan.md#admin-website-cutover)
-is accepted.
+Comprehensive administration currently uses the Rust API and operator CLI. Contextual
+Artwork Studio remains in Compose. See [product ownership](../../docs/project/overview.md#product-ownership).
 
 Home shows featured works, recent releases, personalized viewing and episode shelves,
 recommendations and upcoming releases. Continue Watching includes films and episodes.
@@ -169,11 +168,11 @@ Use the existing local catalog for hands-on UI review. Stop the disposable previ
 is running. Start the stack and client in separate terminals:
 
 ```sh
-devenv --profile browser up
+devenv --profile compose up
 devenv --profile compose shell -- nahhasio-compose-local
 ```
 
-React is at `http://127.0.0.1:23110/`. Compose opens the same local server at
+The Compose profile starts PostgreSQL, the Rust API and the media worker. Compose opens the API at
 `http://127.0.0.1:23103`; sign in with your existing local account. This is the persistent
 development catalog, not the family server. The Compose launcher enables linked-file playback
 but does not register media or configure providers. New local catalogs start without fabricated

@@ -13,13 +13,11 @@
     ".codex/**",
     ".tmp/**",
     "tools/oxlint/anti-slop/**",
-    "apps/linux/ui/src/components/ui/**",
     "packages/database/drizzle/**",
     "docs/archive/**",
     "migration-report.json",
     "pnpm-lock.yaml",
     "target/**",
-    "apps/linux/ui/src/routeTree.gen.ts",
   ],
   "sortImports": true,
 }

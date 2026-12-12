@@ -1,7 +1,5 @@
 pmOnFail: error
 packages:
-  - apps/*
-  - apps/linux/ui
   - packages/*
   - tools/catalog-reference
 
