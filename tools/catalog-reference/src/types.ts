@@ -23,7 +23,3 @@ export type SqlValue =
 export type Row = { readonly [column: string]: SqlValue };
 
 /** A mutable row under construction, before it is handed to the driver. */
-export type RowDraft = { [column: string]: SqlValue };
-
-/** Whatever a command hands back to be rendered; `undefined` means "already written to stdout". */
-export type CommandResult = SqlValue | undefined;

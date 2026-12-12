@@ -94,5 +94,3 @@ apps/*/src/**/.claude/
 .ruff_cache/
 __pycache__/
 *.pyc
-
-# Isolated browser production bundles must not race native package builds.

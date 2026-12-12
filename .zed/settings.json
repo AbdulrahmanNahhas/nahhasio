@@ -44,15 +44,6 @@
       },
       "language_servers": ["oxfmt", "oxlint", "vtsls", "..."]
     },
-    "TSX": {
-      "format_on_save": "on",
-      "formatter": {
-        "language_server": {
-          "name": "oxfmt"
-        }
-      },
-      "language_servers": ["oxfmt", "oxlint", "vtsls", "..."]
-    },
     "JSON": {
       "format_on_save": "on",
       "formatter": {
@@ -70,20 +61,6 @@
         }
       },
       "language_servers": ["oxfmt", "..."]
-    },
-    "CSS": {
-      "format_on_save": "on",
-      "formatter": "language_server",
-      "language_servers": [
-        "tailwindcss-intellisense-css",
-        "!vscode-css-language-server",
-        "oxfmt",
-        "..."
-      ]
-    },
-    "HTML": {
-      "format_on_save": "on",
-      "formatter": "language_server"
     },
     "Markdown": {
       "format_on_save": "on",

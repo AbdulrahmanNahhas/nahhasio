@@ -1,103 +1,15 @@
-/**
- * `nahhasio stats` — aggregate reporting.
- *
- * Two layers: named presets for the questions asked most often about a catalog (coverage gaps,
- * score distribution, vocabulary usage), and a generic group-by that works on any resource so
- * an unanticipated question does not require a code change.
- */
-
 import { scoreWeights } from "@arcadia/domain";
 
-import type { ParsedArgs } from "../args";
-import { intFlag, listFlag, rawListFlag, stringFlag } from "../args";
-import { assertIdentifier, parameters, type Sql } from "../db";
-import { loadSchema, requireColumn, requireTable } from "../introspect";
-import { CliError } from "../output";
-import { buildCondition, combine, QueryBuilder } from "../query";
-import { resolveResource } from "../registry";
-import type { CommandResult, Row } from "../types";
+import type { Sql } from "./db";
+import type { Row } from "./types";
 
-/** The weighted editorial rating, expressed in SQL so it can be aggregated server-side. */
 const ratingExpression = `(
   s.story * ${scoreWeights.story} + s.characters * ${scoreWeights.characters} +
   s.depth * ${scoreWeights.depth} + s.world_building * ${scoreWeights.worldBuilding} +
   s.originality * ${scoreWeights.originality} + s.craft * ${scoreWeights.craft}
 )`;
 
-const metricPattern = /^(count|count-distinct|avg|sum|min|max)(?::([a-z_][a-z0-9_]*))?$/;
-
-type Metric = { alias: string; sql: string };
-
-function metricExpression(metric: string, tableName: string): Metric {
-  const match = metricPattern.exec(metric.trim());
-  if (!match) {
-    throw new CliError(
-      `Unsupported metric "${metric}"`,
-      "Use count, count-distinct:column, avg:column, sum:column, min:column, or max:column.",
-    );
-  }
-  const [, kind, column] = match;
-  if (kind === "count") return { alias: "count", sql: "count(*)::int" };
-  if (!column) throw new CliError(`Metric "${kind}" needs a column, e.g. ${kind}:story`);
-  assertIdentifier(column, "column name");
-  const reference = `"${tableName}"."${column}"`;
-  if (kind === "count-distinct") {
-    return { alias: `distinct_${column}`, sql: `count(distinct ${reference})::int` };
-  }
-  if (kind === "avg")
-    return { alias: `avg_${column}`, sql: `round(avg(${reference})::numeric, 2)` };
-  return { alias: `${kind}_${column}`, sql: `${kind}(${reference})` };
-}
-
-async function genericStats(
-  sql: Sql,
-  args: ParsedArgs,
-  resourceName: string,
-): Promise<CommandResult> {
-  const schema = await loadSchema(sql);
-  const resource = resolveResource(resourceName, new Set(schema.tables.keys()));
-  const table = requireTable(schema, resource.table);
-
-  const builder = new QueryBuilder();
-  const conditions = Object.entries(resource.scope ?? {}).map(([name, value]) => ({
-    text: `"${assertIdentifier(name, "column name")}" = ${builder.bind(value)}`,
-  }));
-  for (const expression of rawListFlag(args, "where")) {
-    conditions.push(buildCondition(builder, table, expression));
-  }
-
-  const groupColumns = listFlag(args, "by").map(
-    (name) => requireColumn(table, assertIdentifier(name, "column name")).name,
-  );
-  const metrics = listFlag(args, "metric");
-  const selected = (metrics.length > 0 ? metrics : ["count"]).map((metric) =>
-    metricExpression(metric, table.name),
-  );
-
-  const selectParts = [
-    ...groupColumns.map((name) => `"${table.name}"."${name}"`),
-    ...selected.map((metric) => `${metric.sql} as "${metric.alias}"`),
-  ];
-  const order = stringFlag(args, "order") ?? `"${selected[0]?.alias ?? "count"}" desc nulls last`;
-  if (!/^"?[a-z_][a-z0-9_]*"?(\s+(asc|desc))?(\s+nulls\s+(first|last))?$/i.test(order.trim())) {
-    throw new CliError(`Cannot sort stats by "${order}"`, 'Use e.g. --order "count desc".');
-  }
-
-  const text = [
-    `select ${selectParts.join(", ")} from "${table.name}"`,
-    combine(conditions),
-    groupColumns.length > 0
-      ? `group by ${groupColumns.map((name) => `"${table.name}"."${name}"`).join(", ")}`
-      : "",
-    `order by ${order}`,
-    `limit ${builder.bind(intFlag(args, "limit") ?? 100)}`,
-  ]
-    .filter((part) => part.length > 0)
-    .join(" ");
-  return sql.unsafe<Row[]>(text, parameters(builder.params));
-}
-
-const presets = new Map<string, (sql: Sql) => Promise<CommandResult>>(
+export const reports = new Map<string, (sql: Sql) => Promise<Row | Row[]>>(
   Object.entries({
     async overview(sql) {
       const [row] = await sql<Row[]>`
@@ -228,20 +140,3 @@ const presets = new Map<string, (sql: Sql) => Promise<CommandResult>>(
     },
   }),
 );
-
-export const statsPresets = [...presets.keys()];
-
-export async function statsCommand(
-  sql: Sql,
-  args: ParsedArgs,
-  target: string | undefined,
-): Promise<CommandResult> {
-  const name = target ?? "overview";
-  const preset = presets.get(name);
-  // A preset wins unless the caller asked for a grouping, in which case they want the generic
-  // aggregate over that resource (`nahhasio stats titles --by audience`).
-  if (preset && listFlag(args, "by").length === 0 && listFlag(args, "metric").length === 0) {
-    return preset(sql);
-  }
-  return genericStats(sql, args, name);
-}

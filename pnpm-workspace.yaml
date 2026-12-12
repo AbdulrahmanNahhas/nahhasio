@@ -7,5 +7,4 @@ allowBuilds:
   esbuild: true
   lightningcss: true
   unrs-resolver: true
-  msw: false
   better-sqlite3: true
