@@ -145,9 +145,12 @@ private fun ViewerContents(
     val directoryGrid = rememberLazyGridState()
     val downloadsGrid = rememberLazyGridState()
     val savedGrid = rememberLazyGridState()
+    val deviceSavedGrid = rememberLazyGridState()
     val serverDownloadsGrid = rememberLazyGridState()
     val deviceDownloadsGrid = rememberLazyGridState()
     val awardsGrid = rememberLazyGridState()
+    val clipsGrid = rememberLazyGridState()
+    val workClipsGrid = rememberLazyGridState()
     val awardArchiveGrid = rememberLazyGridState()
     // Keep discovery scroll outside the route's content so opening a card doesn't discard it.
     val studiosGrid = rememberLazyGridState()
@@ -178,7 +181,9 @@ private fun ViewerContents(
     var query by remember { mutableStateOf(state.browse.query) }
     var returnFocus by remember { mutableStateOf<String?>(null) }
     var searchReturnFocus by remember { mutableStateOf<String?>(null) }
-    var display by remember { mutableStateOf(BrowseDisplay()) }
+    val (display, changeDisplay) = rememberDevicePreference(
+        settingsKey(state.library, state.viewerAccountId)?.let { "browse-$it" }, BrowseDisplay(), BrowseDisplay.serializer(),
+    )
     val searchFocus = remember { FocusRequester() }
     val workList = androidx.compose.runtime.key(state.work?.id) { rememberLazyListState() }
     val releaseList = androidx.compose.runtime.key(state.work?.id) { rememberLazyListState() }
@@ -194,7 +199,21 @@ private fun ViewerContents(
     }
     if (state.playback != null && player != null) {
         val playback = state.playback
-        player(playback, state.playbackStart, { position, duration -> model.reportPlayback(playback, position, duration) }, model::back)
+        val workId = state.work?.id
+        val discussion: (@Composable () -> Unit)? = workId?.let { id -> { WorkDiscussion(id, state, model) } }
+        val subtitles = remember(playback) { model.playerSubtitleContext(playback) }
+        CompositionLocalProvider(LocalPlayerDiscussion provides discussion, LocalPlayerSubtitleContext provides subtitles) {
+            player(playback, state.playbackStart, { position, duration -> model.reportPlayback(playback, position, duration) }, model::back)
+        }
+        return
+    }
+    if (state.offlineOnly) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val layout = ViewerLayout(maxWidth, maxHeight)
+            if (state.destination == ViewerDestination.DeviceDownloads) {
+                DownloadWorkspace(state, model, layout, deviceDownloadsGrid)
+            } else DeviceSavedPage(state, model, layout, deviceSavedGrid, decodeImage)
+        }
         return
     }
     var keyboardNavigation by remember { mutableStateOf(false) }
@@ -228,7 +247,7 @@ private fun ViewerContents(
                 true
             } else false
         }) {
-            val settingsOpen = state.work == null && state.destination == ViewerDestination.Settings
+            val settingsOpen = state.work == null && state.destination in setOf(ViewerDestination.Settings, ViewerDestination.About)
             val chrome = ViewerLayout(maxWidth, maxHeight).chrome(
                 settingsOpen || state.work != null || state.route is ViewerRoute.Detail,
             )
@@ -255,6 +274,8 @@ private fun ViewerContents(
                         SearchPage(state, model, layout, searchGrid, decodeImage,
                             searchRequest != handledSearch, { handledSearch = searchRequest },
                             searchReturnFocus, { searchReturnFocus = it })
+                    } else if (state.destination == ViewerDestination.DeviceSaved && state.work == null) {
+                        DeviceSavedPage(state, model, layout, deviceSavedGrid, decodeImage)
                     } else if (state.personalSection != null && state.work == null) {
                         val personalGrid = when (state.destination) {
                             ViewerDestination.History -> historyGrid
@@ -270,10 +291,13 @@ private fun ViewerContents(
                             if (state.destination == ViewerDestination.ServerDownloads) serverDownloadsGrid else deviceDownloadsGrid)
                     } else if (state.work == null && state.destination == ViewerDestination.Library) {
                         LibraryPage(state, model, layout, libraryGrid, decodeImage)
-                    } else if (state.work == null && state.destination == ViewerDestination.Settings) {
-                        SettingsPage(state, model, layout, display, { display = it })
+                    } else if (state.work == null && state.destination in setOf(ViewerDestination.Settings, ViewerDestination.About)) {
+                        SettingsPage(state, model, layout, display, changeDisplay)
                     } else if (state.work == null && state.destination == ViewerDestination.Profile) {
                         ProfilePage(state, model, layout, profileGrid, decodeImage)
+                    } else if (state.work == null && state.destination == ViewerDestination.Trailers) {
+                        val clipGrid = if (state.route is ViewerRoute.Detail) workClipsGrid else clipsGrid
+                        ClipsPage(state, model, layout, clipGrid, decodeImage)
                     } else if (state.work == null && state.destination == ViewerDestination.Awards) {
                         AwardsPage(state, model, layout, if (state.route is ViewerRoute.Detail) awardArchiveGrid else awardsGrid, decodeImage)
                     } else {
@@ -281,7 +305,7 @@ private fun ViewerContents(
                             grid, discoveryGrid, calendarGrid, calendarDisplay, { calendarDisplay = it },
                             homeList, if (state.work?.showReleases == true) releaseList else workList, episodeList,
                             query, { query = it.take(100) }, searchFocus,
-                            returnFocus, { returnFocus = it }, display, { display = it })
+                            returnFocus, { returnFocus = it }, display, changeDisplay)
                     }
                 }
             }
@@ -405,10 +429,11 @@ private fun SignIn(
     var email by remember(library.origin) { mutableStateOf("") }
     var password by remember(library.origin) { mutableStateOf("") }
     var showPassword by remember(library.origin) { mutableStateOf(false) }
+    var rememberSession by remember(library.origin) { mutableStateOf(false) }
     val canSubmit = !state.busy && email.isNotBlank() && password.isNotEmpty()
     val submit = {
         if (canSubmit) {
-            model.login(email, password)
+            model.login(email, password, remember = rememberSession)
             password = ""
             showPassword = false
         }
@@ -443,6 +468,12 @@ private fun SignIn(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { submit() }),
         )
+        if (model.canRememberSession) {
+            DesignAction("تذكّر الجلسة على هذا الجهاز", { rememberSession = !rememberSession }, tone = ActionTone.Ghost,
+                icon = ViewerGlyph.Lock, selected = rememberSession, enabled = !state.busy)
+            DesignAction("دخول بالجلسة المحفوظة", model::resumeRemembered, tone = ActionTone.Ghost,
+                icon = ViewerGlyph.Account, enabled = !state.busy)
+        }
         state.error?.let {
             Text(it.message, Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 color = p.error, style = MaterialTheme.typography.bodyMedium)

@@ -31,6 +31,13 @@ internal data class TorrentPicker(
 internal data class ViewerState(
     val library: SavedLibrary? = null,
     val choosingLibrary: Boolean = false,
+    val offlineOnly: Boolean = false,
+    val deviceSaved: List<SavedWorkEntry>? = null,
+    val savedDetail: SavedWork? = null,
+    val deviceDownloads: List<DeviceDownload>? = null,
+    val transfer: DeviceDownloadStatus? = null,
+    val activeDeviceDownload: DeviceDownload? = null,
+    val offlineNotice: String? = null,
     val viewerName: String? = null,
     val viewerIsAdmin: Boolean = false,
     val viewerAccountId: String? = null,
@@ -44,9 +51,13 @@ internal data class ViewerState(
     val publicProfile: PublicProfile? = null,
     val profileActivity: ViewingActivity? = null,
     val serverMediaJobs: List<MediaJob>? = null,
+    val serverDownloadPreview: ServerDownloadPreview? = null,
     val accountNotice: String? = null,
     val route: ViewerRoute = ViewerRoute.Page(ViewerDestination.Browse),
     val history: List<ViewerLocation> = emptyList(),
+    val clips: ClipsState = ClipsState(),
+    val discussion: DiscussionState? = null,
+    val clipWork: io.nahhasio.client.api.model.WorkDetail? = null,
     val home: HomeFeed? = null,
     val homeReleases: List<CatalogEntry> = emptyList(),
     val episodes: EpisodeDirectoryState = EpisodeDirectoryState(),
@@ -71,7 +82,7 @@ internal data class ViewerState(
     val busy get() = reading || mutating
     val destination get() = route.destination
     val personalSection get() = personalSelections[destination] ?: PersonalSection.entries.firstOrNull { it.group == destination }
-    val canGoBack get() = workInfo != null || work != null || history.isNotEmpty()
+    val canGoBack get() = workInfo != null || work != null || savedDetail != null || playback != null || history.isNotEmpty()
     val location get() = ViewerLocation(route, work)
     fun rememberLocation() = (history + location).takeLast(16)
     fun directory(directory: EntityDirectory) = directoryOptions[directory] ?: directory.options()

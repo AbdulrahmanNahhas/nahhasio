@@ -233,9 +233,7 @@ internal fun WorkInfoDialog(
                             WorkInfoSheet.Score -> WorkScore(detail, showScoreHelp)
                             WorkInfoSheet.Release -> part?.let { ReleaseDetails(detail, it, model, decodeImage) }
                             WorkInfoSheet.Download -> {
-                                Text("التنزيل غير متاح بعد في تطبيق Compose.", style = MaterialTheme.typography.titleMedium)
-                                Text("لتنزيل الفيديو إلى هذا الجهاز أو طلب تنزيله من خادم المنزل، استخدم تطبيق نحاسيو لسطح المكتب (GTK).",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                WorkDownloadOptions(detail, part, episode, model)
                             }
                         }
                     }

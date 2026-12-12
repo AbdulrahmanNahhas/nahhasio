@@ -10,6 +10,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodedPath
 import io.nahhasio.client.api.model.ProfileUpdate
+import io.nahhasio.client.api.model.CommentMutation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -18,6 +19,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
+import java.nio.file.Files
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,6 +29,154 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopViewerServerTest {
+    @Test
+    fun renewsRememberedSessionAndRetainsScopedOfflineChangesAcrossRestart() = runBlocking {
+        val library = fixtureLibrary()
+        val root = Files.createTempDirectory("compose-viewer-offline-")
+        val offline = DesktopOfflineLibrary(root)
+        val workId = "97100000-0000-4000-8000-000000000001"
+        var credentials: RememberedSession? = null
+        val keyring = object : RememberedSessions {
+            override suspend fun read(library: SavedLibrary) = credentials
+            override suspend fun write(library: SavedLibrary, credential: RememberedSession) { credentials = credential }
+            override suspend fun remove(library: SavedLibrary) { credentials = null }
+        }
+        val online = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient, keyring, { UUID.randomUUID().toString() }, offline).apply {
+                openLibrary(library)
+                login("offline@demo.local", "demo12345", remember = true)
+            }
+        }
+        try {
+            assertNull(online.idle().error)
+            val credential = assertNotNull(credentials)
+            withContext(Dispatchers.Main) { online.openWork(workId) }
+            assertNull(online.idle().error)
+            withContext(Dispatchers.Main) { online.saveWorkToDevice(workId) }
+            assertNull(online.idle().error)
+            val disconnected = withContext(Dispatchers.Main) {
+                ViewerViewModel({ _, _ -> HttpClient(MockEngine { throw java.io.IOException("fixture disconnected") }) },
+                    keyring, { UUID.randomUUID().toString() }, offline).apply {
+                    openLibrary(library)
+                    resumeRemembered()
+                }
+            }
+            assertTrue(disconnected.idle().offlineOnly)
+            withContext(Dispatchers.Main) { disconnected.openDeviceSaved(workId) }
+            val unit = assertNotNull(disconnected.idle().savedDetail).viewing.units.first { it.isReleased }
+            withContext(Dispatchers.Main) { disconnected.queueOfflineWatch(unit, !unit.isPlayed) }
+            assertEquals(!unit.isPlayed, disconnected.idle().savedDetail?.pending?.single()?.watched)
+            withContext(Dispatchers.Main) { disconnected.leaveOffline() }
+            val restarted = withContext(Dispatchers.Main) {
+                ViewerViewModel(::openDesktopHttpClient, keyring, { UUID.randomUUID().toString() }, offline).apply {
+                    openLibrary(library)
+                    resumeRemembered()
+                }
+            }
+            assertNull(restarted.idle().error)
+            assertEquals(credential.accountId, restarted.state.value.viewerAccountId)
+            assertTrue(assertNotNull(credentials).renewalToken != credential.renewalToken)
+            withContext(Dispatchers.Main) { restarted.navigate(ViewerDestination.DeviceSaved) }
+            assertEquals(workId, restarted.idle().deviceSaved?.single()?.id)
+            withContext(Dispatchers.Main) { restarted.openDeviceSaved(workId) }
+            assertEquals(!unit.isPlayed, restarted.idle().savedDetail?.pending?.single()?.watched)
+            withContext(Dispatchers.Main) { restarted.syncDeviceSaved() }
+            val synced = restarted.idle()
+            assertNull(synced.error)
+            val saved = assertNotNull(synced.savedDetail)
+            assertTrue(saved.pending.isEmpty())
+            val target = assertNotNull(LinkedTarget.from(saved.work, unit.installmentId, unit.episodeId))
+            val syncedUnit = assertNotNull(saved.viewing.unit(target))
+            assertEquals(!unit.isPlayed, syncedUnit.isPlayed)
+            assertTrue(syncedUnit.playedManually)
+
+            withContext(Dispatchers.Main) { restarted.queueOfflineWatch(syncedUnit, unit.isPlayed) }
+            assertNull(restarted.idle().error)
+            val peer = ViewerApi(library, desktopHttpClient())
+            try {
+                peer.login("offline@demo.local", "demo12345")
+                val remote = peer.savePlaybackProgress(target, syncedUnit, PlaybackProgress.from(6.0, 60.0))
+                val remoteUnit = assertNotNull(remote.unit(target))
+                assertEquals(6, remoteUnit.positionSeconds)
+                withContext(Dispatchers.Main) { restarted.syncDeviceSaved() }
+                val conflicted = restarted.idle()
+                assertEquals(ViewerError.ProgressConflict, conflicted.error)
+                assertEquals(unit.isPlayed, conflicted.savedDetail?.pending?.single()?.watched)
+                assertEquals(remoteUnit, peer.workViewerState(workId).unit(target))
+            } finally {
+                peer.logout()
+                peer.close()
+            }
+
+            withContext(Dispatchers.Main) { restarted.discardOfflineWatch() }
+            assertTrue(assertNotNull(restarted.idle().savedDetail).pending.isEmpty())
+            withContext(Dispatchers.Main) { restarted.logout() }
+            assertNull(restarted.idle().error)
+            assertNull(credentials)
+        } finally {
+            withContext(Dispatchers.Main) { online.logout() }
+            online.idle()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun filtersClipsAndRoundTripsWorkDiscussion() = runBlocking {
+        val api = ViewerApi(fixtureLibrary(), desktopHttpClient())
+        val workId = "97100000-0000-4000-8000-000000000001"
+        try {
+            api.login("admin@demo.local", "demo12345")
+            assertEquals(listOf("AAAAAAA0001"), api.clips(ClipsState(ClipCategory.Music, "رحلة اختبار")).items.map { it.trailer.youtubeVideoId })
+            assertEquals(listOf("AAAAAAA0002"), api.clips(ClipsState(ClipCategory.Trailers, "رحلة اختبار")).items.map { it.trailer.youtubeVideoId })
+            val marker = "نقاش تجريبي ${UUID.randomUUID()}"
+            api.changeDiscussion(workId, CommentMutation(action = CommentMutation.Action.create, body = marker, containsSpoilers = true))
+            val item = api.discussion(workId, 1).items.single { it.body == marker }
+            assertTrue(item.containsSpoilers)
+            api.changeDiscussion(workId, CommentMutation(action = CommentMutation.Action.update, commentId = item.id, body = "$marker!"))
+            assertEquals("$marker!", api.discussion(workId, 1).items.single { it.id == item.id }.body)
+            api.changeDiscussion(workId, CommentMutation(action = CommentMutation.Action.delete, commentId = item.id))
+            assertTrue(api.discussion(workId, 1).items.none { it.id == item.id })
+        } finally {
+            api.logout()
+            api.close()
+        }
+    }
+
+    @Test
+    fun storesVerifiedDeviceFilesAndIsolatesAccountData() = runBlocking {
+        val library = fixtureLibrary()
+        val root = Files.createTempDirectory("compose-viewer-device-")
+        val store = DesktopDeviceDownloads(root)
+        val api = ViewerApi(library, desktopHttpClient())
+        try {
+            val identity = api.login("admin@demo.local", "demo12345")
+            val scope = ViewerAccountScope(checkNotNull(library.serverId), checkNotNull(identity.accountId))
+            val other = scope.copy(accountId = UUID.randomUUID().toString())
+            val work = api.work("97100000-0000-4000-8000-000000000001")
+            val part = work.installments.single()
+            val episode = part.episodes[1]
+            val target = assertNotNull(LinkedTarget.from(work, part.id, episode.id))
+            val file = api.linkedFiles(target).single()
+            val record = DeviceDownload(file.id, work.id, part.id, episode.id, "Fixture", file.size,
+                assertNotNull(file.sha256), offlineTime() + 60)
+            assertFailsWith<ViewerException> {
+                store.install(scope, record) { receive -> receive(byteArrayOf(1, 2, 3)) }
+            }
+            assertTrue(store.list(scope).isEmpty())
+            store.install(scope, record) { receive -> api.transferLinkedFile(file, receive) }
+            assertEquals(listOf(record), store.list(scope))
+            assertTrue(store.list(other).isEmpty())
+            val initial = api.readLinkedRange(file, 0, 64)
+            api.logout()
+            assertTrue(store.open(scope, record).read(0, 64).contentEquals(initial))
+            store.remove(scope, record)
+            assertTrue(store.list(scope).isEmpty())
+        } finally {
+            api.close()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun opensTheAwardArchiveByYearAndReturnsFromTheAwardedWork() = runBlocking {
         val viewer = withContext(Dispatchers.Main) {
@@ -621,6 +772,18 @@ class DesktopViewerServerTest {
             awaitStatus { it.paused }
             val subtitle = playerTracks(native).single { it.subtitle && it.language == "ara" }
             NativeProof.selectTrack(native, true, subtitle.id)
+            assertTrue(NativeProof.addSubtitle(native,
+                "1\n00:00:00,000 --> 00:00:14,000\nترجمة محلية · Local subtitle\n\n".encodeToByteArray()))
+            withTimeout(6_000) {
+                var result = 0
+                while (result == 0) {
+                    pollFrame(native, source)
+                    result = NativeProof.takeSubtitleResult(native)
+                    if (result == 0) delay(16)
+                }
+                assertEquals(1, result)
+            }
+            assertTrue(playerTracks(native).any { it.subtitle && it.external && it.active })
             NativeProof.seek(native, 4.0)
             awaitStatus { it.position in 3.9..4.2 && it.paused }
             val resized = assertNotNull(pollFrame(native, source, 1280, 720))

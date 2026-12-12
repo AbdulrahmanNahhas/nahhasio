@@ -183,6 +183,8 @@ mod tests {
             ("GET", "/api/v1/subtitles/status"),
             ("POST", "/api/v1/subtitles/search"),
             ("POST", "/api/v1/subtitles/42/download"),
+            ("POST", "/api/v1/subtitles/subdl/search"),
+            ("POST", "/api/v1/subtitles/subdl/42/18/download"),
         ] {
             let response = app
                 .clone()

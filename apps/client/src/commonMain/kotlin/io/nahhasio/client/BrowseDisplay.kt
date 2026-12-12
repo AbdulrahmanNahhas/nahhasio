@@ -2,15 +2,19 @@ package io.nahhasio.client
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.Serializable
 
+@Serializable
 internal enum class CardArtwork(val label: String, val ratio: Float) {
     Poster("ملصقات", 2f / 3), Banner("لافتات", 16f / 9), Logo("شعارات", 16f / 9),
 }
 
+@Serializable
 internal enum class CardDensity(val label: String) {
     Compact("صغير"), Comfortable("كبير"),
 }
 
+@Serializable
 internal data class CardDisplay(
     val density: CardDensity = CardDensity.Compact,
     val title: Boolean = true,
@@ -22,6 +26,7 @@ internal data class CardDisplay(
     val borderless: Boolean = false,
 )
 
+@Serializable
 internal data class BrowseDisplay(
     val artwork: CardArtwork = CardArtwork.Poster,
     val cardViews: Map<CardArtwork, CardDisplay> = emptyMap(),

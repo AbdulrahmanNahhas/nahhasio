@@ -52,6 +52,8 @@ internal object NativeProof {
     external fun control(handle: Long, action: Int)
     external fun setPlaybackOption(handle: Long, speed: Boolean, value: Double)
     external fun setCaptionStyle(handle: Long, size: Int, delayMs: Int, yellow: Boolean, bold: Boolean)
+    external fun addSubtitle(handle: Long, contents: ByteArray): Boolean
+    external fun takeSubtitleResult(handle: Long): Int
     external fun seek(handle: Long, seconds: Double)
     external fun tracks(handle: Long): Array<String?>?
     external fun selectTrack(handle: Long, subtitle: Boolean, id: Int)

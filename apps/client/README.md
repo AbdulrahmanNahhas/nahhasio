@@ -22,14 +22,13 @@ Browse can show works or seasons and releases, in cards or a table. Its toolbar 
 categories, watch state, sorting and grouping. The filters dialog adds server-provided facets
 with inclusion and exclusion and an overall rating range. Clearing the watch-state filter does
 not reset the library category, search, sort, or advanced filters.
-**العرض** keeps independent settings for posters, banners, logos, and table rows during the
-current session. Posters default to artwork, score and a bottom watch-progress bar. Rest the
+**العرض** saves independent settings for posters, banners, logos, and table rows by server and
+account. Posters default to artwork, score and a bottom watch-progress bar. Rest the
 pointer on a card briefly to see its artwork and a short summary. Use the arrow keys to move between cards without
 triggering hover. Right-click, long-press, or use Shift+F10 to lift the card from its grid position
 and open its actions. Use **الحلقات والإصدارات** to jump to the release list when available.
 Browse can also mark the card's work or selected release watched or unwatched. Tap the backdrop
-or press Escape to return the card to its original position. Saving to the device library is not
-wired in Compose.
+or press Escape to return the card to its original position.
 
 From the repository root, use the declared Compose development profile:
 
@@ -63,19 +62,37 @@ acceptance are separate.
 
 ## Linux viewer preview
 
-Sign-in verifies the saved library UUID again before sending credentials. The access token lives in
-memory for the open session. Sign-out clears catalog data and revokes that session on the server
-when reachable. Restarting requires sign-in again. Remembered profiles and offline progress replay are later viewer slices. Comprehensive administration stays in GTK/React, with contextual Artwork Studio in Compose, until the separate [admin website](../../docs/project/catalog-admin-plan.md#admin-website-cutover) is accepted.
+Sign-in verifies the saved library UUID again before sending credentials. Linux development builds
+with Secret Service and `secret-tool` can opt in to one remembered session per enrolled library.
+Passwords are never stored. If secure storage is unavailable, sign in without remembering the
+session. The test Flatpak still needs an accepted sandbox credential-store binding.
+Comprehensive administration stays in GTK/React, with contextual Artwork Studio in Compose,
+until the separate [admin website](../../docs/project/catalog-admin-plan.md#admin-website-cutover)
+is accepted.
 
 Home shows featured works, recent releases, personalized viewing and episode shelves,
-recommendations and upcoming releases. Its continuation shelf shows episodes only for now.
+recommendations and upcoming releases. Continue Watching includes films and episodes.
 Swipe or scroll horizontally over a shelf; Shift-wheel also works on desktop.
 Episode cards use the same hold, right-click and
 Shift+F10 action overlay as posters. Opening a resume item selects the exact episode or release
 and supplies its saved position when you choose Play. Online catalog playback periodically
 saves its position to the account and submits the latest sample on leaving playback. Concurrent
-server edits are not overwritten. Standalone local files have no catalog target, and offline
-progress replay is not wired. Planets, Studios and People have directory and detail routes. The full awards workflow is pending.
+server edits are not overwritten. Standalone local files have no catalog target. Planets, Studios,
+People, Awards, and the themes/trailers directory are available online. Work and Watch use the
+same account-backed family discussion and reviews.
+
+On Linux, **حفظ بيانات العمل على هذا الجهاز** saves a local copy of metadata, cover artwork, and
+viewing state. Open it under **مكتبتي → المحفوظ على هذا الجهاز**. A remembered session can open
+the device library if the enrolled server is unreachable and the last authorization for the item
+is less than 24 hours old. Mark viewing changes locally, then use **مزامنة** after reconnecting.
+Conflicts preserve the queued change for review or discard.
+
+**تنزيل إلى هذا الجهاز** retains a linked video independently of the saved catalog. It requires
+a server SHA-256, verifies the entire transfer, and publishes completed files under the selected
+server and account. Interrupted transfers can be retried from the beginning. Downloaded videos
+resume locally; when their catalog snapshot is also saved, progress can sync from it. The admin
+**تنزيل إلى خادم المنزل** action previews a YouTube video and then queues the explicitly reviewed
+import. Existing server job controls support cancellation and retry.
 
 To try linked-file playback in the Linux development client, launch with the libmpv adapter:
 
@@ -136,11 +153,15 @@ decoder reads return a complete range or a retryable timeout; the player retries
 once and reports a piece timeout separately from a lost server connection.
 Choose embedded audio and subtitles in the player's **الصوت والترجمة** drawer. The drawer
 groups tracks by language and offers session-local subtitle delay and text appearance;
-ASS/SSA and image subtitle styling stay intact. **Space** pauses or resumes regardless of
-button focus; **Left/Right** seek back or forward ten seconds. Lock hides the transport
+ASS/SSA and image subtitle styling stay intact. With the drawers closed, **Space** pauses or
+resumes and **Left/Right** seek back or forward ten seconds. Lock hides the transport
 except for the unlock control. Back returns to the episode.
 The preview remembers the last position and selected source within the open Work, not across
 client restarts or devices.
+
+In the subtitle drawer, open a local SRT, ASS, SSA, or VTT file, or explicitly download a matching
+SRT from OpenSubtitles or the optional per-account SubDL integration. The selected file is retained
+for its catalog film or episode. See [server provider configuration](../../packaging/server/README.md#provider-credentials).
 
 ### Manual review with Shadow's persistent catalog
 

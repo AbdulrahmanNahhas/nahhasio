@@ -29,7 +29,7 @@ internal data class HomeContinuation(val item: HomeViewingItem, val resume: Bool
 internal fun homeContinuation(resume: List<HomeViewingItem>, next: List<HomeViewingItem>): List<HomeContinuation> =
     (resume.filter { it.positionSeconds > 0 && !it.isPlayed }.map { HomeContinuation(it, true) } +
         next.filterNot { it.isPlayed }.map { HomeContinuation(it, it.positionSeconds > 0) })
-        .filter { it.item.episodeId != null }.distinctBy { it.item.work.id }.take(12)
+        .distinctBy { it.item.work.id }.take(12)
 
 @Composable
 internal fun Home(
@@ -48,6 +48,10 @@ internal fun Home(
     val peopleOptions = state.entities(EntityDirectory.People, includeHidden = false)
     val studios = remember(studioOptions) { homeEntities(studioOptions, EntityDirectory.Studios) }
     val people = remember(peopleOptions) { homeEntities(peopleOptions, EntityDirectory.People) }
+    val winners = remember(state.awards.result) {
+        state.awards.result?.programs.orEmpty().flatMap { it.propertyEntries }
+            .filter { it.result.value == "winner" }.distinctBy { it.workId }.take(12)
+    }
     LaunchedEffect(model, feed != null) {
         if (feed != null) model.loadHomeDirectories()
     }
@@ -133,8 +137,18 @@ internal fun Home(
         if (people.isNotEmpty()) item(key = "home-people") {
             HomeEntityShelf(EntityDirectory.People, people, layout, model, decodeImage)
         }
+        if (winners.isNotEmpty()) item(key = "home-awards") {
+            ViewerShelf("أعمال فائزة", layout, open = { model.navigate(ViewerDestination.Awards) }) {
+                items(winners, key = { it.id }) { award ->
+                    AwardCard(award, model, decodeImage, Modifier.width(posterWidth))
+                }
+            }
+        }
         if (feed != null) item(key = "home-discover") {
             HomeDirectoryLink(ViewerDestination.Calendar, layout, model, "تصفّح مواعيد الحلقات وإصدارات المكتبة")
+        }
+        if (feed != null) item(key = "home-clips") {
+            HomeDirectoryLink(ViewerDestination.Trailers, layout, model, "شاهد الشارات والإعلانات التشويقية")
         }
         if (state.busy && feed == null) item(key = "home-loading") {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = layout.gutter))
@@ -179,7 +193,11 @@ internal fun HomeEpisode(
         badge = remaining?.let { "متبقٍ ⁦${(it - 1) / 60 + 1}⁩ د" }, banner = item.work.banner,
         context = item.installmentTitle),
         model, decodeImage, buildList {
-            add(CardLiftAction(if (resume) "عرض الحلقة والمتابعة" else "عرض الإصدار", ViewerGlyph.Episodes, open))
+            add(CardLiftAction(when {
+                !resume -> "عرض الإصدار"
+                item.episodeId == null -> "عرض الفيلم والمتابعة"
+                else -> "عرض الحلقة والمتابعة"
+            }, ViewerGlyph.Episodes, open))
             add(CardLiftAction("فتح العمل", ViewerGlyph.Browse) { model.openWork(item.work.id) })
             if (resume) add(CardLiftAction("فتح من البداية", ViewerGlyph.Reset) { model.openViewingItem(item, false) })
             add(CardLiftAction(if (item.isPlayed) "إلغاء علامة المشاهدة" else "وضع علامة تمت مشاهدته", ViewerGlyph.Check) {

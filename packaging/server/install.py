@@ -122,7 +122,9 @@ def prepare(args, config):
         "# FANART_API_KEY=\n"
         "# OPENSUBTITLES_API_KEY=\n"
         "# OPENSUBTITLES_USERNAME=\n"
-        "# OPENSUBTITLES_PASSWORD=\n",
+        "# OPENSUBTITLES_PASSWORD=\n"
+        "# NAHHASIO_SUBDL_ACCOUNT_ID=\n"
+        "# NAHHASIO_SUBDL_API_KEY=\n",
     )
     write(config / "operator.env", f"DATABASE_URL={owner_url}\n")
     if args.release_key:

@@ -14,6 +14,7 @@ internal enum class ViewerDestination(val label: String, val glyph: ViewerGlyph)
     People("الصنّاع", ViewerGlyph.People),
     Library("مكتبتي", ViewerGlyph.Browse),
     Saved("الأعمال المحفوظة", ViewerGlyph.Browse),
+    DeviceSaved("المحفوظ على هذا الجهاز", ViewerGlyph.Bookmark),
     History("نشاط المشاهدة", ViewerGlyph.Reset),
     Collections("المفضلة والمجموعات", ViewerGlyph.Star),
     Downloads("التنزيلات", ViewerGlyph.Download),
@@ -48,7 +49,7 @@ internal val viewerDirectoryGroups = listOf(
 internal fun ViewerDestination.childDestinations() = when (this) {
     ViewerDestination.Directory -> viewerDirectoryGroups.flatMap { it.second }
     ViewerDestination.Downloads -> listOf(ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads)
-    ViewerDestination.Library -> listOf(ViewerDestination.Saved, ViewerDestination.History, ViewerDestination.Collections)
+    ViewerDestination.Library -> listOf(ViewerDestination.DeviceSaved, ViewerDestination.Saved, ViewerDestination.History, ViewerDestination.Collections)
     ViewerDestination.Calendar -> listOf(ViewerDestination.Episodes)
     ViewerDestination.Episodes -> listOf(ViewerDestination.Calendar)
     ViewerDestination.Settings -> listOf(ViewerDestination.About)
@@ -61,6 +62,7 @@ internal enum class ViewerDetail(val parent: ViewerDestination, val label: Strin
     Person(ViewerDestination.People, "الصانع"),
     Studio(ViewerDestination.Studios, "الاستوديو"),
     Award(ViewerDestination.Awards, "أرشيف الجائزة"),
+    WorkClips(ViewerDestination.Trailers, "شارات وإعلانات العمل"),
     Profile(ViewerDestination.Profile, "الملف الشخصي"),
 }
 

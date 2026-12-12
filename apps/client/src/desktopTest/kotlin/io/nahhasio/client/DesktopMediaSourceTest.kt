@@ -1,14 +1,43 @@
 package io.nahhasio.client
 
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopMediaSourceTest {
+    @Test
+    fun deviceStorePublishesOnlyCompleteVerifiedBytes() = runBlocking {
+        val directory = Files.createTempDirectory("compose-download-fixture-")
+        try {
+            val store = DesktopDeviceDownloads(directory)
+            val scope = ViewerAccountScope(UUID.randomUUID().toString(), UUID.randomUUID().toString())
+            val bytes = byteArrayOf(1, 2, 3, 4)
+            val hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+            val record = DeviceDownload(UUID.randomUUID().toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                null, "Fixture", bytes.size.toLong(), hash, offlineTime() + 60)
+            assertFailsWith<ViewerException> { store.install(scope, record) { it(bytes.copyOf(2)) } }
+            assertTrue(store.list(scope).isEmpty())
+            store.install(scope, record) { it(bytes) }
+            assertEquals(listOf(record), store.list(scope))
+            assertContentEquals(bytes, store.open(scope, record).read(0, bytes.size))
+            store.remove(scope, record)
+            assertTrue(store.list(scope).isEmpty())
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
     @Test
     fun softwareTargetUsesTheViewportWithinTheCpuBudget() {
         assertEquals(IntSize(640, 360), desktopSoftwareFrameSize(IntSize.Zero))

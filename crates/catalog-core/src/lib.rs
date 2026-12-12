@@ -10,6 +10,7 @@ pub mod records;
 pub mod redaction;
 pub mod schema;
 pub mod storage;
+pub mod subdl;
 
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::time::Duration;

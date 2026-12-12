@@ -60,7 +60,8 @@ openApiGenerate {
     ))
     globalProperties.set(mapOf(
         "models" to listOf(
-            "ServerInfo", "ServerInfoCapabilities", "EmailLogin", "LoginResponse", "User",
+            "ServerInfo", "ServerInfoCapabilities", "EmailLogin", "LoginResponse", "RenewalRequest", "User",
+            "DeviceRegistration", "DeviceRegistered",
             "CatalogPage", "CatalogPageGroup", "CatalogEntry", "CatalogEntryWatchProgress", "CatalogCriteria",
             "FacetCatalog", "FacetGroup", "FacetOption", "FacetOptionRolesInner", "CatalogFilters", "CatalogPlanet",
             "ReleasesPage", "ReleaseEntry", "ReleaseDay",
@@ -68,8 +69,9 @@ openApiGenerate {
             "Alias", "ArtworkAssignment", "AwardCategory", "AwardCeremony", "AwardOrganization", "AwardRecognition",
             "Classification", "ClassificationOverrides", "Contribution", "EntityAlias", "EntityContributionRole",
             "ExternalIds", "ExternalReference", "MediaFile", "MediaTrack", "Planet", "Relation", "ScoreSummary",
-            "Scores", "Trailer", "Vocabulary", "WatchedRequest", "WorkViewerState",
+            "Scores", "Trailer", "TrailerEntry", "TrailersPage", "Vocabulary", "WatchedRequest", "WorkViewerState",
             "FavoriteRequest", "ProfileSection", "ProfileEntry", "ProfileEntries",
+            "ActivityAuthor", "WorkActivityItem", "WorkActivityPage", "CommentMutation", "CommentChanged",
             "ProfileOverview", "ProfileStat", "ProfileViewing", "MediaJob",
             "PublicProfile", "ProfileUpdate", "PasswordUpdate", "AwardsPage", "AwardProgram", "AwardEntry",
             "WatchSummary", "ViewerUnitState", "InstallmentViewerState",

@@ -63,7 +63,7 @@ private fun ViewerPageLink(label: String, glyph: ViewerGlyph, open: () -> Unit) 
 
 private fun ViewerDestination.placeholderDescription() = when (this) {
     ViewerDestination.Trailers -> "هنا ستظهر الشارات والإعلانات التشويقية عند انتقالها إلى التطبيق."
-    ViewerDestination.Saved -> "حفظ الأعمال والوصول إليها دون اتصال غير متاحين بعد."
+    ViewerDestination.Saved, ViewerDestination.DeviceSaved -> "يمكنك تصفّح الأعمال المحفوظة على هذا الجهاز."
     ViewerDestination.Downloads -> "إدارة تنزيلات الجهاز وتنزيلات خادم المنزل ليست متاحة بعد."
     ViewerDestination.DeviceDownloads -> "ستدير هنا الملفات المنزّلة إلى هذا الجهاز للمشاهدة دون اتصال."
     ViewerDestination.ServerDownloads -> "ستدير هنا التنزيلات التي ينفّذها خادم المنزل."

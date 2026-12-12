@@ -101,7 +101,9 @@ internal data class PlayerStatus(
     val buffering: Boolean = false,
 )
 
-internal data class PlayerTrack(val subtitle: Boolean, val id: Int, val language: String, val active: Boolean, val codec: String = "")
+internal data class PlayerTrack(
+    val subtitle: Boolean, val id: Int, val language: String, val active: Boolean, val codec: String = "", val external: Boolean = false,
+)
 
 internal data class PlayerCaptionStyle(val size: Int = 48, val delayMs: Int = 0, val yellow: Boolean = false, val bold: Boolean = false)
 
@@ -163,8 +165,10 @@ internal fun PlayerChrome(
     changeCaptionStyle: ((PlayerCaptionStyle) -> Unit)? = null,
     videoInfo: String? = null,
     nativeVideoBehindChrome: Boolean = false,
+    subtitleSources: (@Composable () -> Unit)? = null,
     video: @Composable () -> Unit,
 ) {
+    val discussion = LocalPlayerDiscussion.current
     var visible by remember { mutableStateOf(true) }
     var activity by remember { mutableIntStateOf(0) }
     var keyboardNavigation by remember { mutableStateOf(false) }
@@ -260,7 +264,7 @@ internal fun PlayerChrome(
                     }
                 }
                 .onPreviewKeyEvent { event ->
-                    if (event.key == Key.Spacebar) {
+                    if (event.key == Key.Spacebar && panel == null) {
                         if (event.type == KeyEventType.KeyUp && ready && error == null && !reconnecting) pause()
                         true
                     } else if (event.type != KeyEventType.KeyDown) false
@@ -272,8 +276,15 @@ internal fun PlayerChrome(
                                 else -> false
                             }
                             Key.F11 -> { fullscreenToggle(); true }
-                            Key.DirectionLeft -> { surfaceSeek(false); true }
-                            Key.DirectionRight -> { surfaceSeek(true); true }
+                            Key.DirectionLeft, Key.DirectionRight -> {
+                                if (panel == null) {
+                                    surfaceSeek(event.key == Key.DirectionRight)
+                                    true
+                                } else {
+                                    keyboardNavigation = true
+                                    false
+                                }
+                            }
                             Key.DirectionUp, Key.DirectionDown -> {
                                 val adjust = changeVolume
                                 if (panel == null && ready && adjust != null) {
@@ -559,6 +570,7 @@ internal fun PlayerChrome(
                                 }
                                 if (status.duration > 0) item { PanelRow("المدة", "⁦${videoTime(status.duration)}⁩", false, null) }
                                 summary?.takeIf(String::isNotBlank)?.let { text -> item { Text(text, color = playerQuiet) } }
+                                if (discussion != null) item { discussion() }
                             } else if (active == PlayerPanel.Episodes) {
                                 episodes?.content?.invoke(this, dismiss)
                             } else if (active == PlayerPanel.Sources && sources != null) {
@@ -606,12 +618,13 @@ internal fun PlayerChrome(
                                         selectTrack(true, 0)
                                     }
                                 }
+                                if (subtitle && subtitleSources != null) item { subtitleSources() }
                                 for ((language, group) in available.groupBy(::trackLabel)) {
                                     item { Text(language, color = playerQuiet, style = MaterialTheme.typography.labelLarge) }
                                     for ((index, track) in group.withIndex()) item(key = "${track.subtitle}-${track.id}") {
                                         val codec = track.codec.takeIf(String::isNotBlank)?.uppercase()
                                         PanelRow(if (group.size == 1) language else "$language · ${index + 1}",
-                                            listOfNotNull("مدمج", codec).joinToString(" · "), track.active) {
+                                            listOfNotNull(if (track.external) "ملف ترجمة" else "مدمج", codec).joinToString(" · "), track.active) {
                                             selectTrack(subtitle, track.id)
                                         }
                                     }

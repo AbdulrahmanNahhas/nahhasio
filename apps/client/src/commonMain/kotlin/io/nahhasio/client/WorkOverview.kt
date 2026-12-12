@@ -85,18 +85,6 @@ internal fun WorkCommunity(detail: WorkDetail, model: ViewerViewModel, decodeIma
 }
 
 @Composable
-internal fun WorkDiscussion(gutter: Dp) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        ViewerDivider()
-        Text("نقاش العائلة", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-        // TODO: Wire the authorized comment and review APIs before enabling the composer.
-        ViewerField("", {}, Modifier.fillMaxWidth(), enabled = false,
-            style = ViewerFieldStyle.Comment,
-            placeholder = "ما رأيك؟ اكتب تعليقًا أو مراجعة…")
-    }
-}
-
-@Composable
 internal fun WorkBackdrop(
     artwork: Artwork?, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, modifier: Modifier = Modifier,
     crossfade: Boolean = false,

@@ -48,11 +48,19 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.io.readByteArray
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import io.nahhasio.client.api.model.RenewalRequest
+import io.nahhasio.client.api.model.DeviceRegistration
+import io.nahhasio.client.api.model.DeviceRegistered
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.time.Duration.Companion.minutes
 
 internal enum class ViewerError(val message: String) {
     Connection("تعذّر الوصول إلى المكتبة. تحقّق من الاتصال ثم أعد المحاولة."),
@@ -80,6 +88,15 @@ internal enum class ViewerError(val message: String) {
     InvalidInput("تحقّق من البريد الإلكتروني وكلمة المرور."),
     InvalidResponse("أعاد الخادم بيانات غير متوافقة مع هذا الإصدار."),
     LogoutFailed("انتهت الجلسة على هذا الجهاز، وتعذّر تأكيد إنهائها على الخادم."),
+    SecureStoreUnavailable("تعذّر الوصول إلى مخزن بيانات الاعتماد. يمكنك تسجيل الدخول دون تذكّر الجلسة."),
+    RememberedExpired("هذه الجلسة المحفوظة لم تعد صالحة. سجّل الدخول مرة أخرى."),
+    OfflineExpired("انتهت صلاحية النسخة المحفوظة. اتصل بالخادم للتحقّق من الوصول."),
+    OfflineLimit("بلغ التخزين المحلي حدّه لهذا العمل أو الحساب."),
+    OfflinePending("زامن تغييرات المشاهدة قبل إزالة النسخة المحفوظة."),
+    DownloadUnverified("لم يقدّم الخادم بصمة قابلة للتحقّق لهذا الملف، أو تغيّر الملف."),
+    DownloadFailed("تعذّر تنزيل الملف أو التحقّق منه على هذا الجهاز."),
+    SubtitleUnavailable("خدمة الترجمة غير متاحة أو غير مهيّأة لهذا الحساب."),
+    SubtitleInvalid("تعذّر قراءة ملف الترجمة أو تطبيقه."),
     EditorConflict("تغيّر السجل أو أحد الأعمال المرتبطة. لم يُحفظ الطلب؛ أعد فتح المحرّر للمراجعة."),
     AccountConflict("تغيّرت بيانات الحساب. أعد فتح النموذج لتحميل النسخة الحالية."),
     PasswordRejected("لم تُقبل كلمة المرور الحالية أو الجديدة. تحقّق من المدخلات."),
@@ -91,6 +108,7 @@ internal class ViewerException(val reason: ViewerError) : Exception()
 
 internal data class ViewerIdentity(val name: String, val accountId: String?, val isAdmin: Boolean)
 
+@OptIn(kotlin.time.ExperimentalTime::class)
 internal class ViewerApi(private val library: SavedLibrary, private val client: HttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
     private val artworkRequests = Semaphore(4)
@@ -98,7 +116,54 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
     private var artworkVariants = false
     private var torrentPlaybackAvailable: Boolean? = null
 
-    suspend fun login(email: String, password: String): ViewerIdentity {
+    private val renewalMutex = Mutex()
+    private var remembered: RememberedSession? = null
+    private var expiresAt: Instant? = null
+    private var retainCredential: (suspend (RememberedSession) -> Unit)? = null
+
+    suspend fun login(
+        email: String, password: String, installationId: String? = null,
+        retain: (suspend (RememberedSession) -> Unit)? = null,
+    ): ViewerIdentity {
+        verifyLibrary()
+        val rememberedInstallation = installationId.takeIf { retain != null }
+        val reply = request(HttpMethod.Post, "/api/v1/auth/login", authenticated = false, configure = {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(EmailLogin(email = email, password = password,
+                remember = true.takeIf { rememberedInstallation != null }, installationId = rememberedInstallation)))
+        }) { decode<LoginResponse>(64 * 1024) }
+        val identity = acceptLogin(reply, null)
+        if (installationId != null) {
+            try {
+                registerInstallation(installationId)
+            } catch (failure: ViewerException) {
+                if (failure.reason != ViewerError.NotFound || retain != null) throw failure
+                // Older servers can still open a temporary session.
+            }
+        }
+        retainCredential = retain
+        return if (rememberedInstallation == null) identity else acceptLogin(reply, rememberedInstallation)
+    }
+
+    private suspend fun registerInstallation(id: String) {
+        require(isServerId(id))
+        request(HttpMethod.Post, "/api/v1/me/device", configure = {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(DeviceRegistration(
+                installationId = id, name = "Nahhasio Compose", platform = DeviceRegistration.Platform.linux,
+            )))
+        }) {
+            if (!isServerId(decode<DeviceRegistered>(8 * 1024).deviceId)) throw ViewerException(ViewerError.InvalidResponse)
+        }
+    }
+
+    suspend fun renew(credential: RememberedSession, retain: suspend (RememberedSession) -> Unit): ViewerIdentity {
+        verifyLibrary()
+        retainCredential = retain
+        return renewSession(credential)
+    }
+
+    private suspend fun verifyLibrary() {
         val expected = library.serverId ?: throw ViewerException(ViewerError.Identity)
         val result = transport { ServerProbe(client).check(library.origin, requestTorrentPlayback = true) }
         if (result == ProbeResult.Unavailable) throw ViewerException(ViewerError.Connection)
@@ -107,15 +172,38 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             throw ViewerException(ViewerError.Identity)
         }
         artworkVariants = result.server.capabilities?.artworkVariants == true
-        val reply = request(HttpMethod.Post, "/api/v1/auth/login", authenticated = false, configure = {
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(EmailLogin(email = email, password = password)))
-        }) { decode<LoginResponse>(64 * 1024) }
+        torrentPlaybackAvailable = result.server.capabilities?.torrentPlayback
+    }
+
+    private suspend fun renewSession(credential: RememberedSession): ViewerIdentity {
+        if (!credential.isValid()) throw ViewerException(ViewerError.RememberedExpired)
+        val reply = try {
+            request(HttpMethod.Post, "/api/v1/auth/renew", authenticated = false, configure = {
+                contentType(ContentType.Application.Json)
+                setBody(json.encodeToString(RenewalRequest(
+                    renewalToken = credential.renewalToken, installationId = credential.installationId, accessToken = credential.accessToken,
+                )))
+            }) { decode<LoginResponse>(64 * 1024) }
+        } catch (failure: ViewerException) {
+            if (failure.reason == ViewerError.InvalidCredentials) throw ViewerException(ViewerError.RememberedExpired)
+            throw failure
+        }
+        if (!reply.user.accountId.equals(credential.accountId, ignoreCase = true)) throw ViewerException(ViewerError.Identity)
+        return acceptLogin(reply, credential.installationId)
+    }
+
+    private suspend fun acceptLogin(reply: LoginResponse, installationId: String?): ViewerIdentity {
         if (reply.token.length !in 1..512 || reply.token.any { it !in '!'..'~' } || reply.user.name.isBlank()) {
             throw ViewerException(ViewerError.InvalidResponse)
         }
         accessToken = reply.token
-        torrentPlaybackAvailable = result.server.capabilities?.torrentPlayback
+        if (installationId != null) {
+            val credential = RememberedSession(reply.user.accountId, installationId, reply.token, reply.renewalToken.orEmpty())
+            if (!credential.isValid()) throw ViewerException(ViewerError.InvalidResponse)
+            expiresAt = Instant.parse(reply.expiresAt)
+            retainCredential?.invoke(credential)
+            remembered = credential
+        }
         return ViewerIdentity(reply.user.name, reply.user.accountId.takeIf(::isServerId), reply.user.isAdmin)
     }
 
@@ -262,6 +350,33 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
     }
 
+    suspend fun discussion(id: String, page: Int): io.nahhasio.client.api.model.WorkActivityPage {
+        require(isServerId(id) && page in 1..discoveryPageLimit)
+        return request(HttpMethod.Get, "/api/v1/works/$id/activity", configure = {
+            parameter("page", page)
+            parameter("includeOwnReview", true)
+        }) {
+            decode<io.nahhasio.client.api.model.WorkActivityPage>(512 * 1024).also {
+                if (it.workId != id || it.page != page || it.total < 0 || it.pageSize != 20 || it.items.size > 20) {
+                    throw ViewerException(ViewerError.InvalidResponse)
+                }
+            }
+        }
+    }
+
+    suspend fun changeDiscussion(id: String, mutation: io.nahhasio.client.api.model.CommentMutation) {
+        require(isServerId(id))
+        request(HttpMethod.Post, "/api/v1/works/$id/comments", configure = {
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(mutation))
+        }) {
+            val reply = decode<io.nahhasio.client.api.model.CommentChanged>(8 * 1024)
+            if (!isServerId(reply.id) || reply.deleted !=
+                (mutation.action == io.nahhasio.client.api.model.CommentMutation.Action.delete)
+            ) throw ViewerException(ViewerError.InvalidResponse)
+        }
+    }
+
     suspend fun workViewerState(id: String): WorkViewerState {
         require(isServerId(id))
         return request(HttpMethod.Get, "/api/v1/works/$id/state") { verifiedWorkViewerState(id) }
@@ -322,6 +437,21 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         if (!key.endsWith(".png") || ProfileUpdate.AvatarKey.entries.none { it.value == key }) return null
         return request(HttpMethod.Get, "/api/v1/auth/avatars/$key") { boundedBytes(2 * 1024 * 1024) }
     }
+
+    suspend fun clips(selection: ClipsState): io.nahhasio.client.api.model.TrailersPage =
+        request(HttpMethod.Get, "/api/v1/catalog/trailers", configure = {
+            parameter("page", selection.page)
+            parameter("pageSize", clipPageSize)
+            if (selection.query.isNotEmpty()) parameter("q", selection.query)
+            selection.category.wire?.let { parameter("media", it) }
+        }) {
+            decode<io.nahhasio.client.api.model.TrailersPage>(2 * 1024 * 1024).also {
+                if (it.page != selection.page || it.pageSize != clipPageSize || it.total < 0 ||
+                    it.items.size > clipPageSize || it.items.any { entry -> !isServerId(entry.work.id) || !isServerId(entry.trailer.id) } ||
+                    it.items.distinctBy { entry -> entry.trailer.id }.size != it.items.size
+                ) throw ViewerException(ViewerError.InvalidResponse)
+            }
+        }
 
     suspend fun awards(slug: String?, year: String?, page: Int): AwardsPage =
         request(HttpMethod.Get, "/api/v1/catalog/awards", configure = {
@@ -388,6 +518,108 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
     suspend fun readLinkedRange(file: LinkedFile, offset: Long, length: Int): ByteArray {
         require(isServerId(file.id))
         return readRange("/api/v1/media/${file.id}/content", file.size, offset, length)
+    }
+
+    suspend fun transferLinkedFile(file: LinkedFile, receive: (ByteArray) -> Unit) {
+        require(isServerId(file.id) && file.size in 1..maximumDeviceVideo)
+        val last = file.size - 1
+        request(HttpMethod.Get, "/api/v1/media/${file.id}/content", expectedStatus = 206, configure = {
+            header(HttpHeaders.Range, "bytes=0-$last")
+            header(HttpHeaders.AcceptEncoding, "identity")
+            timeout {
+                requestTimeoutMillis = 2 * 60 * 60 * 1000L
+                socketTimeoutMillis = 20_000
+            }
+        }) {
+            if (headers[HttpHeaders.ContentRange] != "bytes 0-$last/${file.size}" ||
+                headers[HttpHeaders.ContentEncoding]?.equals("identity", ignoreCase = true) == false
+            ) throw ViewerException(ViewerError.InvalidResponse)
+            val channel = bodyAsChannel()
+            var remaining = file.size
+            while (remaining > 0) {
+                val chunk = channel.readBuffer(minOf(remaining, 256 * 1024)).readByteArray()
+                if (chunk.isEmpty() || chunk.size > remaining) throw ViewerException(ViewerError.DownloadFailed)
+                receive(chunk)
+                remaining -= chunk.size
+            }
+            if (channel.readBuffer(1L).readByteArray().isNotEmpty()) throw ViewerException(ViewerError.DownloadFailed)
+        }
+    }
+
+    suspend fun controlMediaJob(id: String, retry: Boolean) {
+        require(isServerId(id))
+        request(HttpMethod.Post, "/api/v1/admin/media/jobs/$id", configure = {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("action", if (retry) "retry" else "cancel") }.toString())
+        }) {
+            if (decode<JsonObject>(8 * 1024)["ok"] != JsonPrimitive(true)) throw ViewerException(ViewerError.InvalidResponse)
+        }
+    }
+
+    suspend fun previewServerDownload(videoId: String): String {
+        require(youtubeVideoId.matches(videoId))
+        return createMediaJob("/api/v1/admin/media/youtube", buildJsonObject {
+            put("url", "https://www.youtube.com/watch?v=$videoId")
+        })
+    }
+
+    suspend fun queueServerDownload(target: LinkedTarget, videoId: String): String {
+        require(youtubeVideoId.matches(videoId))
+        return createMediaJob("/api/v1/admin/media/jobs", buildJsonObject {
+            put("workId", target.workId)
+            put("idempotencyKey", "compose:${target.episodeId ?: target.installmentId}:$videoId")
+            putJsonArray("items") {
+                addJsonObject {
+                    put("relativePath", "youtube/$videoId.mkv")
+                    put("installmentId", target.installmentId)
+                    put("episodeId", target.episodeId)
+                    put("byteSize", 0)
+                    put("modifiedSeconds", 0)
+                    put("youtubeId", videoId)
+                    put("quality", "1080")
+                }
+            }
+        })
+    }
+
+    private suspend fun createMediaJob(path: String, body: JsonObject): String =
+        request(HttpMethod.Post, path, configure = {
+            contentType(ContentType.Application.Json)
+            setBody(body.toString())
+        }) {
+            val id = (decode<JsonObject>(8 * 1024)["id"] as? JsonPrimitive)?.content
+            id?.takeIf(::isServerId) ?: throw ViewerException(ViewerError.InvalidResponse)
+        }
+
+    suspend fun findSubtitles(provider: SubtitleProvider, query: SubtitleQuery): SubtitleResults {
+        require(query.query.isNotBlank() && query.query.length <= 200 && query.page in 1..100)
+        val path = if (provider == SubtitleProvider.OpenSubtitles) "/api/v1/subtitles/search" else "/api/v1/subtitles/subdl/search"
+        return request(HttpMethod.Post, path, configure = {
+            timeout { requestTimeoutMillis = 36_000; socketTimeoutMillis = 36_000 }
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(query))
+        }) {
+            decode<SubtitleResults>(1024 * 1024).also {
+                if (it.items.size > 200 || it.page !in 0..100 || it.totalPages < 0 ||
+                    it.items.any { choice -> !choice.validFor(provider) }
+                ) throw ViewerException(ViewerError.InvalidResponse)
+            }
+        }
+    }
+
+    suspend fun fetchSubtitle(provider: SubtitleProvider, choice: SubtitleChoice): ByteArray {
+        require(choice.validFor(provider))
+        val path = when (provider) {
+            SubtitleProvider.OpenSubtitles -> "/api/v1/subtitles/${choice.fileId.content}/download"
+            SubtitleProvider.SubDl -> "/api/v1/subtitles/subdl/${choice.releaseId}/${choice.fileId.content}/download"
+        }
+        return request(HttpMethod.Post, path, configure = {
+            timeout { requestTimeoutMillis = 36_000; socketTimeoutMillis = 36_000 }
+        }) {
+            val bytes = boundedBytes(subtitleLimit)
+            if (bytes.isEmpty() || bytes.any { it == 0.toByte() }) throw ViewerException(ViewerError.SubtitleInvalid)
+            bytes
+        }
     }
 
     suspend fun torrentSources(target: LinkedTarget): TorrentSources =
@@ -506,6 +738,8 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     fun close() {
         accessToken = null
+        remembered = null
+        retainCredential = null
         client.close()
     }
 
@@ -521,6 +755,14 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         configure: HttpRequestBuilder.() -> Unit = {},
         consume: suspend HttpResponse.() -> T,
     ): T = transport {
+        if (authenticated && path != "/api/v1/auth/logout" && expiresAt?.let { it <= Clock.System.now() + 1.minutes } == true) {
+            renewalMutex.withLock {
+                val credential = remembered
+                if (credential != null && expiresAt?.let { it <= Clock.System.now() + 1.minutes } == true) {
+                    renewSession(credential)
+                }
+            }
+        }
         val token = if (authenticated) accessToken ?: throw ViewerException(ViewerError.Expired) else null
         client.prepareRequest("${library.origin}$path") {
             this.method = method
@@ -558,7 +800,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                         else -> ViewerError.InvalidResponse
                     }
                     422 -> if (torrent) ViewerError.NoSourceMapping else ViewerError.InvalidResponse
-                    429 -> ViewerError.RateLimited
+                    429 -> if (path.startsWith("/api/v1/subtitles/")) ViewerError.SubtitleUnavailable else ViewerError.RateLimited
                     409 -> when {
                         contextualEditor -> ViewerError.EditorConflict
                         accountWrite -> ViewerError.AccountConflict
@@ -568,6 +810,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     }
                     200, 416 -> if (expectedStatus == 206) ViewerError.InvalidResponse else ViewerError.Connection
                     504 -> if (torrent && expectedStatus == 206) ViewerError.TorrentBufferTimeout else ViewerError.Connection
+                    502, 503 -> if (path.startsWith("/api/v1/subtitles/")) ViewerError.SubtitleUnavailable else ViewerError.Connection
                     in 300..399 -> ViewerError.Identity
                     else -> ViewerError.Connection
                 })

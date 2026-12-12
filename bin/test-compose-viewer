@@ -51,6 +51,7 @@ ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=30 \
   -metadata:s:a:0 language=eng -metadata:s:a:1 language=ara -metadata:s:s:0 language=ara \
   "$root/library/motion.mp4"
 file_size=$(wc -c < "$root/library/motion.mp4" | tr -d '[:space:]')
+file_hash=$(sha256sum "$root/library/motion.mp4" | cut -d ' ' -f 1)
 if [[ "$mode" != --server-only ]]; then
   bash bin/build-compose-player "$root/libnahhasio-compose-player.so"
 fi
@@ -58,7 +59,7 @@ ffmpeg -v error -f lavfi -i color=c=purple:s=32x32 -frames:v 1 -threads 1 "$root
 private_size=$(wc -c < "$root/artwork/private.png" | tr -d '[:space:]')
 private_hash=$(sha256sum "$root/artwork/private.png" | cut -d ' ' -f 1)
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v library="$root/library" -v file_size="$file_size" \
-  -v private_size="$private_size" -v private_hash="$private_hash" <<'SQL'
+  -v private_size="$private_size" -v private_hash="$private_hash" -v file_hash="$file_hash" <<'SQL'
 SET default_transaction_read_only = off;
 UPDATE account_content_policies SET audience = 'general' WHERE account_id = '97000000-0000-4000-8000-000000000002';
 INSERT INTO auth_users(id,name,email,role)
@@ -70,6 +71,15 @@ SELECT 'demo-user-resume','demo-user-resume','credential','demo-user-resume',pas
 FROM auth_accounts WHERE id='demo-user-1';
 INSERT INTO account_content_policies(account_id,audience,age,sexuality_risk,behavioral_risk,theology_risk)
 VALUES ('97000000-0000-4000-8000-000000000003','adult','18+','high','high','high');
+INSERT INTO auth_users(id,name,email,role)
+VALUES ('demo-user-offline','Offline fixture','offline@demo.local','member');
+INSERT INTO accounts(id,auth_user_id,kind,status,display_name,avatar_key,slug)
+VALUES ('97000000-0000-4000-8000-000000000004','demo-user-offline','family','active','Offline fixture','anon-2.png','demo-offline');
+INSERT INTO auth_accounts(id,account_id,provider_id,user_id,password)
+SELECT 'demo-user-offline','demo-user-offline','credential','demo-user-offline',password
+FROM auth_accounts WHERE id='demo-user-1';
+INSERT INTO account_content_policies(account_id,audience,age,sexuality_risk,behavioral_risk,theology_risk)
+VALUES ('97000000-0000-4000-8000-000000000004','adult','18+','high','high','high');
 UPDATE titles SET imdb_id = 'tt1234567' WHERE id = '97100000-0000-4000-8000-000000000001';
 INSERT INTO entities(id, kind, name, sort_name) VALUES
   ('97600000-0000-4000-8000-000000000001', 'organization', 'استوديو مدار', 'مدار'),
@@ -132,10 +142,13 @@ SELECT '97500000-0000-4000-8000-000000000001', id, :'library' || '/range.mp4',
 FROM episodes WHERE installment_id = '97200000-0000-4000-8000-000000000001' AND position = 1;
 UPDATE media_files SET probe_metadata = '{"fixturePrivateValue":"inventory-only"}'
 WHERE id = '97500000-0000-4000-8000-000000000001';
-INSERT INTO media_files(id, episode_id, path, library_root_id, relative_path, byte_size, availability)
+INSERT INTO media_files(id, episode_id, path, library_root_id, relative_path, byte_size, availability, sha256)
 SELECT '97500000-0000-4000-8000-000000000002', id, :'library' || '/motion.mp4',
-       '97400000-0000-4000-8000-000000000001', 'motion.mp4', :file_size, 'present'
+       '97400000-0000-4000-8000-000000000001', 'motion.mp4', :file_size, 'present', :'file_hash'
 FROM episodes WHERE installment_id = '97200000-0000-4000-8000-000000000001' AND position = 2;
+INSERT INTO title_trailers(title_id, youtube_video_id, title, position)
+VALUES ('97100000-0000-4000-8000-000000000001', 'AAAAAAA0001', 'شارة رحلة اختبار', 0),
+       ('97100000-0000-4000-8000-000000000001', 'AAAAAAA0002', 'إعلان رحلة اختبار', 1);
 SQL
 
 local_port() {

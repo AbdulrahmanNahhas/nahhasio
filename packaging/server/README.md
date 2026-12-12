@@ -53,6 +53,13 @@ Set optional TMDB, Fanart and OpenSubtitles credentials in the installed private
 `config/server.env` file. The server Quadlet already loads it. Restart the server service
 after changing values. See [private provider configuration](../../docs/operations/runbook.md#private-provider-configuration)
 for the variable names and precedence. The legacy native app reads its own custom torrent endpoints.
+
+SubDL is optional. Set `NAHHASIO_SUBDL_ACCOUNT_ID` to the Nahhasio account UUID of the
+SubDL key owner and `NAHHASIO_SUBDL_API_KEY` to that person's own key. Only that signed-in
+account may use the integration; do not share or pool free keys. Configuration is private to
+the server. The Compose client lists individually available SRT files; it doesn't download ZIP packs.
+See the [SubDL API](https://subdl.com/api-doc) and [terms](https://subdl.com/terms).
+
 Compose torrent discovery instead uses private `NAHHASIO_SERVER_TORRENT_ADDONS` on the API. For
 a test deployment, also provide `NAHHASIO_TORRENT_CACHE_ROOT`: an absolute, writable, dedicated
 container volume owned by the API user (UID 10001 in the image), mode 0700, with adequate space.

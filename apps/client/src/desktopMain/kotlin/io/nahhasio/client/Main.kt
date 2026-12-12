@@ -2,7 +2,6 @@
 
 package io.nahhasio.client
 
-import io.nahhasio.client.ui.NahhasioTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Box
@@ -121,7 +120,12 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
         },
     ) {
         val viewer = viewModel {
-            ViewerViewModel(::openDesktopHttpClient).apply { reviewLibrary?.let(::openLibrary) }
+            ViewerViewModel(::openDesktopHttpClient,
+                rememberedSessions = DesktopKeyring.available().takeIf { reviewLibrary == null },
+                installationId = if (reviewLibrary == null) ::desktopInstallationId else null,
+                offlineLibrary = DesktopOfflineLibrary(desktopDeviceDirectory().resolve("saved-v1")),
+                deviceDownloadStore = DesktopDeviceDownloads(desktopDeviceDirectory().resolve("downloads-v1")),
+            ).apply { reviewLibrary?.let(::openLibrary) }
         }
         val state by viewer.state.collectAsState()
         val connection = viewModel {
@@ -131,7 +135,8 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
             windowViewer = viewer
             windowConnection = connection
         }
-        NahhasioTheme(rememberDesktopTypography()) {
+        val preferences = remember { FileDevicePreferences(desktopLibraryDirectory().resolve("preferences-v1")) }
+        DeviceAppTheme(rememberDesktopTypography(), state, preferences) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize()) {
                     val localPlayback = local
@@ -183,7 +188,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                 { remote, initialPosition, reportPosition, close ->
                                     val playback = remember(remote) { DesktopPlayback.Remote(remote) }
                                     val picker = state.torrent
-                                    val sourceLabel = if (remote.isTorrent) {
+                                    val sourceLabel = if (remote.isDevice) "تنزيلات الجهاز" else if (remote.isTorrent) {
                                         val choice = picker?.choices?.sources?.firstOrNull { it.id == picker.selectedId }
                                         listOfNotNull(state.playbackProvider ?: "تورنت",
                                             choice?.resolution?.let { "${it}p" }, "HDR".takeIf { choice?.hdr == true })
@@ -194,12 +199,12 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                         playback, close, placement, initialPosition, reportPosition,
                                         title = state.work?.detail?.let {
                                             it.titleAr?.takeIf(String::isNotBlank) ?: it.canonicalTitle
-                                        } ?: "نحاسيو",
+                                        } ?: state.activeDeviceDownload?.title ?: "نحاسيو",
                                         detail = state.work?.episode?.let {
                                             it.title?.takeIf(String::isNotBlank)
                                         },
                                         sourceLabel = sourceLabel,
-                                        sources = if (state.work?.detail?.playbackPolicy?.value != "files-only") PlayerSources(
+                                        sources = if (!remote.isDevice && state.work?.detail?.playbackPolicy?.value != "files-only") PlayerSources(
                                             label = sourceLabel,
                                             choices = picker?.choices?.sources.orEmpty(),
                                             selectedId = picker?.selectedId?.takeIf { remote.isTorrent },

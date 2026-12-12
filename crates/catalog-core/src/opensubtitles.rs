@@ -15,7 +15,7 @@ pub struct Error {
     pub message: String,
 }
 impl Error {
-    fn new(code: &'static str, message: &str) -> Self {
+    pub(crate) fn new(code: &'static str, message: &str) -> Self {
         Self {
             code,
             message: message.into(),
@@ -76,14 +76,14 @@ pub fn status() -> Value {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Search {
-    query: String,
-    language: String,
-    year: Option<u16>,
-    season: Option<u16>,
-    episode: Option<u16>,
-    page: u16,
-    imdb_id: Option<String>,
-    tmdb_id: Option<u64>,
+    pub(crate) query: String,
+    pub(crate) language: String,
+    pub(crate) year: Option<u16>,
+    pub(crate) season: Option<u16>,
+    pub(crate) episode: Option<u16>,
+    pub(crate) page: u16,
+    pub(crate) imdb_id: Option<String>,
+    pub(crate) tmdb_id: Option<u64>,
 }
 fn invalid() -> Error {
     Error::new("bad_request", "طلب ترجمة غير صالح.")
@@ -434,7 +434,7 @@ impl Service {
         Ok((bytes, result["remaining"].as_u64()))
     }
 }
-fn validate_subtitle(bytes: &[u8]) -> Result<(), Error> {
+pub(crate) fn validate_subtitle(bytes: &[u8]) -> Result<(), Error> {
     let text = std::str::from_utf8(bytes).map_err(|_| {
         Error::new(
             "subtitle_encoding",

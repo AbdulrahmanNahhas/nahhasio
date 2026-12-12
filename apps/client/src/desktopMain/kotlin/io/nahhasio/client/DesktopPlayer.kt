@@ -28,6 +28,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.READ
 import kotlin.math.sqrt
+import kotlin.io.encoding.Base64
 
 internal sealed interface DesktopPlayback {
     class Remote(val playback: ServerPlayback) : DesktopPlayback
@@ -196,9 +197,34 @@ internal fun DesktopPlayer(
     var reconnecting by remember(playback) { mutableStateOf(false) }
     var tracks by remember(playback) { mutableStateOf(emptyList<PlayerTrack>()) }
     var videoInfo by remember(playback) { mutableStateOf<String?>(null) }
-    var volume by remember { mutableStateOf(1f) }
-    var speed by remember { mutableStateOf(1.0) }
-    var captions by remember { mutableStateOf(PlayerCaptionStyle()) }
+    val subtitleContext = LocalPlayerSubtitleContext.current
+    val subtitleStore = remember { FileDevicePreferences(desktopDeviceDirectory().resolve("subtitles-v1"), subtitleLimit * 2) }
+    var pendingSubtitle by remember(playback) { mutableStateOf<ByteArray?>(null) }
+    var subtitleNotice by remember(playback) { mutableStateOf<ViewerError?>(null) }
+    val ready = bitmap != null && handle != 0L
+    fun applySubtitle(bytes: ByteArray) {
+        if (handle == 0L || pendingSubtitle != null) return
+        subtitleNotice = null
+        if (NativeProof.addSubtitle(handle, bytes)) pendingSubtitle = bytes
+        else subtitleNotice = ViewerError.SubtitleInvalid
+    }
+    LaunchedEffect(playback, ready, subtitleContext?.storageKey) {
+        val key = subtitleContext?.storageKey ?: return@LaunchedEffect
+        if (!ready) return@LaunchedEffect
+        try {
+            val saved = subtitleStore.read(key)?.let(Base64::decode) ?: return@LaunchedEffect
+            applySubtitle(saved)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            subtitleNotice = ViewerError.SubtitleInvalid
+        }
+    }
+    val (preferences, changePreferences) = LocalPlaybackPreferences.current
+    val volume = preferences.volume
+    val speed = preferences.speed
+    var captionDelay by remember { mutableStateOf(0) }
+    val captions = PlayerCaptionStyle(preferences.captionSize, captionDelay, preferences.yellowCaptions, preferences.boldCaptions)
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(handle, volume, speed) {
         if (handle != 0L) {
@@ -228,6 +254,25 @@ internal fun DesktopPlayer(
                         }
                         status = sample.copy(buffering = sample.buffering || source.waitingForPieces)
                         reconnecting = source.reconnecting
+                        val subtitle = pendingSubtitle
+                        if (subtitle != null) {
+                            when (NativeProof.takeSubtitleResult(native)) {
+                                1 -> {
+                                    pendingSubtitle = null
+                                    try {
+                                        subtitleContext?.storageKey?.let { subtitleStore.write(it, Base64.encode(subtitle)) }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        subtitleNotice = ViewerError.SubtitleInvalid
+                                    }
+                                }
+                                -1 -> {
+                                    pendingSubtitle = null
+                                    subtitleNotice = ViewerError.SubtitleInvalid
+                                }
+                            }
+                        }
                         if (sample.duration > 0 && System.nanoTime() >= trackSampleAt) {
                             val needVideoInfo = videoInfo == null
                             val (currentTracks, currentVideo) = withContext(Dispatchers.IO) {
@@ -263,7 +308,7 @@ internal fun DesktopPlayer(
         }
     }
     PlayerChrome(
-        title, detail, sourceLabel, status, tracks, bitmap != null && handle != 0L, reconnecting, fullscreen, error,
+        title, detail, sourceLabel, status, tracks, ready, reconnecting, fullscreen, error,
         back = close, fullscreenToggle = toggleFullscreen,
         pause = { if (handle != 0L) NativeProof.control(handle, 0) },
         skip = { if (handle != 0L) NativeProof.control(handle, if (it) 2 else 1) },
@@ -273,10 +318,17 @@ internal fun DesktopPlayer(
         nextEpisode = nextEpisode,
         episodes = episodes, progressNotice = progressNotice,
         workLogo = workLogo, episodeContext = episodeContext, summary = summary, openingArtwork = openingArtwork,
-        volume = volume, changeVolume = { volume = it },
-        speed = speed, changeSpeed = { speed = it },
-        captionStyle = captions, changeCaptionStyle = { captions = it },
+        volume = volume, changeVolume = { changePreferences(preferences.copy(volume = it)) },
+        speed = speed, changeSpeed = { changePreferences(preferences.copy(speed = it)) },
+        captionStyle = captions, changeCaptionStyle = {
+            captionDelay = it.delayMs
+            changePreferences(preferences.copy(captionSize = it.size, yellowCaptions = it.yellow, boldCaptions = it.bold))
+        },
         videoInfo = videoInfo?.let { "⁦$it⁩" },
+        subtitleSources = {
+            DesktopSubtitleSources(subtitleContext, ready, pendingSubtitle != null, ::applySubtitle)
+            subtitleNotice?.let { Status(it.message, error = true) }
+        },
         // Chrome visibility must not change authored cue geometry.
         controlsVisible = {},
     ) {
@@ -287,10 +339,10 @@ internal fun DesktopPlayer(
 }
 
 internal fun playerTracks(handle: Long): List<PlayerTrack> = NativeProof.tracks(handle).orEmpty().mapNotNull { track ->
-    val parts = track?.split(":", limit = 5) ?: return@mapNotNull null
+    val parts = track?.split(":", limit = 6) ?: return@mapNotNull null
     val id = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
-    if (parts.size !in 4..5) return@mapNotNull null
-    PlayerTrack(parts[0] == "s", id, parts[2], parts[3] == "1", parts.getOrElse(4) { "" })
+    if (parts.size !in 4..6) return@mapNotNull null
+    PlayerTrack(parts[0] == "s", id, parts[2], parts[3] == "1", parts.getOrElse(4) { "" }, parts.getOrNull(5) == "1")
 }
 
 internal fun playerStatus(handle: Long): PlayerStatus = NativeProof.status(handle).let {

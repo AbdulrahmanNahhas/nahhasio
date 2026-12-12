@@ -54,3 +54,9 @@ internal fun desktopLibraryDirectory(): Path {
         ?: Path.of(System.getProperty("user.home"), ".config").toString()
     return Path.of(config, "nahhasio-compose")
 }
+
+internal fun desktopDeviceDirectory(): Path {
+    val data = System.getenv("XDG_DATA_HOME")?.takeIf { it.startsWith("/") }
+        ?: Path.of(System.getProperty("user.home"), ".local", "share").toString()
+    return Path.of(data, "nahhasio-compose")
+}

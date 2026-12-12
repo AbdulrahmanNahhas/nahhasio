@@ -1,6 +1,5 @@
 package io.nahhasio.client
 
-import io.nahhasio.client.ui.NahhasioTheme
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
@@ -86,7 +85,8 @@ fun NahhasioAndroidApp() {
     BackHandler(enabled = state.choosingLibrary || (state.library == null && connectionState.adding)) {
         connection.navigateBack(returnToLogin)
     }
-    NahhasioTheme(family) {
+    val preferences = remember(context) { FileDevicePreferences(context.filesDir.toPath().resolve("preferences-v1")) }
+    DeviceAppTheme(family, state, preferences) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
             if (state.library == null || state.choosingLibrary) {
                 ConnectionScreen(connection, onReturnToLogin = returnToLogin, onContinue = viewer::openLibrary)

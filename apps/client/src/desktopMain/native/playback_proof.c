@@ -12,6 +12,7 @@
 
 enum { MAX_SW_EDGE = 1920, MAX_SW_PIXELS = 1920 * 1080 };
 enum { PROP_POSITION = 1, PROP_DURATION, PROP_PAUSE, PROP_BUFFERED, PROP_BUFFERING };
+enum { SUBTITLE_COMMAND = 100, MAX_SUBTITLE_BYTES = 2 * 1024 * 1024 };
 
 struct proof {
     mpv_handle *player;
@@ -30,6 +31,7 @@ struct proof {
     double buffered;
     int paused;
     int buffering;
+    int subtitle_result;
 };
 
 static void release(struct proof *proof) {
@@ -117,7 +119,7 @@ static int start(struct proof *proof) {
     char *keys[] = {"protocol_whitelist", "format_whitelist"};
     mpv_node values[] = {
         {.format = MPV_FORMAT_STRING, .u.string = "nahhasio-media"},
-        {.format = MPV_FORMAT_STRING, .u.string = "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg,ogg,flv"},
+        {.format = MPV_FORMAT_STRING, .u.string = "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg,ogg,flv,srt,ass,webvtt"},
     };
     mpv_node_list options_map = {.num = 2, .keys = keys, .values = values};
     mpv_node node = {.format = MPV_FORMAT_NODE_MAP, .u.list = &options_map};
@@ -176,6 +178,8 @@ JNIEXPORT jlong JNICALL Java_io_nahhasio_client_NativeProof_openMedia(
 static int update_player(JNIEnv *env, struct proof *proof) {
     mpv_event *event;
     while ((event = mpv_wait_event(proof->player, 0))->event_id != MPV_EVENT_NONE) {
+        if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata == SUBTITLE_COMMAND)
+            proof->subtitle_result = event->error < 0 ? -1 : 1;
         if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
             const mpv_event_property *property = event->data;
             const void *value = property->data;
@@ -344,6 +348,42 @@ JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_setCaptionStyle(
     mpv_set_property_async(proof->player, 0, "sub-color", MPV_FORMAT_STRING, &color);
 }
 
+JNIEXPORT jboolean JNICALL Java_io_nahhasio_client_NativeProof_addSubtitle(
+    JNIEnv *env, jobject self, jlong handle, jbyteArray contents
+) {
+    (void)self;
+    if (!handle || !contents) return JNI_FALSE;
+    jsize size = (*env)->GetArrayLength(env, contents);
+    if (size <= 0 || size > MAX_SUBTITLE_BYTES) return JNI_FALSE;
+    const char prefix[] = "memory://";
+    char *uri = malloc(sizeof(prefix) + (size_t)size);
+    if (!uri) return JNI_FALSE;
+    memcpy(uri, prefix, sizeof(prefix) - 1);
+    char *data = uri + sizeof(prefix) - 1;
+    (*env)->GetByteArrayRegion(env, contents, 0, size, (jbyte *)data);
+    data[size] = '\0';
+    int status = MPV_ERROR_INVALID_PARAMETER;
+    if (!(*env)->ExceptionCheck(env) && !memchr(data, '\0', (size_t)size)) {
+        struct proof *proof = (struct proof *)(intptr_t)handle;
+        const char *args[] = {"sub-add", uri, "select", "Nahhasio", NULL};
+        status = mpv_command_async(proof->player, SUBTITLE_COMMAND, args);
+    }
+    free(uri);
+    return status >= 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL Java_io_nahhasio_client_NativeProof_takeSubtitleResult(
+    JNIEnv *env, jobject self, jlong handle
+) {
+    (void)env;
+    (void)self;
+    if (!handle) return 0;
+    struct proof *proof = (struct proof *)(intptr_t)handle;
+    int result = proof->subtitle_result;
+    proof->subtitle_result = 0;
+    return result;
+}
+
 JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_setPlaybackOption(
     JNIEnv *env, jobject self, jlong handle, jboolean speed, jdouble value
 ) {
@@ -399,9 +439,11 @@ JNIEXPORT jobjectArray JNICALL Java_io_nahhasio_client_NativeProof_tracks(
             if (length < sizeof(format) && codec->u.string[length] == '\0')
                 memcpy(format, codec->u.string, length);
         }
+        mpv_node *external = entry_value(map, "external");
         char text[80];
-        snprintf(text, sizeof(text), "%c:%d:%s:%d:%s", kind, (int)id->u.int64, tag,
-            selected && selected->format == MPV_FORMAT_FLAG && selected->u.flag, format);
+        snprintf(text, sizeof(text), "%c:%d:%s:%d:%s:%d", kind, (int)id->u.int64, tag,
+            selected && selected->format == MPV_FORMAT_FLAG && selected->u.flag, format,
+            external && external->format == MPV_FORMAT_FLAG && external->u.flag);
         jstring value = (*env)->NewStringUTF(env, text);
         if (!value) break;
         (*env)->SetObjectArrayElement(env, result, i, value);

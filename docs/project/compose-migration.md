@@ -10,9 +10,10 @@ decision. See the [released GTK feature baseline](current-product.md) for parity
 Compose has sign-in, Home, Browse and facets, Global Search, Work and episodes, Calendar, Planets,
 Studios, People and Awards. The online personal workspace includes favorites, collection summaries,
 viewing history, saved markers, profile and settings. The owner profile shows a UTC activity chart
-from completed viewing records. Downloads shows the account's registered download records and,
-for administrators, the most recent server media jobs. Managed device downloads and offline state
-are still open, as are the remaining online viewer journeys tracked in `nah-viewer-parity`.
+from completed viewing records. Downloads separates account records from verified Linux device videos
+and recent server jobs. Linux can save catalog snapshots, queue viewing changes, play verified downloaded
+files, and preview and enqueue an administrator-reviewed YouTube import. Themes/trailers, film resume,
+and Work/Watch discussion are wired. See Beads for installed and real-catalog acceptance.
 
 Linux has a software libmpv path and Rust-owned torrent leases, with online revisioned progress.
 A side-by-side test Flatpak exists; signed upgrade, rollback and installed playback acceptance are

@@ -28,7 +28,7 @@ internal class LinkedTarget private constructor(
     }
 }
 
-internal data class LinkedFile(val id: String, val size: Long)
+internal data class LinkedFile(val id: String, val size: Long, val sha256: String? = null)
 
 internal data class WorkPlaybackChoice(val installmentId: String, val episode: Episode?, val linked: Boolean)
 
@@ -64,6 +64,7 @@ internal interface ServerPlayback {
     val size: Long
     val read: suspend (Long, Int) -> ByteArray
     val isTorrent: Boolean get() = false
+    val isDevice: Boolean get() = false
     suspend fun keepAlive() {}
     suspend fun close() {}
 }
@@ -83,10 +84,11 @@ internal data class LinkedFileEntry(
     val byteSize: Long?,
     val availability: String,
     val isTrashed: Boolean,
+    val sha256: String? = null,
 )
 
 internal fun List<LinkedFileEntry>.forTarget(target: LinkedTarget): List<LinkedFile> =
     asSequence().filter {
         it.workId == target.workId && it.installmentId == target.installmentId && it.episodeId == target.episodeId &&
             it.availability == "present" && !it.isTrashed && isServerId(it.id) && (it.byteSize ?: 0) > 0
-    }.map { LinkedFile(it.id, checkNotNull(it.byteSize)) }.distinctBy { it.id }.toList()
+    }.map { LinkedFile(it.id, checkNotNull(it.byteSize), it.sha256) }.distinctBy { it.id }.toList()

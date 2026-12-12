@@ -32,8 +32,7 @@ internal fun WorkLinks(detail: WorkDetail, model: ViewerViewModel, relatedOnly: 
                 WorkShortcut(route.title ?: route.kind.label, ViewerGlyph.Award) { model.navigate(route) }
             }
             if (hasTrailers) {
-                val page = ViewerDestination.Trailers
-                WorkShortcut(page.label, ViewerGlyph.Episodes) { model.navigate(page) }
+                WorkShortcut(ViewerDestination.Trailers.label, ViewerGlyph.Episodes) { model.openWorkClips(detail) }
             }
             for (relation in related) {
                 WorkShortcut(relation.titleAr?.takeIf(String::isNotBlank) ?: relation.canonicalTitle, ViewerGlyph.Link) {

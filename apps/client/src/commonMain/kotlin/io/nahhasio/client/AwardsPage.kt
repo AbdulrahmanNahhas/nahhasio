@@ -121,7 +121,7 @@ internal fun AwardsPage(
 }
 
 @Composable
-private fun AwardCard(entry: AwardEntry, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+internal fun AwardCard(entry: AwardEntry, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
     modifier: Modifier, showCategory: Boolean = false,
 ) {
     val art by rememberCatalogBitmapId(entry.posterId, 320, model, decodeImage)

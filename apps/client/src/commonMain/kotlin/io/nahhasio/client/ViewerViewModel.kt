@@ -3,6 +3,8 @@ package io.nahhasio.client
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.ktor.client.HttpClient
+import kotlin.io.encoding.Base64
+import kotlin.time.TimeSource
 import io.nahhasio.client.api.model.CatalogEntry
 import io.nahhasio.client.api.model.CatalogEntryWatchProgress
 import io.nahhasio.client.api.model.CatalogPlanet
@@ -23,6 +25,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -35,13 +39,24 @@ private val homePicksOptions = BrowseOptions(
 
 internal class ViewerViewModel(
     private val openClient: suspend (String, HomeCertificate?) -> HttpClient,
+    private val rememberedSessions: RememberedSessions?,
+    private val installationId: (suspend () -> String)?,
+    private val offlineLibrary: OfflineLibraryStore? = null,
+    private val deviceDownloadStore: DeviceDownloadStore? = null,
 ) : ViewModel() {
+    constructor(openClient: suspend (String, HomeCertificate?) -> HttpClient) : this(openClient, null, null)
+
     private val mutableState = MutableStateFlow(ViewerState())
     val state = mutableState.asStateFlow()
     private var session: ViewerSession? = null
     private val api get() = session?.api
     private var request: Job? = null
     private var mutation: Job? = null
+    private var discussionRequest: Job? = null
+    private var downloadRequest: Job? = null
+    private var deviceSample: PlaybackProgress? = null
+    private var deviceCheckpointAt = TimeSource.Monotonic.markNow()
+    private val deviceCheckpoint = Mutex()
     private val player = ViewerPlaybackLifetime()
 
     fun openLibrary(library: SavedLibrary) {
@@ -56,11 +71,23 @@ internal class ViewerViewModel(
         mutableState.value = current.copy(choosingLibrary = true)
     }
 
+    fun switchLibrary() {
+        val current = state.value
+        if (current.library == null || current.busy || session == null) return
+        cancelRequest()
+        clearSession()
+        mutableState.value = ViewerState(library = current.library, choosingLibrary = true)
+    }
+
     fun cancelLibraryChange() {
         mutableState.update { it.copy(choosingLibrary = false) }
     }
 
-    fun login(email: String, password: String) {
+    val canRememberSession get() = rememberedSessions != null && installationId != null
+    val canSaveOffline get() = offlineLibrary != null && session?.accountScope != null
+    val canDownloadToDevice get() = deviceDownloadStore != null && session?.accountScope != null
+
+    fun login(email: String, password: String, remember: Boolean = false) {
         val library = state.value.library ?: return
         if (state.value.busy || state.value.choosingLibrary || api != null) return
         val user = email.trim()
@@ -70,24 +97,63 @@ internal class ViewerViewModel(
             mutableState.update { it.copy(error = ViewerError.InvalidInput) }
             return
         }
-        runRequest {
-            val transport = ViewerApi(library, openClient(library.origin, library.trust))
-            val identity = try {
-                transport.login(user, password)
-            } catch (error: Exception) {
-                transport.close()
-                throw error
-            }
-            session = ViewerSession(library, identity, transport)
-            mutableState.update { it.copy(viewerName = identity.name, viewerAccountId = identity.accountId, viewerIsAdmin = identity.isAdmin) }
-            val page = transport.browse("", 1)
-            mutableState.update { it.copy(browse = BrowseState(page = page)) }
+        authenticate(library) { transport ->
+            val store = rememberedSessions
+            val installation = installationId?.invoke()
+            if (remember && store != null && installation != null) {
+                transport.login(user, password, installation) { store.write(library, it) }
+            } else transport.login(user, password, installation)
         }
+    }
+
+    fun resumeRemembered() {
+        val library = state.value.library ?: return
+        val store = rememberedSessions ?: return
+        if (state.value.busy || state.value.choosingLibrary || api != null) return
+        authenticate(library, onConnectionError = { openDisconnected(library, store) }) { transport ->
+            val credential = store.read(library) ?: throw ViewerException(ViewerError.RememberedExpired)
+            try {
+                transport.renew(credential) { store.write(library, it) }
+            } catch (failure: ViewerException) {
+                if (failure.reason == ViewerError.RememberedExpired) store.remove(library)
+                throw failure
+            }
+        }
+    }
+
+    private fun authenticate(
+        library: SavedLibrary, onConnectionError: suspend () -> Boolean = { false },
+        login: suspend (ViewerApi) -> ViewerIdentity,
+    ) = runRequest {
+        val transport = ViewerApi(library, openClient(library.origin, library.trust))
+        val identity = try {
+            login(transport)
+        } catch (error: Exception) {
+            transport.close()
+            if ((error as? ViewerException)?.reason == ViewerError.Connection && onConnectionError()) return@runRequest
+            throw error
+        }
+        session = ViewerSession(library, identity, transport)
+        mutableState.update {
+            it.copy(viewerName = identity.name, viewerAccountId = identity.accountId, viewerIsAdmin = identity.isAdmin,
+                offlineOnly = false, savedDetail = null, deviceSaved = null, offlineNotice = null,
+                route = ViewerRoute.Page(ViewerDestination.Browse))
+        }
+        val page = transport.browse("", 1)
+        mutableState.update { it.copy(browse = BrowseState(page = page)) }
     }
 
     fun navigate(destination: ViewerDestination) = navigate(ViewerRoute.Page(destination))
 
     fun navigate(route: ViewerRoute) {
+        if (state.value.offlineOnly && (route == ViewerRoute.Page(ViewerDestination.DeviceSaved) ||
+                route == ViewerRoute.Page(ViewerDestination.DeviceDownloads))) {
+            val current = state.value
+            if (current.busy || current.playback != null || current.route == route) return
+            mutableState.update { it.copy(route = route, savedDetail = null, error = null) }
+            if (route.destination == ViewerDestination.DeviceDownloads) refreshDeviceDownloads() else refreshDeviceSaved()
+            return
+        }
         val transport = api ?: return
         val current = state.value
         if (current.work == null && current.route == route) return
@@ -103,7 +169,7 @@ internal class ViewerViewModel(
             } else it.entityWorks
             it.copy(route = route, history = current.rememberLocation(), work = null, torrent = null, workInfo = null,
                 entityWorks = selected,
-                playback = null, preparingTorrent = false, error = null)
+                playback = null, preparingTorrent = false, error = null, savedDetail = null, offlineNotice = null)
         }
         loadDestination(transport)
     }
@@ -126,6 +192,8 @@ internal class ViewerViewModel(
                 val jobs = transport.serverMediaJobs()
                 mutableState.update { it.copy(serverMediaJobs = jobs) }
             }
+            ViewerDestination.DeviceSaved -> refreshDeviceSaved()
+            ViewerDestination.DeviceDownloads -> refreshDeviceDownloads()
             ViewerDestination.Settings -> if (current.ownProfile == null) runRequest { loadOwnProfile(transport) }
             ViewerDestination.Profile -> {
                 val target = (current.route as? ViewerRoute.Detail)?.id ?: current.viewerAccountId
@@ -150,6 +218,15 @@ internal class ViewerViewModel(
                 } else {
                     val previous = current.awardArchive?.takeIf { it.slug == archive.id } ?: AwardArchiveState(archive.id)
                     if (!previous.ready) loadAwardArchive(transport, previous)
+                }
+            }
+            ViewerDestination.Trailers -> {
+                val detail = current.route as? ViewerRoute.Detail
+                if (detail == null) {
+                    if (current.clips.result == null) loadClips(current.clips)
+                } else if (current.clipWork?.id != detail.id) runRequest {
+                    val work = transport.work(detail.id)
+                    mutableState.update { it.copy(clipWork = work) }
                 }
             }
             ViewerDestination.Episodes -> if (current.episodes.results == null) loadEpisodes(transport)
@@ -179,6 +256,353 @@ internal class ViewerViewModel(
 
     fun retryDiscovery() {
         if (state.value.work == null) api?.let(::loadDestination)
+    }
+
+    private fun localScope(): ViewerAccountScope? = session?.accountScope ?: state.value.takeIf { it.offlineOnly }?.let {
+        val server = it.library?.serverId ?: return@let null
+        val account = it.viewerAccountId ?: return@let null
+        ViewerAccountScope(server.lowercase(), account.lowercase())
+    }
+
+    private suspend fun openDisconnected(library: SavedLibrary, credentialStore: RememberedSessions): Boolean {
+        val store = offlineLibrary ?: return false
+        val server = library.serverId?.takeIf(::isServerId) ?: return false
+        val account = credentialStore.read(library)?.takeIf { it.isValid() }?.accountId ?: return false
+        val scope = ViewerAccountScope(server.lowercase(), account.lowercase())
+        val available = store.list(scope).filter { it.availableOffline }
+        val downloads = deviceDownloadStore?.list(scope).orEmpty().filter { it.availableOffline }
+        if (available.isEmpty() && downloads.isEmpty()) return false
+        mutableState.value = ViewerState(library = library, viewerName = "مكتبة الجهاز", viewerAccountId = account,
+            offlineOnly = true, deviceSaved = available, deviceDownloads = downloads,
+            route = ViewerRoute.Page(if (available.isEmpty()) ViewerDestination.DeviceDownloads else ViewerDestination.DeviceSaved))
+        return true
+    }
+
+    fun leaveOffline() {
+        val current = state.value
+        if (current.offlineOnly) openLibrary(checkNotNull(current.library))
+    }
+
+    fun refreshDeviceSaved() {
+        val store = offlineLibrary ?: return
+        val scope = localScope() ?: return
+        runRequest {
+            val entries = store.list(scope).filter { !state.value.offlineOnly || it.availableOffline }
+            mutableState.update { it.copy(deviceSaved = entries) }
+        }
+    }
+
+    fun saveWorkToDevice(workId: String) {
+        val store = offlineLibrary ?: return
+        val owner = session ?: return
+        val scope = owner.accountScope ?: return
+        if (state.value.work?.id != workId || state.value.busy) return
+        runRequest {
+            val transport = owner.api
+            val previous = store.load(scope, workId)
+            val work = transport.work(workId)
+            val viewing = transport.workViewerState(workId)
+            val poster = work.poster?.let { transport.artwork(it.id, 480) }?.let(Base64::encode)
+            val entry = SavedWorkEntry(work.id, work.displayTitle(), work.canonicalTitle, offlineTime() + offlineAuthorizationSeconds)
+            val snapshot = SavedWork(work, viewing, entry, poster, previous?.pending.orEmpty())
+            store.write(scope, previous, snapshot)
+            mutableState.update { it.copy(deviceSaved = null, offlineNotice = "حُفظ العمل على هذا الجهاز.") }
+        }
+    }
+
+    fun openDeviceSaved(id: String) {
+        val store = offlineLibrary ?: return
+        val scope = localScope() ?: return
+        if (!isServerId(id) || state.value.destination != ViewerDestination.DeviceSaved || state.value.busy) return
+        runRequest {
+            val saved = store.load(scope, id) ?: throw ViewerException(ViewerError.NotFound)
+            val transport = api
+            val current = if (transport == null) {
+                if (!saved.entry.availableOffline) throw ViewerException(ViewerError.OfflineExpired)
+                saved
+            } else {
+                try {
+                    val work = transport.work(id)
+                    val viewing = transport.workViewerState(id)
+                    val renewed = saved.copy(work = work, viewing = viewing,
+                        entry = saved.entry.copy(authorizedUntil = offlineTime() + offlineAuthorizationSeconds))
+                    store.write(scope, saved, renewed)
+                    renewed
+                } catch (failure: ViewerException) {
+                    if (failure.reason != ViewerError.Connection) throw failure
+                    if (!saved.entry.availableOffline) throw ViewerException(ViewerError.OfflineExpired)
+                    saved
+                }
+            }
+            mutableState.update { it.copy(savedDetail = current, offlineNotice = null) }
+        }
+    }
+
+    fun queueOfflineWatch(unit: io.nahhasio.client.api.model.ViewerUnitState, watched: Boolean) {
+        val store = offlineLibrary ?: return
+        val scope = localScope() ?: return
+        val saved = state.value.savedDetail ?: return
+        if (!saved.entry.availableOffline || state.value.busy || unit !in saved.viewing.units || !unit.isReleased) return
+        runRequest {
+            val next = saved.withChange(OfflineWatchChange(unit, watched = watched))
+            store.write(scope, saved, next)
+            mutableState.update { it.copy(savedDetail = next, offlineNotice = "سيُزامن التغيير عند الاتصال.") }
+        }
+    }
+
+    fun syncDeviceSaved() {
+        val owner = session ?: return
+        val scope = owner.accountScope ?: return
+        val store = offlineLibrary ?: return
+        val saved = state.value.savedDetail ?: return
+        if (state.value.busy || saved.pending.isEmpty()) return
+        runRequest {
+            val transport = owner.api
+            val work = transport.work(saved.entry.id)
+            var fresh = transport.workViewerState(saved.entry.id)
+            var current = saved
+            for (change in saved.pending) {
+                val target = LinkedTarget.from(work, change.baseline.installmentId, change.baseline.episodeId)
+                    ?: throw ViewerException(ViewerError.ProgressConflict)
+                val baseline = fresh.unit(target) ?: throw ViewerException(ViewerError.ProgressConflict)
+                if (!change.alreadyApplied(baseline)) {
+                    if (!change.sameRevision(baseline) || !baseline.isReleased) throw ViewerException(ViewerError.ProgressConflict)
+                    val sample = if (change.position != null && change.duration != null) {
+                        PlaybackProgress.from(change.position.toDouble(), change.duration.toDouble())
+                    } else null
+                    fresh = transport.savePlaybackProgress(target, baseline, sample, watched = change.watched)
+                }
+                val next = current.copy(work = work, viewing = fresh,
+                    entry = current.entry.copy(authorizedUntil = offlineTime() + offlineAuthorizationSeconds),
+                    pending = current.pending.filterNot { it.matches(change.baseline) })
+                store.write(scope, current, next)
+                current = next
+                mutableState.update { it.copy(savedDetail = next) }
+            }
+            mutableState.update { it.copy(offlineNotice = "تمّت مزامنة تغييرات المشاهدة.", home = null, personalResults = emptyMap()) }
+        }
+    }
+
+    fun discardOfflineWatch() {
+        val store = offlineLibrary ?: return
+        val scope = localScope() ?: return
+        val saved = state.value.savedDetail ?: return
+        if (state.value.busy || saved.pending.isEmpty()) return
+        runRequest {
+            val next = saved.copy(pending = emptyList())
+            store.write(scope, saved, next)
+            mutableState.update { it.copy(savedDetail = next, offlineNotice = null) }
+        }
+    }
+
+    fun removeDeviceSaved() {
+        val store = offlineLibrary ?: return
+        val scope = localScope() ?: return
+        val saved = state.value.savedDetail ?: return
+        if (state.value.busy) return
+        runRequest {
+            if (saved.pending.isNotEmpty()) throw ViewerException(ViewerError.OfflinePending)
+            store.remove(scope, saved)
+            val entries = store.list(scope).filter { !state.value.offlineOnly || it.availableOffline }
+            mutableState.update { it.copy(savedDetail = null, deviceSaved = entries, offlineNotice = null) }
+        }
+    }
+
+    fun refreshDeviceDownloads() {
+        val store = deviceDownloadStore ?: return
+        val scope = localScope() ?: return
+        runRequest {
+            val records = store.list(scope).filter { !state.value.offlineOnly || it.availableOffline }
+            mutableState.update { it.copy(deviceDownloads = records) }
+        }
+    }
+
+    fun controlServerJob(id: String, retry: Boolean) {
+        val current = state.value
+        val transport = api ?: return
+        if (!current.viewerIsAdmin || current.busy || current.destination != ViewerDestination.ServerDownloads ||
+            current.serverMediaJobs?.none { it.id == id } != false
+        ) return
+        runRequest {
+            transport.controlMediaJob(id, retry)
+            val jobs = transport.serverMediaJobs()
+            mutableState.update { it.copy(serverMediaJobs = jobs) }
+        }
+    }
+
+    fun previewServerDownload(installmentId: String, episodeId: String?, videoId: String) {
+        val current = state.value
+        val transport = api ?: return
+        val work = current.work?.detail ?: return
+        val target = LinkedTarget.from(work, installmentId, episodeId) ?: return
+        if (!current.viewerIsAdmin || current.busy || !youtubeVideoId.matches(videoId)) return
+        runRequest {
+            val id = transport.previewServerDownload(videoId)
+            mutableState.update { it.copy(serverDownloadPreview = ServerDownloadPreview(target, videoId, id), offlineNotice = null) }
+            val jobs = transport.serverMediaJobs()
+            mutableState.update { it.copy(serverMediaJobs = jobs) }
+        }
+    }
+
+    fun refreshServerDownloadPreview() {
+        val current = state.value
+        val transport = api ?: return
+        if (!current.viewerIsAdmin || current.busy || current.serverDownloadPreview == null) return
+        runRequest {
+            val jobs = transport.serverMediaJobs()
+            mutableState.update { it.copy(serverMediaJobs = jobs) }
+        }
+    }
+
+    fun queueServerDownload(preview: ServerDownloadPreview) {
+        val current = state.value
+        val transport = api ?: return
+        if (!current.viewerIsAdmin || current.busy || current.work?.id != preview.target.workId ||
+            current.serverDownloadPreview != preview || current.serverMediaJobs?.previewTitle(preview) == null
+        ) return
+        runRequest {
+            val id = transport.queueServerDownload(preview.target, preview.videoId)
+            mutableState.update { it.copy(serverDownloadPreview = null, offlineNotice = "أُضيف طلب التنزيل إلى عمليات الخادم.") }
+            val jobs = transport.serverMediaJobs()
+            if (jobs.any { it.id == id }) mutableState.update { it.copy(serverMediaJobs = jobs) }
+        }
+    }
+
+    fun downloadToDevice(installmentId: String, episodeId: String?) {
+        val detail = state.value.work?.detail ?: return
+        queueDeviceDownload(detail.id, installmentId, episodeId)
+    }
+
+    fun retryDeviceDownload() {
+        val transfer = state.value.transfer?.takeUnless { it.running } ?: return
+        queueDeviceDownload(transfer.workId, transfer.installmentId, transfer.episodeId)
+    }
+
+    fun cancelDeviceDownload() {
+        downloadRequest?.cancel()
+    }
+
+    private fun queueDeviceDownload(workId: String, installmentId: String, episodeId: String?) {
+        val owner = session ?: return
+        val scope = owner.accountScope ?: return
+        val store = deviceDownloadStore ?: return
+        if (downloadRequest?.isActive == true || !isServerId(workId)) return
+        val status = DeviceDownloadStatus(workId, installmentId, episodeId)
+        mutableState.update { it.copy(transfer = status, offlineNotice = null) }
+        downloadRequest = viewModelScope.launch {
+            try {
+                val transport = owner.api
+                val detail = transport.work(workId)
+                val target = LinkedTarget.from(detail, installmentId, episodeId) ?: throw ViewerException(ViewerError.NoLinkedFile)
+                val file = transport.linkedFiles(target).firstOrNull { !it.sha256.isNullOrBlank() }
+                    ?: throw ViewerException(ViewerError.DownloadUnverified)
+                val part = detail.installments.first { it.id == installmentId }
+                val unit = part.episodes.firstOrNull { it.id == episodeId }
+                val title = listOfNotNull(detail.displayTitle(), unit?.title?.takeIf(String::isNotBlank)
+                    ?: unit?.number?.let(::episodeLabel)).joinToString(" · ")
+                val record = DeviceDownload(file.id, workId, installmentId, episodeId, title, file.size,
+                    file.sha256.orEmpty().lowercase(), offlineTime() + offlineAuthorizationSeconds)
+                if (!record.isValid()) throw ViewerException(ViewerError.DownloadUnverified)
+                val existing = store.list(scope)
+                val installed = existing.firstOrNull { it.fileId == file.id }
+                if (installed != null && (installed.sha256 != record.sha256 || installed.size != record.size)) {
+                    throw ViewerException(ViewerError.DownloadUnverified)
+                }
+                if (installed == null) {
+                    var written = 0L
+                    var lastPercent = -1L
+                    mutableState.update { it.copy(transfer = status.copy(total = file.size)) }
+                    store.install(scope, record) { receive ->
+                        transport.transferLinkedFile(file) { bytes ->
+                            receive(bytes)
+                            written += bytes.size
+                            val percent = written * 100 / file.size
+                            if (session === owner && percent != lastPercent) {
+                                lastPercent = percent
+                                mutableState.update { it.copy(transfer = status.copy(bytes = written, total = file.size)) }
+                            }
+                        }
+                        if (transport.linkedFiles(target).none { it == file }) throw ViewerException(ViewerError.DownloadUnverified)
+                    }
+                }
+                val records = store.list(scope)
+                if (session === owner) mutableState.update { it.copy(transfer = null, deviceDownloads = records,
+                    offlineNotice = "الملف جاهز في تنزيلات هذا الجهاز.") }
+            } catch (cancelled: CancellationException) {
+                if (session === owner) mutableState.update { it.copy(transfer = status.copy(running = false)) }
+                throw cancelled
+            } catch (error: Exception) {
+                if (session === owner) mutableState.update { it.copy(transfer = status.copy(
+                    running = false, error = (error as? ViewerException)?.reason ?: ViewerError.DownloadFailed,
+                )) }
+            }
+        }
+    }
+
+    fun openDeviceDownload(record: DeviceDownload) {
+        val scope = localScope() ?: return
+        val store = deviceDownloadStore ?: return
+        if (state.value.destination != ViewerDestination.DeviceDownloads || state.value.busy ||
+            record !in state.value.deviceDownloads.orEmpty()
+        ) return
+        runRequest {
+            val transport = api
+            if (transport == null) {
+                if (!record.availableOffline) throw ViewerException(ViewerError.OfflineExpired)
+            } else {
+                try {
+                    val work = transport.work(record.workId)
+                    val target = LinkedTarget.from(work, record.installmentId, record.episodeId)
+                        ?: throw ViewerException(ViewerError.DownloadUnverified)
+                    val file = transport.linkedFiles(target).find { it.id == record.fileId }
+                    if (file?.sha256?.equals(record.sha256, ignoreCase = true) != true || file.size != record.size) {
+                        throw ViewerException(ViewerError.DownloadUnverified)
+                    }
+                } catch (failure: ViewerException) {
+                    if (failure.reason != ViewerError.Connection) throw failure
+                    if (!record.availableOffline) throw ViewerException(ViewerError.OfflineExpired)
+                }
+            }
+            val playback = store.open(scope, record)
+            val resume = store.position(scope, record)
+            deviceSample = null
+            deviceCheckpointAt = TimeSource.Monotonic.markNow()
+            mutableState.update { it.copy(playback = playback, playbackStart = resume, activeDeviceDownload = record) }
+        }
+    }
+
+    fun removeDeviceDownload(record: DeviceDownload) {
+        val scope = localScope() ?: return
+        val store = deviceDownloadStore ?: return
+        if (state.value.destination != ViewerDestination.DeviceDownloads || state.value.busy ||
+            record !in state.value.deviceDownloads.orEmpty()
+        ) return
+        runRequest {
+            store.remove(scope, record)
+            mutableState.update { it.copy(deviceDownloads = it.deviceDownloads.orEmpty() - record) }
+        }
+    }
+
+    private fun persistDevicePlayback(record: DeviceDownload, sample: PlaybackProgress) {
+        val scope = localScope() ?: return
+        val store = deviceDownloadStore ?: return
+        viewModelScope.launch {
+            try {
+                deviceCheckpoint.withLock {
+                    store.checkpoint(scope, record, sample)
+                    val library = offlineLibrary ?: return@withLock
+                    val saved = library.load(scope, record.workId) ?: return@withLock
+                    val target = LinkedTarget.from(saved.work, record.installmentId, record.episodeId) ?: return@withLock
+                    val unit = saved.viewing.unit(target) ?: return@withLock
+                    val change = OfflineWatchChange(unit, position = sample.position, duration = sample.duration)
+                    library.write(scope, saved, saved.withChange(change))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (localScope() == scope) mutableState.update { it.copy(progressNotice = ViewerError.ProgressUnsaved) }
+            }
+        }
     }
 
     fun openUpcomingCalendar() {
@@ -417,6 +841,18 @@ internal class ViewerViewModel(
         } catch (_: ViewerException) {
             // Keep the Home feed usable when directory data is unavailable.
         }
+        if (api === transport && state.value.awards.result == null) {
+            try {
+                val awards = transport.awards(null, null, 1)
+                if (api === transport) mutableState.update {
+                    if (it.destination == ViewerDestination.Home && it.awards.result == null) {
+                        it.copy(awards = AwardsDirectoryState(1, awards))
+                    } else it
+                }
+            } catch (_: ViewerException) {
+                // A failed shelf does not block the rest of Home.
+            }
+        }
     }
 
     fun browseHomePicks() = openBrowsePreset(homePicksOptions)
@@ -471,6 +907,29 @@ internal class ViewerViewModel(
 
     suspend fun previewBrowse(query: String, options: BrowseOptions): Int? =
         api?.browse(query.trim().take(searchQueryLimit), page = 1, options = options, pageSize = 1)?.total
+
+    fun changeClips(category: ClipCategory, query: String, page: Int = 1) {
+        val current = state.value
+        if (current.route != ViewerRoute.Page(ViewerDestination.Trailers) || current.work != null ||
+            current.busy || page !in 1..discoveryPageLimit
+        ) return
+        loadClips(ClipsState(category, query.trim().take(200), page))
+    }
+
+    private fun loadClips(selection: ClipsState) {
+        val transport = api ?: return
+        mutableState.update { it.copy(clips = selection) }
+        runRequest {
+            val result = transport.clips(selection)
+            mutableState.update { it.copy(clips = selection.copy(result = result)) }
+        }
+    }
+
+    fun openWorkClips(work: WorkDetail) {
+        val route = ViewerRoute.Detail.of(ViewerDetail.WorkClips, work.id, work.titleAr ?: work.canonicalTitle) ?: return
+        mutableState.update { it.copy(clipWork = work) }
+        navigate(route)
+    }
 
     fun changeAwardsPage(page: Int) {
         val transport = api ?: return
@@ -645,7 +1104,14 @@ internal class ViewerViewModel(
                     val tokens = selection.query.directoryTokens()
                     put(SearchScope.Pages, ViewerDestination.entries.filter { page ->
                         val words = page.label.directoryTokens()
-                        page != ViewerDestination.Search && tokens.isNotEmpty() &&
+                        val available = when (page) {
+                            ViewerDestination.Search -> false
+                            ViewerDestination.DeviceSaved -> canSaveOffline
+                            ViewerDestination.DeviceDownloads -> canDownloadToDevice
+                            ViewerDestination.ServerDownloads -> state.value.viewerIsAdmin
+                            else -> true
+                        }
+                        available && tokens.isNotEmpty() &&
                             tokens.all { token -> words.any { token in it } }
                     }.map { SearchLink(ViewerRoute.Page(it), it.label) })
                 }
@@ -848,6 +1314,61 @@ internal class ViewerViewModel(
         mutateWorkState(workId) { api.setFavorite(workId, false) }
     }
 
+    fun loadDiscussion(workId: String, page: Int = 1) {
+        if (state.value.work?.id != workId || page !in 1..discoveryPageLimit) return
+        val previous = state.value.discussion?.takeIf { it.workId == workId } ?: DiscussionState(workId)
+        if (previous.saving) return
+        runDiscussion(workId, previous.copy(loading = true, error = null)) { transport ->
+            val result = transport.discussion(workId, page)
+            previous.copy(result = result, error = null)
+        }
+    }
+
+    fun setDiscussionDraft(workId: String, draft: DiscussionDraft?) {
+        updateDiscussion(workId) { if (it.loading || it.saving) it else it.copy(draft = draft) }
+    }
+
+    fun saveDiscussion(workId: String, mutation: io.nahhasio.client.api.model.CommentMutation) {
+        val previous = state.value.discussion?.takeIf { it.workId == workId } ?: return
+        if (state.value.work?.id != workId || previous.loading || previous.saving) return
+        runDiscussion(workId, previous.copy(saving = true, error = null)) { transport ->
+            transport.changeDiscussion(workId, mutation)
+            val isDelete = mutation.action == io.nahhasio.client.api.model.CommentMutation.Action.delete
+            val draft = if (isDelete && previous.draft?.commentId != mutation.commentId) previous.draft else null
+            if (api === transport) updateDiscussion(workId) { it.copy(draft = draft, result = null) }
+            previous.copy(result = transport.discussion(workId, 1), draft = draft, error = null)
+        }
+    }
+
+    private fun updateDiscussion(workId: String, change: (DiscussionState) -> DiscussionState) {
+        mutableState.update { current ->
+            val discussion = current.discussion?.takeIf { it.workId == workId } ?: return@update current
+            current.copy(discussion = change(discussion))
+        }
+    }
+
+    private fun runDiscussion(
+        workId: String,
+        pending: DiscussionState,
+        operation: suspend (ViewerApi) -> DiscussionState,
+    ) {
+        val owner = api ?: return
+        if (discussionRequest?.isActive == true && state.value.discussion?.saving == true) return
+        discussionRequest?.cancel()
+        mutableState.update { it.copy(discussion = pending) }
+        discussionRequest = viewModelScope.launch {
+            try {
+                val resolved = operation(owner)
+                if (api === owner) updateDiscussion(workId) { resolved.copy(loading = false, saving = false) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val reason = (error as? ViewerException)?.reason ?: ViewerError.Connection
+                if (api === owner) updateDiscussion(workId) { it.copy(loading = false, saving = false, error = reason) }
+            }
+        }
+    }
+
     suspend fun personalWatchDetails(workId: String): Pair<WorkDetail, WorkViewerState> {
         val owner = session ?: throw ViewerException(ViewerError.Expired)
         val work = owner.api.work(workId)
@@ -931,6 +1452,43 @@ internal class ViewerViewModel(
 
     suspend fun workRecommendations(id: String) = api?.recommendations(id)
 
+    fun playerSubtitleContext(playback: ServerPlayback): PlayerSubtitleContext? {
+        val current = state.value
+        if (playback !== current.playback) return null
+        val owner = session
+        val scope = localScope() ?: return null
+        val detail = current.work?.detail
+        val part = detail?.installments?.firstOrNull { it.id == current.work.installmentId }
+        val episode = current.work?.episode
+        val download = current.activeDeviceDownload
+        if (part == null && download == null) return null
+        val workId = detail?.id ?: download?.workId ?: return null
+        val installmentId = part?.id ?: download?.installmentId ?: return null
+        val episodeId = episode?.id ?: download?.episodeId
+        val key = "${scope.serverId}-${scope.accountId}-$workId-$installmentId-${episodeId ?: "film"}"
+        val title = detail?.canonicalTitle ?: (download?.title ?: return null)
+        if (owner == null || detail == null) return PlayerSubtitleContext(key, title)
+        val providerId = part?.externalIds
+        fun checkOwner() {
+            if (session !== owner || state.value.playback !== playback) throw ViewerException(ViewerError.Expired)
+        }
+        return PlayerSubtitleContext(key, title, lookup = { provider, query, language, page ->
+            checkOwner()
+            val sameTitle = query == title
+            owner.api.findSubtitles(provider, SubtitleQuery(query, language.wire, page,
+                year = detail.releaseYear.takeIf { sameTitle && episode == null },
+                episode = episode?.number?.toIntOrNull()?.takeIf { sameTitle && it in 0..10000 },
+                imdbId = (if (episode == null) providerId?.imdbId ?: detail.externalIds.imdbId else detail.externalIds.imdbId)
+                    ?.takeIf { sameTitle && (episode == null || provider == SubtitleProvider.SubDl) },
+                tmdbId = (if (episode == null) providerId?.tmdbId ?: detail.externalIds.tmdbId else detail.externalIds.tmdbId)
+                    ?.takeIf { sameTitle && (episode == null || provider == SubtitleProvider.SubDl) },
+            )).also { checkOwner() }
+        }, download = { provider, choice ->
+            checkOwner()
+            owner.api.fetchSubtitle(provider, choice).also { checkOwner() }
+        })
+    }
+
     fun playWork(installmentId: String, episodeId: String?, restart: Boolean = false) {
         startWorkPlayback(installmentId, episodeId, forceSources = false, restart = restart)
     }
@@ -976,6 +1534,11 @@ internal class ViewerViewModel(
 
     fun back() {
         val current = state.value
+        if (current.savedDetail != null && current.playback == null) {
+            cancelRequest()
+            mutableState.update { it.copy(savedDetail = null, error = null, offlineNotice = null) }
+            return
+        }
         if (current.workInfo != null) {
             showWorkInfo(null)
             return
@@ -986,7 +1549,11 @@ internal class ViewerViewModel(
         cancelRequest()
         if (state.value.playback != null) {
             player.end()
-            mutableState.update { it.copy(work = returnedWork, playback = null, error = null) }
+            val download = current.activeDeviceDownload
+            val sample = deviceSample
+            if (download != null && sample != null) persistDevicePlayback(download, sample)
+            deviceSample = null
+            mutableState.update { it.copy(work = returnedWork, playback = null, error = null, activeDeviceDownload = null) }
             return
         }
         if (state.value.torrent?.visible == true) {
@@ -1148,6 +1715,16 @@ internal class ViewerViewModel(
 
     fun reportPlayback(playback: ServerPlayback, position: Double, duration: Double) {
         if (state.value.playback !== playback) return
+        state.value.activeDeviceDownload?.let { record ->
+            val sample = PlaybackProgress.from(position, duration) ?: return
+            if (sample.position == 0 && deviceSample == null) return
+            deviceSample = sample
+            if (deviceCheckpointAt.elapsedNow().inWholeSeconds >= 12) {
+                deviceCheckpointAt = TimeSource.Monotonic.markNow()
+                persistDevicePlayback(record, sample)
+            }
+            return
+        }
         reportPosition(position)
         PlaybackProgress.from(position, duration)?.let { player.progress?.report(it) }
     }
@@ -1281,12 +1858,13 @@ internal class ViewerViewModel(
 
     fun logout() {
         if (api == null) return
+        val accountId = state.value.viewerAccountId
         cancelRequest()
         val transport = checkNotNull(detachSession())
         val library = state.value.library
         mutableState.value = ViewerState(library = library)
         runRequest {
-            val error = try {
+            var error = try {
                 transport.logout()
                 null
             } catch (cancelled: CancellationException) {
@@ -1295,6 +1873,16 @@ internal class ViewerViewModel(
                 ViewerError.LogoutFailed
             } finally {
                 transport.close()
+            }
+            val store = rememberedSessions
+            if (store != null && library != null && accountId != null) {
+                try {
+                    if (store.read(library)?.accountId.equals(accountId, ignoreCase = true)) store.remove(library)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error = ViewerError.SecureStoreUnavailable
+                }
             }
             mutableState.value = ViewerState(library = library, error = error)
         }
@@ -1317,7 +1905,7 @@ internal class ViewerViewModel(
 
     private fun reportRequestError(error: Exception) {
         val reason = (error as? ViewerException)?.reason ?: ViewerError.Connection
-        if (reason == ViewerError.Expired) {
+        if (reason == ViewerError.Expired || reason == ViewerError.RememberedExpired && api != null) {
             cancelRequest()
             clearSession()
             mutableState.value = ViewerState(library = state.value.library, error = reason)
@@ -1338,6 +1926,11 @@ internal class ViewerViewModel(
 
     private fun detachSession(): ViewerApi? {
         player.clear()
+        downloadRequest?.cancel()
+        downloadRequest = null
+        deviceSample = null
+        discussionRequest?.cancel()
+        discussionRequest = null
         mutation?.cancel()
         mutation = null
         return session?.api.also { session = null }

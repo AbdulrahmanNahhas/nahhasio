@@ -37,6 +37,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -58,6 +59,8 @@ import kotlinx.coroutines.withContext
 private enum class SettingsSection(val title: String, val glyph: ViewerGlyph) {
     Appearance("المظهر", ViewerGlyph.Artwork),
     Account("الحساب", ViewerGlyph.Account),
+    Playback("التشغيل", ViewerGlyph.Play),
+    Storage("التخزين", ViewerGlyph.Download),
     Connection("الاتصال", ViewerGlyph.Server),
     About("عن التطبيق", ViewerGlyph.Info),
 }
@@ -67,9 +70,12 @@ internal fun SettingsPage(
     state: ViewerState, model: ViewerViewModel, layout: ViewerLayout,
     display: BrowseDisplay, changeDisplay: (BrowseDisplay) -> Unit,
 ) {
-    var section by rememberSaveable { mutableStateOf(SettingsSection.Appearance.name) }
+    var section by rememberSaveable(state.destination) {
+        mutableStateOf(if (state.destination == ViewerDestination.About) SettingsSection.About.name else SettingsSection.Appearance.name)
+    }
     var passwordOpen by remember { mutableStateOf(false) }
     var signingOut by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
     val active = SettingsSection.valueOf(section)
     val p = Design.current.colors
     val wide = layout.width >= 760.dp
@@ -95,6 +101,15 @@ internal fun SettingsPage(
         Text(active.title, Modifier.semantics { heading() }, color = p.ink, style = MaterialTheme.typography.headlineMedium)
         when (active) {
             SettingsSection.Appearance -> SettingsAppearance(display, changeDisplay)
+            SettingsSection.Playback -> PlaybackSettings()
+            SettingsSection.Storage -> ViewerPagePanel {
+                AccountSectionTitle("التخزين والتنزيلات", ViewerGlyph.Download)
+                WorkSectionLink("التنزيلات", ViewerGlyph.Download) { model.navigate(ViewerDestination.Downloads) }
+                WorkSectionLink("الأعمال المحفوظة", ViewerGlyph.Bookmark) { model.navigate(ViewerDestination.Saved) }
+                if (model.canSaveOffline) WorkSectionLink("المحفوظ على هذا الجهاز", ViewerGlyph.Bookmark) {
+                    model.navigate(ViewerDestination.DeviceSaved)
+                }
+            }
             SettingsSection.Account -> ViewerPagePanel {
                 AccountSectionTitle("الحساب والأمان", ViewerGlyph.Lock)
                 state.ownProfile?.let { Text("⁦${it.email}⁩", color = p.muted) }
@@ -117,10 +132,14 @@ internal fun SettingsPage(
                 }, style = MaterialTheme.typography.labelLarge)
                 if (fingerprint != null) Text("⁦$fingerprint⁩", style = MaterialTheme.typography.bodySmall)
                 WorkButton("إعادة التحقق من الحساب", ViewerGlyph.Reset, model::refreshOwnProfile, enabled = !state.busy)
+                WorkSectionLink("تغيير المكتبة", ViewerGlyph.Server, enabled = !state.busy, open = model::switchLibrary)
             }
             SettingsSection.About -> ViewerPagePanel {
                 AccountSectionTitle("نحّاسيو", ViewerGlyph.Info)
-                Text("عارض مكتبة العائلة", color = p.muted)
+                Text("عارض مكتبة العائلة · نسخة تطوير ⁦0.5.0⁩", color = p.muted)
+                WorkSectionLink("ملاحظات الإصدارات", ViewerGlyph.External) {
+                    runCatching { uriHandler.openUri("https://github.com/AbdulrahmanNahhas/nahhasio/releases") }
+                }
                 WorkSectionLink("مكتبتي", ViewerGlyph.Browse) { model.navigate(ViewerDestination.Library) }
             }
         }
@@ -157,6 +176,23 @@ internal fun SettingsPage(
     if (signingOut) ViewerConfirmation("تسجيل الخروج؟", "تسجيل الخروج", ViewerGlyph.Back, state.busy,
         dismiss = { signingOut = false }, confirm = { signingOut = false; model.logout() }) {
         Text("يمكنك تسجيل الدخول مجددًا أو اختيار مكتبة أخرى.")
+    }
+}
+
+@Composable
+private fun PlaybackSettings() {
+    val (settings, change) = LocalPlaybackPreferences.current
+    ViewerPagePanel {
+        AccountSectionTitle("إعدادات التشغيل على هذا الجهاز", ViewerGlyph.Play)
+        Text("مستوى الصوت: ⁦${(settings.volume * 100).toInt()}٪⁩")
+        androidx.compose.material3.Slider(settings.volume, { change(settings.copy(volume = it)) })
+        Text("سرعة التشغيل: ⁦${settings.speed}×⁩")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (speed in listOf(.75, 1.0, 1.25, 1.5, 2.0)) {
+                DesignAction("⁦$speed×⁩", { change(settings.copy(speed = speed)) }, selected = settings.speed == speed)
+            }
+        }
+        WorkButton("استعادة إعدادات التشغيل", ViewerGlyph.Reset, { change(PlaybackPreferences()) })
     }
 }
 

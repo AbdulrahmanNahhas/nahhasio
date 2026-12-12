@@ -70,11 +70,13 @@ internal fun LibraryPage(
                 }
             }
         }
-        for (page in ViewerDestination.Library.childDestinations() + ViewerDestination.Downloads) item(key = page.name) {
+        val pages = ViewerDestination.Library.childDestinations().filter { it != ViewerDestination.DeviceSaved || model.canSaveOffline }
+        for (page in pages + ViewerDestination.Downloads) item(key = page.name) {
             ViewerDestinationTile(page, model, when (page) {
                 ViewerDestination.History -> "تابع تقدّمك وراجع سجلّ المشاهدة"
                 ViewerDestination.Collections -> "الأعمال التي تحبّها والقوائم التي تجمعها"
                 ViewerDestination.Saved -> "الأعمال التي وضعت عليها علامة حفظ"
+                ViewerDestination.DeviceSaved -> "تصفّح النسخ المحفوظة على جهازك"
                 else -> "الملفات المسجّلة وعمليات الخادم"
             })
         }

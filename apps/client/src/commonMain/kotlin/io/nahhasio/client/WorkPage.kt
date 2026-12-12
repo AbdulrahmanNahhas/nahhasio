@@ -203,8 +203,15 @@ internal fun WorkPage(
         if (!fullList && episode == null) item(key = "work-community") {
             WorkCommunity(detail, model, decodeImage, layout, gutter)
         }
+        if (!fullList && episode == null && model.canSaveOffline) item(key = "work-save-device") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkButton("حفظ بيانات العمل على هذا الجهاز", ViewerGlyph.Bookmark, { model.saveWorkToDevice(detail.id) },
+                    enabled = !state.busy)
+                state.offlineNotice?.let { Status(it) }
+            }
+        }
         if (!fullList && episode == null) item(key = "work-discussion") {
-            WorkDiscussion(gutter)
+            WorkDiscussion(detail.id, state, model, gutter)
         }
     }
     }
@@ -529,7 +536,7 @@ private fun WorkMasthead(
                         replay = completed, resume = selectedUnit?.let { !it.isPlayed && it.positionSeconds > 0 } == true)
                     // TODO: Wire Save Work to the account-scoped offline snapshot store.
                     WorkIconButton("حفظ العمل", ViewerGlyph.Bookmark, {}, Modifier.size(workHeroActionHeight), enabled = false)
-                    WorkIconButton("الإعلانات التشويقية", ViewerGlyph.Episodes, { model.navigate(ViewerDestination.Trailers) },
+                    WorkIconButton("الإعلانات التشويقية", ViewerGlyph.Episodes, { model.openWorkClips(detail) },
                         Modifier.size(workHeroActionHeight), enabled = !detail.trailers.isNullOrEmpty())
                     WorkActionMenu(detail, openSources, { onInfo(WorkInfoSheet.Details) }, { onInfo(WorkInfoSheet.Download) },
                         busy, viewing?.isFavorite, model::toggleWorkFavorite)

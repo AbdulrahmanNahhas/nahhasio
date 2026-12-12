@@ -3398,6 +3398,21 @@ export const SubtitleSearchResultSchema = z.strictObject({
 });
 export type SubtitleSearchResult = z.infer<typeof SubtitleSearchResultSchema>;
 
+export const SubdlResultsSchema = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      releaseId: z.string(),
+      fileId: z.string(),
+      release: z.string(),
+      fileName: z.string(),
+      language: z.string(),
+    }),
+  ),
+  page: z.number().int().min(1).max(100),
+  totalPages: z.number().int().min(1).max(100),
+});
+export type SubdlResults = z.infer<typeof SubdlResultsSchema>;
+
 export const SubtitleSearchResultsSchema = z.strictObject({
   items: z.array(SubtitleSearchResultSchema),
   page: z.number().int().min(0),
@@ -4496,6 +4511,10 @@ export class ApiClient {
   async renameServer(body: ServerRename, signal?: AbortSignal): Promise<ServerIdentity> {
     const response = await this.request("/api/v1/admin/server/settings", "PATCH", body, signal);
     return ServerIdentitySchema.parse(await response.json());
+  }
+  async searchSubdl(body: SubtitleSearch, signal?: AbortSignal): Promise<SubdlResults> {
+    const response = await this.request("/api/v1/subtitles/subdl/search", "POST", body, signal);
+    return SubdlResultsSchema.parse(await response.json());
   }
   async getTrailers(
     query: {

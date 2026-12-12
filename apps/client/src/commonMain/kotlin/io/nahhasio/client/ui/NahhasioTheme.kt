@@ -2,14 +2,13 @@ package io.nahhasio.client.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import io.nahhasio.client.rememberDevicePreference
+import kotlinx.serialization.Serializable
 
+@Serializable
 internal enum class AppearanceTheme(val family: ThemeFamily, val dark: Boolean) {
     Dark(ThemeFamily.Refined, true),
     Light(ThemeFamily.Refined, false),
@@ -32,9 +31,8 @@ internal val LocalSelectAppearance = staticCompositionLocalOf<(AppearanceTheme) 
 
 @Composable
 internal fun NahhasioTheme(family: FontFamily, content: @Composable () -> Unit) {
-    var selected by rememberSaveable { mutableStateOf(AppearanceTheme.Phantom.name) }
-    val appearance = AppearanceTheme.valueOf(selected)
-    CompositionLocalProvider(LocalSelectAppearance provides { selected = it.name }) {
+    val (appearance, select) = rememberDevicePreference("appearance", AppearanceTheme.Phantom, AppearanceTheme.serializer())
+    CompositionLocalProvider(LocalSelectAppearance provides select) {
         DesignTheme(appearance.settings(), family, content)
     }
 }
