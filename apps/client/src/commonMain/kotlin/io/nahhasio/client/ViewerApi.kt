@@ -705,11 +705,19 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     suspend fun artwork(id: String, width: Int): ByteArray? {
         if (!isServerId(id)) return null
+        // The API accepts discrete variants; choose the smallest one that can fill the requested size.
+        val variant = when {
+            width <= 0 -> 0
+            width <= 320 -> 320
+            width <= 640 -> 640
+            width <= 1280 -> 1280
+            else -> 1920
+        }
         return try {
             artworkRequests.withPermit {
                 request(HttpMethod.Get, "/api/v1/artwork/$id", configure = {
-                    if (artworkVariants) parameter("width", width)
-                }) { boundedBytes((if (width == 0) 4 else 2) * 1024 * 1024) }
+                    if (artworkVariants) parameter("width", variant)
+                }) { boundedBytes((if (variant == 0) 4 else 2) * 1024 * 1024) }
             }
         } catch (_: ViewerException) {
             null

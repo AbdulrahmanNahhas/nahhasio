@@ -3,8 +3,10 @@ package io.nahhasio.client.ui
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -66,6 +68,8 @@ internal data class DesignThemeValues(
     val motion: DesignMotion,
 ) {
     val phantom get() = settings.family == ThemeFamily.Phantom
+
+    fun buttonShape(variant: Int = 0): Shape = if (phantom) shape(SurfaceKind.Control, variant) else CircleShape
 
     fun shape(kind: SurfaceKind, variant: Int = 0): Shape {
         if (!phantom) {
@@ -183,6 +187,13 @@ internal fun DesignTheme(settings: DesignSettings, font: FontFamily, content: @C
     val scheme = if (settings.dark || values.phantom) darkColorScheme() else lightColorScheme()
     val base = Typography()
     val headingWeight = if (values.phantom) FontWeight.Bold else FontWeight.SemiBold
+    val shapes = if (values.phantom) Shapes() else Shapes(
+        extraSmall = RoundedCornerShape(8.dp),
+        small = RoundedCornerShape(12.dp),
+        medium = RoundedCornerShape((settings.radius * .75f).dp),
+        large = RoundedCornerShape(settings.radius.dp),
+        extraLarge = RoundedCornerShape((settings.radius + 8).dp),
+    )
     val typography = base.copy(
         displayLarge = base.displayLarge.copy(fontFamily = font, fontWeight = headingWeight),
         displayMedium = base.displayMedium.copy(fontFamily = font, fontWeight = headingWeight),
@@ -209,6 +220,6 @@ internal fun DesignTheme(settings: DesignSettings, font: FontFamily, content: @C
             onPrimaryContainer = colors.ink, secondary = colors.muted, onSecondary = colors.canvas,
             tertiary = colors.ink, onTertiary = colors.canvas, surfaceTint = colors.accent,
             outline = colors.line, outlineVariant = colors.line, error = colors.error, scrim = colors.scrim,
-        ), typography = typography, content = content)
+        ), shapes = shapes, typography = typography, content = content)
     }
 }

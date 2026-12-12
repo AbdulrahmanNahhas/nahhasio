@@ -18,7 +18,7 @@ internal fun ViewerChip(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     style: ViewerChipStyle = ViewerChipStyle.Standard,
-    shape: Shape = if (style == ViewerChipStyle.Calendar) CircleShape else FilterChipDefaults.shape,
+    shape: Shape = CircleShape,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val palette = MaterialTheme.colorScheme
@@ -35,7 +35,7 @@ internal fun ViewerChip(
     }
     FilterChip(
         selected = selected, onClick = onClick, label = label, modifier = modifier,
-        enabled = enabled, shape = if (Design.current.phantom) Design.current.shape(SurfaceKind.Control) else shape,
+        enabled = enabled, shape = if (Design.current.phantom) Design.current.buttonShape() else shape,
         colors = colors, leadingIcon = leadingIcon,
         border = if (style == ViewerChipStyle.Calendar) null else FilterChipDefaults.filterChipBorder(enabled, selected),
     )

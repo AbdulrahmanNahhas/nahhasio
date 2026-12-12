@@ -14,9 +14,11 @@ internal enum class AppearanceTheme(val family: ThemeFamily, val dark: Boolean) 
     Light(ThemeFamily.Refined, false),
     Phantom(ThemeFamily.Phantom, true);
 
-    fun settings() = if (this == Light) {
-        DesignSettings(family = family, dark = dark, accent = Color(0xFF5C48B8))
-    } else DesignSettings(family = family, dark = dark)
+    fun settings() = when (this) {
+        Dark -> DesignSettings(family = family, dark = dark, accent = Color.White, radius = 24)
+        Light -> DesignSettings(family = family, dark = dark, accent = Color(0xFF4355C5), radius = 24)
+        Phantom -> DesignSettings(family = family, dark = dark)
+    }
 
     companion object {
         fun current(settings: DesignSettings): AppearanceTheme = when {

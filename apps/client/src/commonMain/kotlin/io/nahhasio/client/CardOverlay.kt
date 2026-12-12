@@ -1,6 +1,5 @@
 package io.nahhasio.client
 
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import io.nahhasio.client.ui.Design
 import io.nahhasio.client.ui.SurfaceKind
 import io.nahhasio.client.ui.ViewerGlyph
@@ -10,7 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.rememberScrollState
@@ -51,9 +49,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal data class CardLiftAction(
-    val label: String, val glyph: ViewerGlyph, val watched: Boolean, val invoke: (() -> Unit)?,
+    val label: String, val glyph: ViewerGlyph, val watched: Boolean,
+    val destructive: Boolean = false, val invoke: (() -> Unit)?,
 ) {
-    constructor(label: String, glyph: ViewerGlyph, invoke: (() -> Unit)?) : this(label, glyph, false, invoke)
+    constructor(label: String, glyph: ViewerGlyph, invoke: (() -> Unit)?) : this(label, glyph, false, invoke = invoke)
 }
 
 internal data class CardLift(
@@ -188,8 +187,8 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
             else -> false
         }
     }, contentAlignment = Alignment.Center) {
-        val rowHeight = if (maxHeight < 540.dp) 34.dp else 39.dp
-        val actionHeight = (rowHeight * options.size).coerceAtMost(maxHeight * .48f)
+        val rowHeight = if (maxHeight < 540.dp) 44.dp else 48.dp
+        val actionHeight = ((rowHeight + 1.dp) * options.size).coerceAtMost(maxHeight * .52f)
         val cardWidth = ((maxHeight - actionHeight - 132.dp).coerceAtLeast(36.dp) * lift.aspectRatio)
             .coerceAtMost(lift.maxWidth)
             .coerceAtMost((maxWidth - 36.dp).coerceAtLeast(70.dp))
@@ -248,16 +247,15 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (lift.details.isNotBlank()) Text(lift.details, style = MaterialTheme.typography.bodyMedium,
                     color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val shape = if (design.phantom) design.shape(SurfaceKind.Overlay) else RoundedCornerShape(14.dp)
-                val frame = if (singleAction || options.isEmpty()) Modifier else Modifier.background(p.panel, shape)
-                    .border(1.dp, p.line.copy(alpha = .62f), shape).padding(horizontal = 12.dp, vertical = 10.dp)
-                Column(Modifier.widthIn(max = 300.dp).fillMaxWidth().graphicsLayer {
+                val shape = if (design.phantom) design.shape(SurfaceKind.Overlay) else RoundedCornerShape(24.dp)
+                Column(Modifier.widthIn(max = 340.dp).fillMaxWidth().graphicsLayer {
                     val reveal = details.value
                     scaleX = .96f + .04f * reveal
                     scaleY = scaleX
                     translationY = 6.dp.toPx() * (1f - reveal)
-                }.then(frame).heightIn(max = actionHeight).verticalScroll(rememberScrollState())) {
+                }.clip(shape).background(p.panel).heightIn(max = actionHeight).verticalScroll(rememberScrollState())) {
                     options.forEachIndexed { index, item ->
+                        if (index > 0) HorizontalDivider(color = p.line.copy(alpha = .38f))
                         val action = item.invoke
                         val focusModifier = focusOrder[index]?.let {
                             Modifier.focusRequester(it).onFocusChanged { state ->
@@ -280,27 +278,22 @@ private fun CardActionRow(item: CardLiftAction, height: Dp, modifier: Modifier, 
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
-    val pressed by interaction.collectIsPressedAsState()
     val highlighted = enabled && (focused || hovered)
-    val scale by androidx.compose.animation.core.animateFloatAsState(
-        if (pressed) design.motion.pressScale else 1f, tween(design.motion.feedback, easing = design.motion.curve),
-    )
     val color = when {
         !enabled -> p.muted.copy(alpha = .64f)
-        highlighted -> p.ink
-        else -> p.muted
+        item.destructive -> p.error
+        else -> p.ink
     }
     val fill by animateColorAsState(if (!highlighted) Color.Transparent
         else if (design.phantom) p.accent.copy(alpha = .16f) else p.raised)
-    val shape = if (design.phantom) design.shape(SurfaceKind.Control, 1) else RoundedCornerShape(8.dp)
-    Row(modifier.fillMaxWidth().height(height).graphicsLayer { scaleX = scale; scaleY = scale }
-        .clip(shape).background(fill)
+    Row(modifier.fillMaxWidth().heightIn(min = height).background(fill)
         .hoverable(interaction, enabled = enabled)
         .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = enabled, onClick = open)
-        .padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        .padding(horizontal = 18.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        ViewerIcon(if (item.watched) ViewerGlyph.Tick else item.glyph, if (highlighted) p.accent else color, Modifier.size(16.dp))
-        Text(item.label, color = color, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyLarge,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        ViewerIcon(if (item.watched) ViewerGlyph.Tick else item.glyph, color, Modifier.size(21.dp))
     }
 }

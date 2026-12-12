@@ -38,10 +38,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -191,7 +193,10 @@ internal fun WorkOverview(
     releases: (@Composable () -> Unit)?,
 ) {
     val moviesOnly = detail.installments.isNotEmpty() && detail.installments.all { it.kind == Installment.Kind.movie }
-    val art by rememberCatalogBitmap(detail.banner, 640, model, decodeImage)
+    if (layout.narrow) {
+        CompactWorkOverview(detail, film, layout, model, decodeImage, openGuide, openReleaseInfo, releases)
+        return
+    }
     val creditsAnchor = remember { BringIntoViewRequester() }
     val releasesAnchor = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
@@ -252,6 +257,95 @@ internal fun WorkOverview(
             Box(Modifier.bringIntoViewRequester(creditsAnchor)) { WorkCredits(detail, model, decodeImage, layout) }
         }
     }
+}
+
+@Composable
+private fun CompactWorkOverview(
+    detail: WorkDetail, film: Installment?, layout: ViewerLayout, model: ViewerViewModel,
+    decodeImage: (ByteArray) -> ImageBitmap?, openGuide: () -> Unit, openReleaseInfo: () -> Unit,
+    releases: (@Composable () -> Unit)?,
+) {
+    val p = Design.current.colors
+    val summary = detail.summary.trim().ifBlank { film?.summary.orEmpty().trim() }
+    var expanded by remember(detail.id) { mutableStateOf(false) }
+    var truncated by remember(detail.id, summary) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = layout.gutter).padding(top = 12.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (summary.isNotBlank()) {
+            Column {
+                Text(summary, color = p.ink, style = MaterialTheme.typography.bodyLarge,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!expanded) truncated = it.hasVisualOverflow })
+                if (truncated || expanded) {
+                    TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text(if (expanded) "عرض أقل" else "عرض المزيد", color = p.muted)
+                    }
+                }
+            }
+        }
+        WorkCredits(detail, model, decodeImage, layout)
+        CompactWorkTrailers(detail, model, decodeImage, layout)
+        if (releases != null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { releases() }
+        Column {
+            Text("تفاصيل العمل", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            val countries = detail.countries.map { it.labelAr.ifBlank { it.labelEn } }.filter(String::isNotBlank).distinct()
+            val facts = workMetadataFacts(detail) + listOfNotNull(
+                countries.takeIf { it.isNotEmpty() }?.let { "البلدان" to it.joinToString("، ") },
+            )
+            for ((label, value) in facts) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(label, Modifier.weight(1f), color = p.muted, style = MaterialTheme.typography.bodyMedium)
+                    Text("⁨$value⁩", Modifier.weight(1f), color = p.ink, style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.End)
+                }
+                ViewerDivider(color = p.line.copy(alpha = .46f))
+            }
+            WorkSectionLink("دليل الوالدين", ViewerGlyph.Info, open = openGuide)
+            if (film != null) WorkSectionLink("تفاصيل الإصدار", ViewerGlyph.Layers, open = openReleaseInfo)
+        }
+        if (detail.planets.isNotEmpty()) ViewerShelf("الكواكب", layout, inset = 0.dp) {
+            items(detail.planets, key = { it.id }) { planet ->
+                val route = ViewerRoute.Detail.of(ViewerDetail.Planet, planet.id, planet.nameAr)
+                val cover by rememberCatalogBitmapId(planet.artworkId, 640, model, decodeImage)
+                PlanetCard(planet.nameAr, planet.icon, planet.primaryColor, planet.secondaryColor, cover,
+                    Modifier.width(220.dp), planetId = planet.id) { route?.let(model::navigate) }
+            }
+        }
+        WorkLinks(detail, model, relatedOnly = true)
+    }
+}
+
+@Composable
+private fun CompactWorkTrailers(
+    detail: WorkDetail, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, layout: ViewerLayout,
+) {
+    val trailers = detail.trailers.orEmpty().distinctBy { it.id }
+    if (trailers.isEmpty()) return
+    val uri = LocalUriHandler.current
+    val design = Design.current
+    var failed by remember(detail.id) { mutableStateOf(false) }
+    ViewerShelf("الإعلانات التشويقية", layout, open = { model.openWorkClips(detail) }, inset = 0.dp) {
+        items(trailers, key = { it.id }) { trailer ->
+            Column(Modifier.width(200.dp)
+                .clip(design.shape(SurfaceKind.Card))
+                .clickable(enabled = youtubeVideoId.matches(trailer.youtubeVideoId), onClickLabel = "فتح في يوتيوب") {
+                    failed = runCatching { uri.openUri("https://www.youtube.com/watch?v=${trailer.youtubeVideoId}") }.isFailure
+                }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(design.shape(SurfaceKind.Media)),
+                    contentAlignment = Alignment.Center) {
+                    CatalogArtwork(detail.banner ?: detail.poster, 480, Modifier.matchParentSize(), model, decodeImage, rounded = false)
+                    Surface(shape = CircleShape, color = design.colors.canvas.copy(alpha = .88f)) {
+                        Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                            ViewerIcon(ViewerGlyph.FilledPlay, design.colors.ink, Modifier.size(18.dp))
+                        }
+                    }
+                }
+                Text("⁨${trailer.title}⁩", Modifier.padding(horizontal = 4.dp), maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+    if (failed) Status("تعذّر فتح الرابط.", error = true)
 }
 
 @Composable
@@ -353,7 +447,7 @@ private fun WorkCredits(detail: WorkDetail, model: ViewerViewModel, decodeImage:
     }
     if (credits.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ViewerDivider()
+        if (!layout.narrow) ViewerDivider()
         ViewerShelf("الاستوديوهات والأشخاص", layout, inset = 0.dp, gap = 17.dp) {
             items(credits, key = { "${it.first().kind}:${it.first().id}" }) { roles ->
                 val entity = roles.first()
@@ -363,8 +457,14 @@ private fun WorkCredits(detail: WorkDetail, model: ViewerViewModel, decodeImage:
                 val artwork = (images.find { it.role.value == if (studio) "logo" else "profile" } ?: images.firstOrNull())
                 val bitmap by rememberCatalogBitmapId(artwork?.id, 320, model, decodeImage)
                 val roleLabels = roles.map { it.roleLabelAr.ifBlank { it.roleLabelEn.ifBlank { it.role } } }.distinct().joinToString("، ")
+                val width = when {
+                    layout.narrow && studio -> 144.dp
+                    layout.narrow -> 115.dp
+                    studio -> 220.dp
+                    else -> 176.dp
+                }
                 EntityCard(entity.name, if (studio) EntityCardKind.Studio else EntityCardKind.Person, bitmap,
-                    route?.let { { model.navigate(it) } }, Modifier.width(if (studio) 220.dp else 176.dp), details = roleLabels, entityId = entity.id) {
+                    route?.let { { model.navigate(it) } }, Modifier.width(width), details = roleLabels, entityId = entity.id) {
                     Text(roleLabels,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                     val languages = roles.flatMap { it.languages.orEmpty() }.distinct().map(::workLanguage)

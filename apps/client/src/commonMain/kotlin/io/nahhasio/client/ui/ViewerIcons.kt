@@ -8,13 +8,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
 internal enum class ViewerGlyph { Home, Browse, Search, Account, Back, Chevron, Mail, Server, Lock, Check, Calendar, Orbit, Episodes, Music, Studio, Award, People, Download,
     Poster, Banner, Type, Table, Reset, Close, Settings, More, Layers, Plus, Play, Pause, Forward, Info, Star, Bookmark, Eye,
-    Heart, External, Link, Chat, Sort, FilledPlay, Tick, Swords, Book, Warning, Note, Clock, Upload, Artwork }
+    Heart, External, Link, Chat, Sort, FilledPlay, Tick, Swords, Book, Warning, Note, Clock, Upload, Artwork, FilledBookmark, FilledStar }
 
 @Composable
 internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = Modifier.size(20.dp)) {
@@ -105,10 +106,16 @@ internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = M
             ViewerGlyph.Pause -> { line(9, 5, 9, 19); line(15, 5, 15, 19) }
             ViewerGlyph.Forward -> { line(15, 6, 9, 12); line(9, 12, 15, 18) }
             ViewerGlyph.Info -> { circle(12, 12, 9f); line(12, 11, 12, 16); circle(12, 7, .55f) }
-            ViewerGlyph.Star -> {
+            ViewerGlyph.Star, ViewerGlyph.FilledStar -> {
                 val points = listOf(p(12, 3), p(15, 9), p(21, 10), p(17, 15), p(18, 21),
                     p(12, 18), p(6, 21), p(7, 15), p(3, 10), p(9, 9), p(12, 3))
-                points.zipWithNext { a, b -> drawLine(color, a, b, stroke, StrokeCap.Round) }
+                if (glyph == ViewerGlyph.FilledStar) {
+                    drawPath(Path().apply {
+                        moveTo(points.first().x, points.first().y)
+                        points.drop(1).forEach { lineTo(it.x, it.y) }
+                        close()
+                    }, color)
+                } else points.zipWithNext { a, b -> drawLine(color, a, b, stroke, StrokeCap.Round) }
             }
             ViewerGlyph.Close -> { line(6, 6, 18, 18); line(6, 18, 18, 6) }
             ViewerGlyph.Settings -> {
@@ -141,6 +148,14 @@ internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = M
                 line(7, 4, 17, 4); line(17, 4, 17, 20); line(17, 20, 12, 16)
                 line(12, 16, 7, 20); line(7, 20, 7, 4)
             }
+            ViewerGlyph.FilledBookmark -> drawPath(Path().apply {
+                moveTo(7 * unit, 4 * unit)
+                lineTo(17 * unit, 4 * unit)
+                lineTo(17 * unit, 20 * unit)
+                lineTo(12 * unit, 16 * unit)
+                lineTo(7 * unit, 20 * unit)
+                close()
+            }, color)
             ViewerGlyph.Eye -> {
                 drawArc(color, 200f, 140f, false, p(2, 6), Size(20 * unit, 12 * unit), style = Stroke(stroke))
                 drawArc(color, 20f, 140f, false, p(2, 6), Size(20 * unit, 12 * unit), style = Stroke(stroke))

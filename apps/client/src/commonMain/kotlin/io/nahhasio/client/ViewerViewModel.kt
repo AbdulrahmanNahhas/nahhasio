@@ -292,7 +292,19 @@ internal class ViewerViewModel(
         }
     }
 
-    fun saveWorkToDevice(workId: String) {
+    suspend fun hasWorkDeviceCopy(workId: String): Boolean {
+        val store = offlineLibrary ?: return false
+        val scope = session?.accountScope ?: return false
+        return try {
+            store.load(scope, workId)?.entry?.availableOffline == true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun saveWorkToDevice(workId: String, onSaved: () -> Unit = {}) {
         val store = offlineLibrary ?: return
         val owner = session ?: return
         val scope = owner.accountScope ?: return
@@ -306,7 +318,8 @@ internal class ViewerViewModel(
             val entry = SavedWorkEntry(work.id, work.displayTitle(), work.canonicalTitle, offlineTime() + offlineAuthorizationSeconds)
             val snapshot = SavedWork(work, viewing, entry, poster, previous?.pending.orEmpty())
             store.write(scope, previous, snapshot)
-            mutableState.update { it.copy(deviceSaved = null, offlineNotice = "حُفظ العمل على هذا الجهاز.") }
+            mutableState.update { it.copy(deviceSaved = null) }
+            onSaved()
         }
     }
 

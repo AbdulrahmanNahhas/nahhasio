@@ -63,4 +63,36 @@ class ViewerApiTest {
 
     private fun fixtureLibrary() =
         SavedLibrary("https://library.test", "Fixture", "00000000-0000-4000-8000-000000000001")
+
+    @Test
+    fun artworkRequestsUseSupportedServerVariants() = runBlocking {
+        val library = fixtureLibrary()
+        val widths = mutableListOf<String?>()
+        val id = "97100000-0000-4000-8000-000000000001"
+        val client = HttpClient(MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/server/info" -> respond("""{"product":"nahhasio","name":"Fixture","version":"0.2.0","apiVersion":1,
+                    "serverId":"${library.serverId}","capabilities":{"artworkVariants":true}}""")
+                "/api/v1/auth/login" -> respond("""{"token":"fixture-token","expiresAt":"2099-01-01T00:00:00Z",
+                    "user":{"id":"fixture","name":"Fixture","email":"fixture@example.test","role":"admin",
+                    "accountId":"${library.serverId}","kind":"admin","avatarKey":"","bio":"","isAdmin":true,
+                    "updatedAt":"2026-12-06T00:00:00Z"}}""")
+                "/api/v1/artwork/$id" -> {
+                    widths += request.url.parameters["width"]
+                    respond("image")
+                }
+                else -> error("Unexpected request: ${request.url.encodedPath}")
+            }
+        }) { followRedirects = false }
+        val api = ViewerApi(library, client)
+        try {
+            api.login("fixture@example.test", "fixture-password")
+            for (width in listOf(0, 240, 480, 960, 1920)) {
+                assertEquals("image", api.artwork(id, width)?.decodeToString())
+            }
+            assertEquals(listOf<String?>("0", "320", "640", "1280", "1920"), widths)
+        } finally {
+            api.close()
+        }
+    }
 }

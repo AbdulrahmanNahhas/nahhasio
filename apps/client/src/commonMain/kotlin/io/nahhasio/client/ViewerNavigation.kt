@@ -7,7 +7,6 @@ import io.nahhasio.client.ui.Design
 import io.nahhasio.client.ui.SurfaceKind
 
 import io.nahhasio.client.ui.ViewerDialog
-import io.nahhasio.client.ui.ViewerDialogFrame
 import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
@@ -93,7 +92,8 @@ internal fun ViewerNavigation(
         Box {
             NavButton(viewer.ifBlank { "الحساب" }, ViewerGlyph.Account, account, { account = !account },
                 rail = !bottom, labels = labels, avatar = true)
-            ViewerAccountMenu(account, viewer, { account = false }, openPage) { account = false; model.logout() }
+            ViewerAccountMenu(account, viewer, { account = false }, openPage,
+                logout = { account = false; model.logout() })
         }
     }
     if (bottom) {
@@ -136,43 +136,61 @@ internal fun ViewerNavigation(
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 internal fun ViewerAccountMenu(
     open: Boolean, viewer: String, dismiss: () -> Unit, openPage: (ViewerDestination) -> Unit, logout: () -> Unit,
+    compact: Boolean = false,
 ) {
     if (!open) return
-    ViewerDialog(onDismissRequest = dismiss, usePlatformDefaultWidth = true) {
-        ViewerDialogFrame(Modifier.widthIn(max = 370.dp).fillMaxWidth()) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    AccountAvatar(Modifier.size(48.dp).clip(CircleShape)
-                        .clickable(role = Role.Button, onClickLabel = "فتح الملف الشخصي") { openPage(ViewerDestination.Profile) })
+    val design = Design.current
+    val p = design.colors
+    val menu: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clip(design.buttonShape()).clickable(role = Role.Button,
+                    onClickLabel = "فتح الملف الشخصي") { openPage(ViewerDestination.Profile) }.padding(9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AccountAvatar(Modifier.size(40.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("حساب المكتبة", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium)
-                        Text("⁨${viewer.ifBlank { "الحساب" }}⁩", maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleLarge)
+                        Text("⁨${viewer.ifBlank { "الحساب" }}⁩", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium)
+                        Text("ملفي الشخصي", color = p.muted, style = MaterialTheme.typography.labelMedium)
                     }
-                    WorkIconButton("إغلاق الحساب", ViewerGlyph.Close, dismiss, Modifier.size(36.dp))
+                    ViewerIcon(ViewerGlyph.Forward, p.muted, Modifier.size(16.dp))
                 }
-                viewerAccountDestinations.chunked(2).forEach { pages ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pages.forEach { page ->
-                            AccountAction(page.label, page.glyph, { openPage(page) }, Modifier.weight(1f))
-                        }
-                    }
+                if (!compact) IconButton(dismiss, Modifier.semantics { contentDescription = "إغلاق الحساب" }) {
+                    ViewerIcon(ViewerGlyph.Close, p.muted)
                 }
-                ViewerDivider(color = Design.current.colors.line.copy(alpha = .55f))
-                AccountAction("تسجيل الخروج", ViewerGlyph.Forward, logout, destructive = true)
             }
+            ViewerDivider(Modifier.padding(vertical = 5.dp), color = p.line.copy(alpha = .46f))
+            if (compact) {
+                val calendar = ViewerDestination.Calendar
+                AccountAction(calendar.label, calendar.glyph, { openPage(calendar) })
+            }
+            for (page in viewerAccountDestinations) {
+                if (page != ViewerDestination.Profile) AccountAction(page.label, page.glyph, { openPage(page) })
+            }
+            ViewerDivider(Modifier.padding(vertical = 5.dp), color = p.line.copy(alpha = .46f))
+            AccountAction("تسجيل الخروج", ViewerGlyph.Forward, logout, destructive = true)
+        }
+    }
+    if (compact) {
+        ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), containerColor = p.panel, contentColor = p.ink,
+            tonalElevation = 0.dp) { menu() }
+    } else {
+        ViewerDialog(onDismissRequest = dismiss) {
+            Surface(Modifier.widthIn(max = 330.dp).fillMaxWidth(.90f), shape = design.shape(SurfaceKind.Overlay),
+                color = p.panel, contentColor = p.ink) { menu() }
         }
     }
 }
 
 @Composable
 private fun AccountAction(
-    label: String, glyph: ViewerGlyph, open: () -> Unit, modifier: Modifier = Modifier, destructive: Boolean = false,
+    label: String, glyph: ViewerGlyph, open: () -> Unit, destructive: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -182,17 +200,17 @@ private fun AccountAction(
     val color = if (destructive) p.error else p.ink
     val tint by animateColorAsState(when {
         hovered || focused -> if (destructive) p.error.copy(alpha = .14f) else p.raised
-        destructive -> Color.Transparent
-        else -> p.canvas
+        else -> Color.Transparent
     })
-    Row(modifier.fillMaxWidth().heightIn(min = 50.dp).viewerButtonMotion(interaction)
-        .clip(design.shape(SurfaceKind.Control, 1))
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+        .clip(design.buttonShape(1))
         .background(tint).pointerHoverIcon(PointerIcon.Hand).hoverable(interaction)
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = open)
         .padding(horizontal = 13.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
         ViewerIcon(glyph, color, Modifier.size(19.dp))
         Text(label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyMedium)
+        if (!destructive) ViewerIcon(ViewerGlyph.Forward, p.muted, Modifier.size(15.dp))
     }
 }
 

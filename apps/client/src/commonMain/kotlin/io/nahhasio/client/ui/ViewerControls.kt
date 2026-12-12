@@ -67,9 +67,15 @@ internal fun ViewerPanelDialog(
 }
 
 @Composable
-internal fun ViewerDialogFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun ViewerDialogFrame(
+    modifier: Modifier = Modifier, fullScreen: Boolean = false, content: @Composable () -> Unit,
+) {
     val design = Design.current
     val p = design.colors
+    if (fullScreen) {
+        Surface(modifier, color = p.panel, contentColor = p.ink, content = content)
+        return
+    }
     val shape = design.shape(SurfaceKind.Overlay)
     Box(modifier, propagateMinConstraints = true) {
         if (design.phantom) {
@@ -85,7 +91,7 @@ internal fun ViewerDialogFrame(modifier: Modifier = Modifier, content: @Composab
 internal fun ViewerPill(
     onClick: () -> Unit, modifier: Modifier = Modifier, glass: HazeState? = null, content: @Composable RowScope.() -> Unit,
 ) {
-    val shape = Design.current.shape(SurfaceKind.Control)
+    val shape = Design.current.buttonShape()
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
@@ -137,7 +143,7 @@ internal fun BrowseToolbarButton(
     val design = Design.current
     val p = design.colors
     val bg by animateColorAsState(if (hover || focus || expanded) p.raised else p.panel)
-    val shape = design.shape(SurfaceKind.Control, if (trailing != null) 0 else 1)
+    val shape = design.buttonShape(if (trailing != null) 0 else 1)
     Row(modifier.heightIn(min = ViewerSurfaceTokens.touchTarget).clip(shape).background(bg)
         .then(if (focus || expanded) Modifier.border(1.dp, p.accent.copy(alpha = .7f), shape) else Modifier)
         .hoverable(source).pointerHoverIcon(PointerIcon.Hand)

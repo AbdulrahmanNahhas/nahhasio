@@ -54,7 +54,7 @@ internal fun ViewerAction(
         onClick = onClick,
         modifier = if (loading) modifier.semantics { stateDescription = "جارٍ التنفيذ" } else modifier,
         enabled = interactive,
-        shape = if (useThemeShape && Design.current.phantom) Design.current.shape(SurfaceKind.Control) else shape ?: defaultShape,
+        shape = if (useThemeShape) Design.current.buttonShape() else shape ?: defaultShape,
         colors = colors,
         elevation = elevation,
         border = border ?: if (style == ViewerActionStyle.Outlined) ButtonDefaults.outlinedButtonBorder(interactive) else null,

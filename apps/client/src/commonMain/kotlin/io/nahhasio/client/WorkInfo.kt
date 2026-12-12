@@ -163,6 +163,7 @@ internal fun WorkInfoDialog(
         else -> 510.dp
     }
     val viewport = LocalWindowInfo.current.containerSize
+    val fullScreen = with(LocalDensity.current) { viewport.width.toDp() < 600.dp }
     val width = with(LocalDensity.current) { (viewport.width.toDp() - 36.dp).coerceIn(220.dp, maxWidth) }
     val height = with(LocalDensity.current) { (viewport.height.toDp() - 40.dp).coerceAtLeast(190.dp) }
     ViewerDialog(onDismissRequest = dismiss) {
@@ -173,12 +174,13 @@ internal fun WorkInfoDialog(
             val scroll = rememberScrollState()
             val scope = rememberCoroutineScope()
             LaunchedEffect(closeFocus) { closeFocus.requestFocus() }
-            ViewerDialogFrame(Modifier.width(width).heightIn(max = height).onPreviewKeyEvent {
+            val frame = if (fullScreen) Modifier.fillMaxSize() else Modifier.width(width).heightIn(max = height)
+            ViewerDialogFrame(frame.onPreviewKeyEvent {
                 if (it.key != Key.Escape) false else {
                     if (it.type == KeyEventType.KeyDown) dismiss()
                     true
                 }
-            }) {
+            }, fullScreen = fullScreen) {
                 Column {
                     Row(Modifier.fillMaxWidth().padding(start = 26.dp, end = 19.dp, top = 14.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -273,8 +275,7 @@ private fun MetadataHeading(title: String, icon: ViewerGlyph) {
     }
 }
 
-@Composable
-private fun WorkMetadata(detail: WorkDetail, model: ViewerViewModel) {
+internal fun workMetadataFacts(detail: WorkDetail): List<Pair<String, String>> {
     val dates = detail.installments.mapNotNull { it.releaseDate }.sorted()
     val first = dates.firstOrNull()
     val latest = dates.lastOrNull()?.takeUnless { it == first }
@@ -286,7 +287,7 @@ private fun WorkMetadata(detail: WorkDetail, model: ViewerViewModel) {
         detail.installments.any { it.status == Installment.Status.announced } -> "announced"
         else -> single?.status?.value
     }
-    val facts = listOfNotNull(
+    return listOfNotNull(
         (first?.replace('-', '/') ?: detail.releaseYear?.toString())?.let { "أول إصدار" to it },
         latest?.let { "آخر إصدار مسجّل" to it.replace('-', '/') },
         "نوع العمل" to workFormat(detail), statusLabel(status)?.let { "الحالة" to it },
@@ -297,10 +298,14 @@ private fun WorkMetadata(detail: WorkDetail, model: ViewerViewModel) {
         detail.episodeCount.takeIf { it > 0 }?.let { "عدد الحلقات" to it.toString() },
         single?.runtimeMinutes?.let { (if (single.kind == Installment.Kind.season) "مدة الحلقة" else "مدة العرض") to "⁦$it⁩ دقيقة" },
     )
+}
+
+@Composable
+private fun WorkMetadata(detail: WorkDetail, model: ViewerViewModel) {
     MetadataHeading("بيانات الإصدار", ViewerGlyph.Episodes)
     Surface(shape = Design.current.shape(SurfaceKind.Card, 1),
         color = Design.current.colors.raised.copy(alpha = .52f)) {
-        Box(Modifier.fillMaxWidth().padding(14.dp)) { WorkFactGrid(facts, 4) }
+        Box(Modifier.fillMaxWidth().padding(14.dp)) { WorkFactGrid(workMetadataFacts(detail), 4) }
     }
     val trivia = detail.trivia.map(String::trim).filter(String::isNotBlank).distinct()
     if (trivia.isNotEmpty()) {

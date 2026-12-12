@@ -1,5 +1,8 @@
 package io.nahhasio.client
 
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+
 import io.nahhasio.client.ui.ViewerField
 import io.nahhasio.client.ui.ViewerFieldStyle
 import io.nahhasio.client.ui.Design
@@ -103,8 +106,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import io.nahhasio.client.api.model.Artwork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -169,13 +170,12 @@ private fun ViewerContents(
     LaunchedEffect(state.entityWorks?.id, state.entityWorks?.kind, state.entityWorks?.sort, state.entityWorks?.includeHidden) {
         entityWorksGrid.requestScrollToItem(0)
     }
-    val discoveryGrid = when {
-        state.destination == ViewerDestination.Episodes -> episodesGrid
-        state.destination == ViewerDestination.Planets -> if (state.route is ViewerRoute.Detail) entityWorksGrid else planetsGrid
-        EntityDirectory.forPage(state.destination) == null -> null
-        state.route is ViewerRoute.Detail -> entityWorksGrid
-        state.destination == ViewerDestination.Studios -> studiosGrid
-        else -> peopleGrid
+    val discoveryGrid = when (state.destination) {
+        ViewerDestination.Episodes -> episodesGrid
+        ViewerDestination.Planets -> planetsGrid
+        ViewerDestination.Studios -> studiosGrid
+        ViewerDestination.People -> peopleGrid
+        else -> null
     }
     val homeList = rememberLazyListState()
     var query by remember { mutableStateOf(state.browse.query) }
@@ -200,7 +200,7 @@ private fun ViewerContents(
     if (state.playback != null && player != null) {
         val playback = state.playback
         val workId = state.work?.id
-        val discussion: (@Composable () -> Unit)? = workId?.let { id -> { WorkDiscussion(id, state, model) } }
+        val discussion: (@Composable () -> Unit)? = workId?.let { id -> { WorkDiscussion(id, state, model, decodeImage) } }
         val subtitles = remember(playback) { model.playerSubtitleContext(playback) }
         CompositionLocalProvider(LocalPlayerDiscussion provides discussion, LocalPlayerSubtitleContext provides subtitles) {
             player(playback, state.playbackStart, { position, duration -> model.reportPlayback(playback, position, duration) }, model::back)
@@ -252,17 +252,19 @@ private fun ViewerContents(
                 settingsOpen || state.work != null || state.route is ViewerRoute.Detail,
             )
             val bottom = chrome == ViewerChrome.Dock
-            val haze = if (bottom) rememberHazeState() else null
+            val floating = bottom && !Design.current.phantom
+            val haze = if (floating) rememberHazeState() else null
             BoxWithConstraints(
                 Modifier.fillMaxSize().padding(
                     start = if (chrome == ViewerChrome.Rail) viewerRailWidth + 1.dp else 0.dp,
+                    bottom = if (bottom && !floating) viewerDockHeight else 0.dp,
                 ).then(if (haze != null) Modifier.hazeSource(haze) else Modifier),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 val layout = ViewerLayout(maxWidth, maxHeight)
                 CompositionLocalProvider(
                     LocalViewerKeyboardNavigation provides keyboardNavigation,
-                    LocalFloatingBarClearance provides if (bottom) floatingBarClearance else 0.dp,
+                    LocalFloatingBarClearance provides if (floating) floatingBarClearance else 0.dp,
                     LocalOpenArtworkStudio provides openStudio,
                     LocalContextEditor provides openContext,
                     LocalOpenEpisodeArtwork provides if (openStudio == null) null else { target ->
@@ -302,7 +304,8 @@ private fun ViewerContents(
                         AwardsPage(state, model, layout, if (state.route is ViewerRoute.Detail) awardArchiveGrid else awardsGrid, decodeImage)
                     } else {
                         Catalog(state, model, decodeImage, layout, player != null,
-                            grid, discoveryGrid, calendarGrid, calendarDisplay, { calendarDisplay = it },
+                            grid, if (state.route is ViewerRoute.Detail && discoveryGrid != null) entityWorksGrid else discoveryGrid,
+                            calendarGrid, calendarDisplay, { calendarDisplay = it },
                             homeList, if (state.work?.showReleases == true) releaseList else workList, episodeList,
                             query, { query = it.take(100) }, searchFocus,
                             returnFocus, { returnFocus = it }, display, changeDisplay)

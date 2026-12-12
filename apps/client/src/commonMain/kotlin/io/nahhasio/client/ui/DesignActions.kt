@@ -1,7 +1,6 @@
 package io.nahhasio.client.ui
 
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -39,6 +38,7 @@ internal fun DesignAction(
     icon: ViewerGlyph? = null,
     iconOnly: Boolean = false,
     startAligned: Boolean = false,
+    overArtwork: Boolean = false,
 ) {
     val theme = Design.current
     val p = theme.colors
@@ -54,6 +54,7 @@ internal fun DesignAction(
             !isEnabled -> p.raised
             highlight || tone == ActionTone.Primary -> p.accent
             tone == ActionTone.Danger -> p.error
+            overArtwork && tone == ActionTone.Outline -> p.panel.copy(alpha = if (hovered || focused) .95f else .82f)
             tone == ActionTone.Secondary || hovered -> p.raised
             else -> Color.Transparent
         }, tween(motion.feedback, easing = motion.curve),
@@ -74,7 +75,7 @@ internal fun DesignAction(
         if (isEnabled && hovered && !pressed) motion.rotation * -.55f else 0f,
         tween(motion.feedback, easing = motion.curve),
     )
-    val shape = theme.shape(SurfaceKind.Control, if (tone == ActionTone.Secondary) 1 else 0)
+    val shape = theme.buttonShape(if (tone == ActionTone.Secondary || (overArtwork && tone == ActionTone.Outline)) 1 else 0)
     Box(
         modifier
             .heightIn(min = size.height.dp)
@@ -82,7 +83,7 @@ internal fun DesignAction(
             .graphicsLayer { scaleX = scale; scaleY = scale; rotationZ = tilt },
         propagateMinConstraints = true,
     ) {
-        if (theme.phantom && isEnabled && (highlight || tone == ActionTone.Primary)) {
+        if (theme.phantom && isEnabled && (highlight || (tone == ActionTone.Primary && !overArtwork))) {
             Box(Modifier.matchParentSize().offset(x = (-3).dp, y = 4.dp).background(Color(0xFFFFF8F3), shape))
         }
         UnstyledButton(
@@ -142,7 +143,7 @@ internal fun DesignBadge(text: String, emphasized: Boolean = false, modifier: Mo
     val theme = Design.current
     val colors = theme.colors
     Text(text, modifier.background(
-        if (emphasized) colors.accent else colors.raised, theme.shape(SurfaceKind.Control, 1),
+        if (emphasized) colors.accent else colors.raised, theme.buttonShape(1),
     ).padding(horizontal = 10.dp, vertical = 4.dp),
         color = if (emphasized) colors.onAccent else colors.ink, style = MaterialTheme.typography.labelMedium)
 }
@@ -161,7 +162,7 @@ internal fun CardCornerTag(
     accent: Color = color, content: @Composable RowScope.() -> Unit,
 ) {
     val design = Design.current
-    val shape = if (design.phantom) design.shape(SurfaceKind.Control, 1) else RoundedCornerShape(4.dp)
+    val shape = design.buttonShape(1)
     Row(modifier.clip(shape).background(fill).border(1.dp, accent.copy(alpha = .38f), shape)
         .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically, content = content)

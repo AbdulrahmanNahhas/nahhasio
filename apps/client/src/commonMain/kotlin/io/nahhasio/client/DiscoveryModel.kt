@@ -15,7 +15,11 @@ internal enum class EntityDirectory(
     fun options() = DirectoryOptions(role = defaultRole)
 
     companion object {
-        fun forPage(destination: ViewerDestination) = entries.firstOrNull { it.destination == destination }
+        fun forPage(destination: ViewerDestination) = when (destination) {
+            ViewerDestination.Studios -> Studios
+            ViewerDestination.People -> People
+            else -> null
+        }
     }
 }
 

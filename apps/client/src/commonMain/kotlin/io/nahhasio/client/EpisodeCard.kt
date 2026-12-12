@@ -243,6 +243,8 @@ private fun EpisodeCardFace(
         else -> Color.White.copy(alpha = .22f)
     })
     val shape = design.shape(SurfaceKind.Media, episodeSilhouette(details))
+    val topTag = if (design.phantom) Modifier.offset(y = (-2).dp) else Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+    val bottomTag = if (design.phantom) Modifier.offset(y = 2.dp) else Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
     BoxWithConstraints(modifier.aspectRatio(16f / 9f)) {
         val paired = details.badge != null
         val topWidth = maxWidth * (if (paired) .64f else .94f)
@@ -261,18 +263,18 @@ private fun EpisodeCardFace(
             }
         }
         if (details.metadata.isNotBlank() || details.airDate != null) {
-            EpisodeMark(details.metadata, Modifier.align(Alignment.TopStart).offset(y = (-2).dp).widthIn(max = topWidth),
+            EpisodeMark(details.metadata, Modifier.align(Alignment.TopStart).widthIn(max = topWidth).then(topTag),
                 if (details.metadata.isNotBlank()) ViewerGlyph.Episodes else ViewerGlyph.Calendar,
                 attached = details.airDate?.let { "⁦$it⁩" })
         }
         details.badge?.let {
-            EpisodeMark(it, Modifier.align(Alignment.TopEnd).offset(y = (-2).dp).widthIn(max = maxWidth * .35f))
+            EpisodeMark(it, Modifier.align(Alignment.TopEnd).widthIn(max = maxWidth * .35f).then(topTag))
         }
         if (details.watched && showWatchedBadge) {
-            EpisodeMark("تمّت المشاهدة", Modifier.align(Alignment.BottomStart).offset(y = 2.dp), ViewerGlyph.Tick,
+            EpisodeMark("تمّت المشاهدة", Modifier.align(Alignment.BottomStart).then(bottomTag), ViewerGlyph.Tick,
                 color = Color(0xFFAAE9CE), background = Color(0xF015382D))
         }
-        details.runtime?.let { EpisodeMark("⁦$it⁩ د", Modifier.align(Alignment.BottomEnd).offset(y = 2.dp)) }
+        details.runtime?.let { EpisodeMark("⁦$it⁩ د", Modifier.align(Alignment.BottomEnd).then(bottomTag)) }
         val playOpacity = animateFloatAsState(if (playHint) 1f else 0f, tween(design.motion.feedback))
         val playShape = if (design.phantom) design.shape(SurfaceKind.Control) else CircleShape
         Box(Modifier.align(Alignment.Center).size(45.dp).graphicsLayer {

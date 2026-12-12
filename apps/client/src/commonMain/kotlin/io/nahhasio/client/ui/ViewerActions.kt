@@ -72,7 +72,7 @@ internal fun WorkSectionLink(
         highlighted -> p.raised
         else -> p.canvas
     })
-    val shape = design.shape(SurfaceKind.Control, 1)
+    val shape = design.buttonShape(1)
     Surface(onClick = open, enabled = enabled, interactionSource = source, shape = shape,
         color = background, border = if (highlighted) BorderStroke(1.dp, p.accent.copy(alpha = .62f)) else null,
         modifier = modifier.fillMaxWidth().workFeedback(source, enabled)) {

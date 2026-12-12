@@ -1,10 +1,10 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ActionTone
 import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.DesignAction
 import io.nahhasio.client.ui.SurfaceKind
 
-import io.nahhasio.client.ui.ViewerAction
-import io.nahhasio.client.ui.ViewerActionStyle
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
 import io.nahhasio.client.ui.viewerButtonMotion
@@ -75,6 +75,8 @@ internal fun HomeHero(
     }
 
     val bg = MaterialTheme.colorScheme.background
+    val design = Design.current
+    val light = !design.settings.dark
     val inlineControls = layout.width < 850.dp
     val bottomInset = if (layout.narrow || layout.short) 18.dp else 32.dp
     val artHeight = when {
@@ -93,7 +95,8 @@ internal fun HomeHero(
             }
         }.onFocusChanged { focused = it.hasFocus }.focusGroup(),
         contentAlignment = Alignment.BottomStart) {
-        Crossfade(work, Modifier.matchParentSize(), animationSpec = tween(320), label = "Featured artwork") { feature ->
+        Crossfade(work, Modifier.matchParentSize(),
+            animationSpec = tween(if (design.settings.reducedMotion) 0 else 320), label = "Featured artwork") { feature ->
             Box(Modifier.fillMaxSize()) {
                 CatalogArtwork(feature.banner ?: feature.poster, if (layout.narrow) 640 else 1280,
                     Modifier.matchParentSize(), model, decodeImage, rounded = false)
@@ -101,7 +104,8 @@ internal fun HomeHero(
                     0f to Color.Transparent, .43f to bg.copy(alpha = .14f), 1f to bg.copy(alpha = .84f),
                 )))
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    0f to Color.Transparent, .40f to Color.Transparent, .76f to bg.copy(alpha = .60f), 1f to bg,
+                    0f to Color.Transparent, .40f to Color.Transparent,
+                    .76f to bg.copy(alpha = if (light) .88f else .60f), 1f to bg,
                 )))
             }
         }
@@ -137,34 +141,20 @@ internal fun HomeHero(
                     work.age.takeIf(String::isNotBlank)?.let { if (it == "all") "للجميع" else "⁦$it⁩" },
                 )
                 facts.forEach { fact ->
-                    Text(fact, color = Color(0xFFDCD9E2), style = MaterialTheme.typography.bodyMedium)
+                    Text(fact, color = if (light) design.colors.ink else Color(0xFFDCD9E2),
+                        style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (work.summary.isNotBlank()) Text(work.summary, style = MaterialTheme.typography.bodyLarge.copy(
                 lineHeight = if (layout.narrow || layout.short) 24.sp else 29.sp,
-            ), color = Color(0xFFF0EDF3), maxLines = if (layout.narrow || layout.short) 2 else 3,
+            ), color = if (light) design.colors.ink else Color(0xFFF0EDF3), maxLines = if (layout.narrow || layout.short) 2 else 3,
                 overflow = TextOverflow.Ellipsis)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 itemVerticalAlignment = Alignment.CenterVertically) {
-                val watch = remember { MutableInteractionSource() }
-                ViewerAction(onClick = { model.watchFeatured(work.id, canPlay) }, shape = CircleShape, interactionSource = watch,
-                    modifier = Modifier.heightIn(min = 45.dp).viewerButtonMotion(watch).pointerHoverIcon(PointerIcon.Hand),
-                    contentPadding = PaddingValues(horizontal = 17.dp, vertical = 7.dp)) {
-                    ViewerIcon(ViewerGlyph.FilledPlay, LocalContentColor.current, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("المشاهدة", fontWeight = FontWeight.SemiBold)
-                }
-                val info = remember { MutableInteractionSource() }
-                val infoHovered by info.collectIsHoveredAsState()
-                val infoFocused by info.collectIsFocusedAsState()
-                ViewerAction(style = ViewerActionStyle.Tonal, onClick = { model.openWork(work.id) }, shape = CircleShape, interactionSource = info,
-                    modifier = Modifier.heightIn(min = 45.dp).viewerButtonMotion(info).pointerHoverIcon(PointerIcon.Hand),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
-                    useThemeShape = false, containerColor = if (infoHovered || infoFocused) Color(0xE633292F) else Color(0x96201A20), contentColor = Color.White) {
-                    ViewerIcon(ViewerGlyph.Info, LocalContentColor.current, Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("التفاصيل", fontWeight = FontWeight.Medium)
-                }
+                DesignAction("المشاهدة", { model.watchFeatured(work.id, canPlay) },
+                    icon = ViewerGlyph.FilledPlay, overArtwork = true)
+                DesignAction("التفاصيل", { model.openWork(work.id) },
+                    tone = ActionTone.Outline, icon = ViewerGlyph.Info, overArtwork = true)
             }
             if (inlineControls && items.size > 1) HomeHeroControls(items, current, paused, { index = it }, { paused = !paused })
         }

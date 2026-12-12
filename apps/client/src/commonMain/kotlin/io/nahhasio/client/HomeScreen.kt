@@ -147,9 +147,6 @@ internal fun Home(
         if (feed != null) item(key = "home-discover") {
             HomeDirectoryLink(ViewerDestination.Calendar, layout, model, "تصفّح مواعيد الحلقات وإصدارات المكتبة")
         }
-        if (feed != null) item(key = "home-clips") {
-            HomeDirectoryLink(ViewerDestination.Trailers, layout, model, "شاهد الشارات والإعلانات التشويقية")
-        }
         if (state.busy && feed == null) item(key = "home-loading") {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = layout.gutter))
         }
@@ -223,7 +220,7 @@ private fun HomeEntityShelf(
             val bitmap by rememberCatalogBitmapId(entity.artworkId, entityArtworkWidth, model, decodeImage)
             val target = ViewerRoute.Detail.of(directory.detail, entity.value, entity.label)
             EntityCard(entity.label, directory.kind, bitmap, target?.let { { model.navigate(it) } },
-                Modifier.width(if (layout.narrow) 116.dp else 146.dp), details = "⁦${entity.count}⁩ عمل", entityId = entity.value)
+                Modifier.width(if (layout.narrow) 116.dp else 168.dp), details = "⁦${entity.count}⁩ عمل", entityId = entity.value)
         }
     }
 }

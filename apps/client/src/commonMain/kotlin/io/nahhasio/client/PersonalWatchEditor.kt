@@ -37,7 +37,7 @@ internal fun PersonalWorkCard(
         WorkPosterCard(entry.name, caption, poster, enabled = enabled, liftActions = buildList {
             add(CardLiftAction("فتح العمل", ViewerGlyph.Browse, open))
             manage?.let { add(CardLiftAction("إدارة المشاهدة", ViewerGlyph.Settings, it)) }
-            remove?.let { add(CardLiftAction("إزالة من المفضلة", ViewerGlyph.Heart, it)) }
+            remove?.let { add(CardLiftAction("إزالة من المفضلة", ViewerGlyph.Heart, watched = false, destructive = true, invoke = it)) }
         }, open = open)
         if (section == PersonalSection.Watched && entry.detail != null) {
             entry.createdAt?.take(10)?.let {

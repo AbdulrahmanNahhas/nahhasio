@@ -463,6 +463,8 @@ private fun statusTone(status: String) = when (status) {
 private fun CardArt(face: CardFace, modifier: Modifier = Modifier, emphasized: Boolean = false) {
     val design = Design.current
     val shape = design.shape(SurfaceKind.Card, face.variant)
+    val topTag = if (design.phantom) Modifier.offset(y = (-2).dp) else Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+    val bottomTag = if (design.phantom) Modifier.offset(y = 4.dp) else Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
     val watchTone = when (face.watch) {
         "watched" -> cardSuccess
         "in-progress" -> cardWarning
@@ -507,18 +509,18 @@ private fun CardArt(face: CardFace, modifier: Modifier = Modifier, emphasized: B
         }
         face.score?.let { score ->
             val tone = catalogScoreTone(score)
-            CardCornerTag(Modifier.align(Alignment.TopStart).offset(y = (-2).dp)
+            CardCornerTag(Modifier.align(Alignment.TopStart).then(topTag)
                 .semantics { contentDescription = "التقييم $score من 100" }, accent = tone) {
                 ViewerIcon(ViewerGlyph.Star, tone, Modifier.size(12.dp))
                 Text("$score", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             }
         }
-        if (face.privateWork) CardCornerTag(Modifier.align(Alignment.TopEnd).offset(y = (-2).dp)) {
+        if (face.privateWork) CardCornerTag(Modifier.align(Alignment.TopEnd).then(topTag)) {
             Text("خاص", color = Color.White, style = MaterialTheme.typography.labelSmall)
         }
         face.status?.let { status ->
             val tone = statusTone(status)
-            CardCornerTag(Modifier.align(Alignment.BottomStart).offset(y = 4.dp), accent = tone) {
+            CardCornerTag(Modifier.align(Alignment.BottomStart).then(bottomTag), accent = tone) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(tone))
                 Text(status, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
