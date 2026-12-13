@@ -4,7 +4,8 @@ use crate::auth::User;
 use axum::{
     Extension, Json,
     extract::{Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
+    response::IntoResponse,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -26,7 +27,8 @@ pub(super) async fn list(
     State(pool): State<PgPool>,
     Extension(user): Extension<User>,
     Query(input): Query<Input>,
-) -> ApiResult<Json<Value>> {
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
     let page = input.page.unwrap_or(1);
     let size = input.page_size.unwrap_or(36);
     let watched = input.watch_state.as_deref().unwrap_or("all");
@@ -76,7 +78,7 @@ select released.id,released.release_date,t.sort_title work_title,i.position inst
 order by released.release_date desc,t.sort_title,i.position,released.position,released.id limit $2 offset $3) entries),'[]'::jsonb),
 'total',(select count(*) {from} where {condition}),
 'page',{page},'pageSize',{size})"#,
-        item = home::viewing_item(true)
+        item = home::viewing_item(true, home::wants_watch_actions(&headers))
     );
     let response = sqlx::query_scalar::<_, SqlJson<Value>>(AssertSqlSafe(query))
         .bind(&user.id)
@@ -91,5 +93,5 @@ order by released.release_date desc,t.sort_title,i.position,released.position,re
         .fetch_one(&pool)
         .await?
         .0;
-    Ok(Json(response))
+    Ok(([(header::VARY, "Prefer")], Json(response)))
 }

@@ -77,17 +77,20 @@ impl Fixture {
 fn seed_until_stdin_closes(video: &Path) -> Result<()> {
     let fixture = Fixture::new(video)?;
     let (seed, id) = fixture.seed()?;
-    let index = seed
-        .files(&id)?
-        .into_iter()
-        .find(|file| file.path == "fixture/movie.mp4")
-        .ok_or_else(|| Error::Invalid("fixture video is missing".into()))?
-        .index;
+    let files = seed.files(&id)?;
+    let index = |name| {
+        files
+            .iter()
+            .find(|file| file.path == name)
+            .map(|file| file.index)
+            .ok_or_else(|| Error::Invalid("fixture video is missing".into()))
+    };
     println!(
-        "{} {} {}",
+        "{} {} {} {}",
         seed.listen_port()?,
         id.0.trim_start_matches("v2-"),
-        index
+        index("fixture/movie.mp4")?,
+        index("fixture/other.mp4")?,
     );
     std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink())?;
     Ok(())

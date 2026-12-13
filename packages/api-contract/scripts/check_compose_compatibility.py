@@ -82,7 +82,7 @@ def viewer_contract(document):
         schemas[name] = schema
         pending.update(set(references(schema)) - schemas.keys())
 
-    # 0.2.0 clients don't send this header. Installment banners remain opt-in.
+    # 0.2.0 clients don't send this header. The disposable fixture checks both shapes.
     parameters = paths["/api/v1/catalog/browse"]["get"]["parameters"]
     reviewed_header = {
         "name": "Prefer",
@@ -90,8 +90,16 @@ def viewer_contract(document):
         "description": "Send include=installment-banner to include banner in installment summaries.",
         "schema": {"type": "string"},
     }
-    if reviewed_header in parameters:
-        parameters.remove(reviewed_header)
+    matched_alias_header = {
+        **reviewed_header,
+        "description": "Send include=installment-banner for installment artwork or include=matched-alias for the alternate title that matched the query.",
+    }
+    for preference in (reviewed_header, matched_alias_header):
+        if preference in parameters:
+            parameters.remove(preference)
+    entry = schemas["CatalogEntry"]
+    if "matchedAlias" not in entry["required"]:
+        entry["properties"].pop("matchedAlias", None)
     # Compose requests facet counts/labels, not the opt-in directory timestamps.
     facet_parameters = paths["/api/v1/catalog/facets"]["get"]["parameters"]
     directory_sort = {
@@ -128,6 +136,22 @@ def viewer_contract(document):
         for field in fields:
             if field not in schema["required"]:
                 schema["properties"].pop(field, None)
+    watch_actions = {
+        "name": "Prefer", "in": "header",
+        "description": "Send include=watch-actions for optional watch action details.",
+        "schema": {"type": "string"},
+    }
+    for path in ("/api/v1/catalog/home", "/api/v1/catalog/episodes"):
+        operation = paths[path]["get"]
+        parameters = operation.get("parameters", [])
+        if watch_actions in parameters:
+            parameters.remove(watch_actions)
+            if not parameters:
+                del operation["parameters"]
+    viewing = schemas["HomeViewingItem"]
+    for field in ("hasLinkedFile", "startsNewSeason"):
+        if field not in viewing["required"]:
+            viewing["properties"].pop(field, None)
     installment = schemas["UpcomingInstallment"]
     for optional_addition in ("banner", "summary"):
         if optional_addition not in installment["required"]:

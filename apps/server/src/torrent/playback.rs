@@ -1,4 +1,4 @@
-//! One ephemeral transfer, bound to the exact authenticated catalog selection.
+//! Independent watch and download leases, bound to authenticated catalog selections.
 use super::{
     Failure, INVALID, NOT_FOUND, STALE, Scope, Search, Selection, Service, UNAVAILABLE, mapping,
     selected,
@@ -36,7 +36,14 @@ const BUSY: Failure = Failure(StatusCode::CONFLICT, "playback_busy");
 
 pub(super) fn routes(router: Router<Service>) -> Router<Service> {
     router
-        .route("/api/v1/works/{work}/torrent-playback", post(start))
+        .route(
+            "/api/v1/works/{work}/torrent-playback",
+            post(start).layer(Extension(Mode::Watch)),
+        )
+        .route(
+            "/api/v1/works/{work}/torrent-download",
+            post(start).layer(Extension(Mode::Download)),
+        )
         .route(
             "/api/v1/torrent-playback/{id}",
             get(status).put(renew).delete(close),
@@ -47,13 +54,35 @@ pub(super) fn routes(router: Router<Service>) -> Router<Service> {
 #[derive(Clone)]
 pub(super) struct Playback {
     cache: Option<Arc<Cache>>,
+    watch: Lane,
+    download: Lane,
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Watch,
+    Download,
+}
+
+#[derive(Clone)]
+struct Lane {
     slot: Arc<Mutex<Option<Arc<Lease>>>>,
     transfers: Arc<Semaphore>,
+}
+
+impl Lane {
+    fn new() -> Self {
+        Self {
+            slot: Arc::default(),
+            transfers: Arc::new(Semaphore::new(1)),
+        }
+    }
 }
 
 struct Cache {
     root: PathBuf,
     _lock: File,
+    reserved: Mutex<u64>,
     #[cfg(feature = "torrent-playback-fixtures")]
     fixture_peer: Option<u16>,
 }
@@ -96,11 +125,69 @@ impl Cache {
         Ok(Self {
             root,
             _lock: lock,
+            reserved: Mutex::new(0),
             #[cfg(feature = "torrent-playback-fixtures")]
             fixture_peer: std::env::var("NAHHASIO_TORRENT_FIXTURE_PEER")
                 .ok()
                 .and_then(|port| port.parse().ok()),
         })
+    }
+    // One retained swarm per server. Scope it to the authorized account and installment.
+    // Switching swarms evicts the peer cache; the device still keeps its verified prefix.
+    fn download_directory(&self, key: &str) -> std::io::Result<PathBuf> {
+        let path = self.root.join(format!("download-{key}"));
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let ours = name
+                .to_str()
+                .and_then(|name| name.strip_prefix("download-"))
+                .is_some_and(|suffix| {
+                    suffix.len() == 64 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+                });
+            if ours && entry.path() != path && entry.file_type()?.is_dir() {
+                fs::remove_dir_all(entry.path())?;
+            }
+        }
+        match fs::DirBuilder::new().mode(0o700).create(&path) {
+            Ok(()) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(error) => return Err(error),
+        }
+        let metadata = fs::symlink_metadata(&path)?;
+        if !metadata.is_dir()
+            || metadata.uid() != rustix::process::geteuid().as_raw()
+            || metadata.mode() & 0o077 != 0
+        {
+            return Err(std::io::Error::other("Invalid download cache"));
+        }
+        Ok(path)
+    }
+
+    fn reserve(self: &Arc<Self>, size: u64) -> Result<Reservation, &'static str> {
+        let mut reserved = self.reserved.lock().unwrap();
+        let capacity =
+            rustix::fs::statvfs(&self.root).map_err(|_| "temporary_storage_unavailable")?;
+        let free = capacity.f_bavail.saturating_mul(capacity.f_frsize);
+        if size > MAX_FILE || size > free.saturating_sub(FREE_RESERVE).saturating_sub(*reserved) {
+            return Err("temporary_storage_limit");
+        }
+        *reserved += size;
+        Ok(Reservation {
+            cache: self.clone(),
+            size,
+        })
+    }
+}
+
+struct Reservation {
+    cache: Arc<Cache>,
+    size: u64,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        *self.cache.reserved.lock().unwrap() -= self.size;
     }
 }
 
@@ -129,8 +216,15 @@ impl Playback {
         });
         Self {
             cache,
-            slot: Arc::default(),
-            transfers: Arc::new(Semaphore::new(1)),
+            watch: Lane::new(),
+            download: Lane::new(),
+        }
+    }
+
+    fn lane(&self, mode: Mode) -> &Lane {
+        match mode {
+            Mode::Watch => &self.watch,
+            Mode::Download => &self.download,
         }
     }
 
@@ -142,17 +236,20 @@ impl Playback {
     ) -> Result<Arc<Lease>, Failure> {
         let key = auth::bearer(headers).map_err(|_| NOT_FOUND)?;
         let digest: [u8; 32] = Sha256::digest(key.as_bytes()).into();
-        let lease = self
-            .slot
-            .lock()
-            .unwrap()
-            .as_ref()
-            .filter(|lease| {
-                lease.id == id
-                    && lease.scope.session == digest
-                    && lease.scope.account == viewer.account_id
+        let lease = [&self.watch, &self.download]
+            .into_iter()
+            .find_map(|lane| {
+                lane.slot
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .filter(|lease| {
+                        lease.id == id
+                            && lease.scope.session == digest
+                            && lease.scope.account == viewer.account_id
+                    })
+                    .cloned()
             })
-            .cloned()
             .ok_or(NOT_FOUND)?;
         if !lease.alive() {
             return Err(GONE);
@@ -162,7 +259,7 @@ impl Playback {
 
     fn release(&self, lease: &Arc<Lease>) {
         lease.stop();
-        let mut slot = self.slot.lock().unwrap();
+        let mut slot = self.lane(lease.mode).slot.lock().unwrap();
         if slot
             .as_ref()
             .is_some_and(|current| Arc::ptr_eq(current, lease))
@@ -173,6 +270,7 @@ impl Playback {
 }
 
 struct Lease {
+    mode: Mode,
     id: String,
     scope: Scope,
     mapping: Search,
@@ -223,8 +321,8 @@ struct Payload {
 struct Resources {
     _lease: PlaybackLease,
     _engine: Engine,
-    _directory: TempDir,
-    _cache: Arc<Cache>,
+    _directory: Option<TempDir>,
+    _reservation: Reservation,
     _permit: OwnedSemaphorePermit,
 }
 impl Drop for Payload {
@@ -254,6 +352,7 @@ fn reply(view: View) -> impl IntoResponse {
 async fn start(
     State(service): State<Service>,
     Extension(viewer): Extension<auth::User>,
+    Extension(mode): Extension<Mode>,
     Path(work): Path<String>,
     headers: HeaderMap,
     selection: Result<Json<Selection>, JsonRejection>,
@@ -277,6 +376,7 @@ async fn start(
             &scope,
             &current,
             &selection.source_id,
+            matches!(mode, Mode::Download),
             Instant::now(),
         )
         .ok_or(STALE)?;
@@ -286,28 +386,32 @@ async fn start(
         )
     };
     let cache = service.playback.cache.clone().ok_or(UNAVAILABLE)?;
-    let transfers = &service.playback.transfers;
+    let lane = service.playback.lane(mode);
+    let busy = || match mode {
+        Mode::Watch => BUSY,
+        Mode::Download => Failure(StatusCode::CONFLICT, "download_busy"),
+    };
+    let transfers = &lane.transfers;
     let permit = match transfers.clone().try_acquire_owned() {
         Ok(permit) => permit,
         Err(_) => {
-            if service
-                .playback
+            if lane
                 .slot
                 .lock()
                 .unwrap()
                 .as_ref()
                 .is_some_and(|previous| previous.alive())
             {
-                return Err(BUSY);
+                return Err(busy());
             }
             // A close acknowledgement revokes the old lease before native teardown finishes.
             // Wait briefly for that teardown, but never queue behind another live viewer.
-            let _waiting = service.requests.try_acquire().map_err(|_| BUSY)?;
+            let _waiting = service.requests.try_acquire().map_err(|_| busy())?;
             let permit =
                 tokio::time::timeout(Duration::from_secs(3), transfers.clone().acquire_owned())
                     .await
-                    .map_err(|_| BUSY)?
-                    .map_err(|_| BUSY)?;
+                    .map_err(|_| busy())?
+                    .map_err(|_| busy())?;
             let viewer = auth::playback_viewer(&service.pool, &key)
                 .await
                 .map_err(|_| GONE)?;
@@ -322,6 +426,7 @@ async fn start(
     let mut random = [0; 24];
     getrandom::fill(&mut random).map_err(|_| UNAVAILABLE)?;
     let lease = Arc::new(Lease {
+        mode,
         id: hex::encode(random),
         scope,
         mapping: current,
@@ -331,11 +436,11 @@ async fn start(
         phase: Mutex::new(Phase::Preparing),
     });
     {
-        let mut slot = service.playback.slot.lock().unwrap();
+        let mut slot = lane.slot.lock().unwrap();
         if slot.as_ref().is_some_and(|previous| {
             previous.alive() && !matches!(*previous.phase.lock().unwrap(), Phase::Failed(_))
         }) {
-            return Err(BUSY);
+            return Err(busy());
         }
         if let Some(previous) = slot.replace(lease.clone()) {
             previous.stop();
@@ -366,8 +471,22 @@ async fn supervise(
     index: Option<u32>,
 ) {
     let cancel = lease.cancel.clone();
-    let mut task =
-        tokio::task::spawn_blocking(move || prepare(cache, permit, &magnet, index, cancel));
+    let download_key = matches!(lease.mode, Mode::Download).then(|| {
+        hex::encode(Sha256::digest(format!(
+            "{}:{}:{}:{magnet}",
+            lease.scope.account, lease.scope.work, lease.scope.target.installment_id,
+        )))
+    });
+    let mut task = tokio::task::spawn_blocking(move || {
+        prepare(
+            cache,
+            permit,
+            &magnet,
+            index,
+            cancel,
+            download_key.as_deref(),
+        )
+    });
     let mut prepared = false;
     let mut timer = tokio::time::interval(Duration::from_secs(2));
     loop {
@@ -406,23 +525,44 @@ fn prepare(
     magnet: &str,
     index: Option<u32>,
     cancel: Cancellation,
+    download_key: Option<&str>,
+) -> Result<Payload, &'static str> {
+    let path = download_key
+        .map(|key| cache.download_directory(key))
+        .transpose()
+        .map_err(|_| "temporary_storage_unavailable")?;
+    prepare_in(cache, permit, magnet, index, cancel, path.as_deref())
+}
+
+fn prepare_in(
+    cache: Arc<Cache>,
+    permit: OwnedSemaphorePermit,
+    magnet: &str,
+    index: Option<u32>,
+    cancel: Cancellation,
+    retained: Option<&std::path::Path>,
 ) -> Result<Payload, &'static str> {
     const FAILED: &str = "transfer_unavailable";
-    let directory = tempfile::Builder::new()
-        .prefix(SCRATCH_PREFIX)
-        .rand_bytes(16)
-        .tempdir_in(&cache.root)
-        .map_err(|_| "temporary_storage_unavailable")?;
+    let directory = if retained.is_none() {
+        Some(
+            tempfile::Builder::new()
+                .prefix(SCRATCH_PREFIX)
+                .rand_bytes(16)
+                .tempdir_in(&cache.root)
+                .map_err(|_| "temporary_storage_unavailable")?,
+        )
+    } else {
+        None
+    };
+    let path = retained
+        .or_else(|| directory.as_ref().map(TempDir::path))
+        .unwrap();
     #[cfg(not(feature = "torrent-playback-fixtures"))]
     let policy = NetworkPolicy::PublicPeers;
     #[cfg(feature = "torrent-playback-fixtures")]
     let policy = NetworkPolicy::LoopbackOnly;
-    let engine = Engine::open_with_network(
-        directory.path().join("state"),
-        directory.path().join("data"),
-        policy,
-    )
-    .map_err(|_| FAILED)?;
+    let engine = Engine::open_with_network(path.join("state"), path.join("data"), policy)
+        .map_err(|_| FAILED)?;
     let id = engine
         .import_magnet(magnet.to_owned())
         .map_err(|_| FAILED)?;
@@ -441,7 +581,7 @@ fn prepare(
             _ => FAILED,
         })?;
     let mut videos = files
-        .into_iter()
+        .iter()
         .filter(|file| file.size > 0 && is_video(&file.path));
     let file = match index {
         Some(index) => videos
@@ -455,11 +595,34 @@ fn prepare(
             file
         }
     };
-    let capacity =
-        rustix::fs::statvfs(directory.path()).map_err(|_| "temporary_storage_unavailable")?;
-    let free = capacity.f_bavail.saturating_mul(capacity.f_frsize);
-    if file.size > MAX_FILE || file.size > free.saturating_sub(FREE_RESERVE) {
-        return Err("temporary_storage_limit");
+    let reservation = cache.reserve(file.size)?;
+    if let Some(retained) = retained {
+        // Persist the allocation before selecting a file. An oversized pack can still be
+        // downloaded one verified episode at a time without expanding the retained cache.
+        let ledger = retained.join("files.json");
+        let mut indices: Vec<u32> = match fs::read(&ledger) {
+            Ok(json) => serde_json::from_slice(&json).map_err(|_| FAILED)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(_) => return Err("temporary_storage_unavailable"),
+        };
+        if !indices.contains(&file.index) {
+            indices.push(file.index);
+            let total = files
+                .iter()
+                .filter(|entry| indices.contains(&entry.index))
+                .fold(0_u64, |sum, entry| sum.saturating_add(entry.size));
+            if total > MAX_FILE {
+                drop(reservation);
+                drop(engine);
+                return prepare_in(cache, permit, magnet, index, cancel, None);
+            }
+            let mut pending = tempfile::NamedTempFile::new_in(retained).map_err(|_| FAILED)?;
+            serde_json::to_writer(&mut pending, &indices).map_err(|_| FAILED)?;
+            pending.as_file().sync_all().map_err(|_| FAILED)?;
+            pending.persist(&ledger).map_err(|_| FAILED)?;
+        }
+        // Save metainfo before accepting bytes. The engine rehashes existing pieces on reopen.
+        engine.checkpoint_job(&id).map_err(|_| FAILED)?;
     }
     if cancel.is_cancelled() {
         return Err("playback_cancelled");
@@ -473,7 +636,7 @@ fn prepare(
         stream: Some(VerifiedStream::new(
             engine.clone(),
             id,
-            file,
+            file.clone(),
             cancel,
             2,
             std::env::var_os("NAHHASIO_TORRENT_TRACE_RANGES").is_some_and(|value| value == "1"),
@@ -482,7 +645,7 @@ fn prepare(
             _lease: lease,
             _engine: engine,
             _directory: directory,
-            _cache: cache,
+            _reservation: reservation,
             _permit: permit,
         }),
     })

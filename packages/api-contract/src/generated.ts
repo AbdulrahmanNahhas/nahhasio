@@ -207,6 +207,8 @@ export const HomeViewingItemSchema = z.strictObject({
   episodeTitle: z.string().nullable(),
   releaseDate: z.string().nullable(),
   artwork: ArtworkSchema.nullable(),
+  hasLinkedFile: z.boolean().nullable().optional(),
+  startsNewSeason: z.boolean().nullable().optional(),
   positionSeconds: z.number().int().min(0),
   durationSeconds: z.number().int().nullable(),
   isPlayed: z.boolean(),
@@ -708,6 +710,7 @@ export const CatalogEntrySchema = z.strictObject({
   criteria: CatalogCriteriaSchema,
   contributionRoles: z.array(EntityContributionRoleSchema).optional(),
   groupKey: z.string().optional(),
+  matchedAlias: z.string().max(200).optional(),
 });
 export type CatalogEntry = z.infer<typeof CatalogEntrySchema>;
 
@@ -3937,6 +3940,9 @@ export type TorrentSourceError = z.infer<typeof TorrentSourceErrorSchema>;
 
 export const TorrentSourceChoiceSchema = z.strictObject({
   id: z.string().min(48).max(48),
+  downloadKey: z.string().uuid().nullable().optional(),
+  packKey: z.string().nullable().optional(),
+  fileKey: z.string().nullable().optional(),
   provider: z.string(),
   reportedLanguages: z.array(z.string()).optional(),
   audioTag: z.string().nullable().optional(),
@@ -4767,6 +4773,19 @@ export class ApiClient {
   ): Promise<TorrentPlaybackLease> {
     const response = await this.request(
       `/api/v1/works/${encodeURIComponent(work)}/torrent-playback`,
+      "POST",
+      body,
+      signal,
+    );
+    return TorrentPlaybackLeaseSchema.parse(await response.json());
+  }
+  async startTorrentDownload(
+    work: string,
+    body: TorrentSourceSelection,
+    signal?: AbortSignal,
+  ): Promise<TorrentPlaybackLease> {
+    const response = await this.request(
+      `/api/v1/works/${encodeURIComponent(work)}/torrent-download`,
       "POST",
       body,
       signal,

@@ -135,6 +135,7 @@ impl Scope {
 }
 
 struct Batch {
+    download: bool,
     scope: Scope,
     mapping: Search,
     expires: Instant,
@@ -145,6 +146,12 @@ struct Batch {
 #[serde(rename_all = "camelCase")]
 struct Choice {
     id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    download_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pack_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_key: Option<String>,
     provider: String,
     resolution: Option<u16>,
     codec: Option<String>,
@@ -163,6 +170,9 @@ async fn discover(
     target: Result<Query<Target>, QueryRejection>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, Failure> {
+    let preference = headers.get("prefer").and_then(|value| value.to_str().ok());
+    let download = preference == Some("include=torrent-download");
+    let with_keys = download || preference == Some("include=watch-actions");
     let Query(target) = target.map_err(|_| INVALID)?;
     let scope = Scope::new(&headers, &viewer, work, target)?;
     let mapping = mapping(&service.pool, &scope, &viewer).await?;
@@ -192,10 +202,45 @@ async fn discover(
         let mut token = [0; 24];
         getrandom::fill(&mut token).map_err(|_| UNAVAILABLE)?;
         let id = hex::encode(token);
+        let Some(magnet) = candidate.public_peer_magnet() else {
+            continue;
+        };
+        let swarm = format!(
+            "{}:{}:{}:{magnet}",
+            scope.account, scope.work, scope.target.installment_id
+        );
+        let download_digest = Sha256::digest(format!(
+            "download:{swarm}:{:?}:{:?}",
+            scope.target.episode_id, candidate.file_index
+        ));
+        let mut bytes: [u8; 16] = download_digest[..16]
+            .try_into()
+            .expect("fixed digest length");
+        // RFC 9562 custom UUID; this identifies local staging, never authorizes a transfer.
+        bytes[6] = (bytes[6] & 15) | 0x80;
+        bytes[8] = (bytes[8] & 63) | 0x80;
+        let hex_id = hex::encode(bytes);
+        let download_key = format!(
+            "{}-{}-{}-{}-{}",
+            &hex_id[..8],
+            &hex_id[8..12],
+            &hex_id[12..16],
+            &hex_id[16..20],
+            &hex_id[20..]
+        );
         let summary = candidate.summary();
         let (audio_tag, english_inferred) = candidate.audio_hints();
         response.push(Choice {
             id: id.clone(),
+            download_key: with_keys.then_some(download_key),
+            pack_key: candidate
+                .file_index
+                .filter(|_| download)
+                .map(|_| hex::encode(Sha256::digest(format!("pack:{swarm}")))),
+            file_key: candidate
+                .file_index
+                .filter(|_| download)
+                .map(|index| hex::encode(Sha256::digest(format!("file:{swarm}:{index}")))),
             provider: summary.provider,
             resolution: summary.resolution,
             codec: summary.codec,
@@ -210,18 +255,24 @@ async fn discover(
     }
     let now = Instant::now();
     let mut batches = service.batches.lock().await;
-    batches.retain(|batch| batch.expires > now && batch.scope != scope);
+    batches.retain(|batch| {
+        batch.expires > now && (batch.scope != scope || batch.download != download)
+    });
     if batches.len() >= MAX_BATCHES {
         batches.pop_front();
     }
     batches.push_back(Batch {
+        download,
         scope,
         mapping,
         expires: now + LIFETIME,
         choices,
     });
     Ok((
-        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        [
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+            (axum::http::header::VARY, "Prefer"),
+        ],
         Json(json!({"sources":response,"partial":partial})),
     ))
 }
@@ -250,6 +301,7 @@ async fn select(
         &scope,
         &current,
         &selection.source_id,
+        false,
         Instant::now(),
     )
     .ok_or(STALE)?;
@@ -264,6 +316,7 @@ fn selected<'a>(
     scope: &Scope,
     mapping: &Search,
     token: &str,
+    download: bool,
     now: Instant,
 ) -> Option<&'a Candidate> {
     if token.len() != 48 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -271,7 +324,12 @@ fn selected<'a>(
     }
     batches
         .iter()
-        .find(|batch| &batch.scope == scope && &batch.mapping == mapping && batch.expires > now)?
+        .find(|batch| {
+            &batch.scope == scope
+                && &batch.mapping == mapping
+                && batch.expires > now
+                && batch.download == download
+        })?
         .choices
         .iter()
         .find(|(id, _)| id == token)

@@ -279,8 +279,39 @@ where ($2='works' or i.id is not null) and ($3='all' or t.is_private=($3='privat
         watch_state = tracking::WATCH_STATE
     )
 }
+fn search_key(value: &str) -> String {
+    format!(
+        "btrim(regexp_replace(translate(regexp_replace(lower(coalesce({value},'')), '[ـً-ٰٟ]', '', 'g'), 'أإآٱى٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', 'ااااي01234567890123456789'), '[[:space:][:punct:]،؛؟]+', ' ', 'g'))"
+    )
+}
+
+fn search_rank() -> String {
+    format!(
+        r#"select case when term='' then 0 else (
+            select min(case
+                when name = term then priority
+                when strpos(name, term) > 0 then priority + 4
+                when priority < 4 and length(term) >= 4 and similarity(name, term) >= 0.45 then 9
+            end)
+            from (
+                select {arabic} name, 0 priority union all
+                select {canonical}, 1 union all
+                select {unit}, 2 union all
+                select {alias}, 3 from title_aliases a where a.title_id=base.id union all
+                select {contributor}, 4 from contributions c join entities e on e.id=c.entity_id where c.title_id=base.id
+            ) names
+        ) end match_rank from (select {term} term) search"#,
+        arabic = search_key("base.title_ar"),
+        canonical = search_key("base.canonical_title"),
+        unit = search_key("base.unit_title"),
+        alias = search_key("a.title"),
+        contributor = search_key("e.name"),
+        term = search_key("$5::text")
+    )
+}
+
 fn condition() -> String {
-    let mut parts=vec!["($5::text is null or strpos(lower(canonical_title||' '||coalesce(title_ar,'')||' '||unit_title),lower($5))>0 or exists(select 1 from title_aliases a where a.title_id=base.id and strpos(lower(a.title),lower($5))>0) or exists(select 1 from contributions c join entities e on e.id=c.entity_id where c.title_id=base.id and strpos(lower(e.name),lower($5))>0))".into(),"($6::integer is null or catalog_year>=$6)".into(),"($7::integer is null or catalog_year<=$7)".into(),"(coalesce(($4->>'minimumRating')::double precision,0)=0 or rating>=($4->>'minimumRating')::double precision)".into()];
+    let mut parts=vec!["match_rank is not null".into(),"($6::integer is null or catalog_year>=$6)".into(),"($7::integer is null or catalog_year<=$7)".into(),"(coalesce(($4->>'minimumRating')::double precision,0)=0 or rating>=($4->>'minimumRating')::double precision)".into()];
     parts.push("(coalesce(($4->>'maximumRating')::double precision,10)=10 or rating<=($4->>'maximumRating')::double precision)".into());
     parts.push("(not coalesce(($4->>'requireBannerAndLogo')::boolean,false) or (entry#>>'{work,banner,id}' is not null and entry#>>'{work,logo,id}' is not null))".into());
     for (key, _, _) in facets() {
@@ -314,6 +345,15 @@ pub(super) async fn browse(
     } else {
         String::new()
     };
+    let matched_alias = if super::prefers(&headers, "include=matched-alias") {
+        format!(
+            " || case when match_rank in (3,7) then coalesce((select jsonb_build_object('matchedAlias',left(a.title,200)) from title_aliases a where a.title_id=expanded.id and strpos({alias},{term})>0 order by ({alias}={term}) desc,a.is_preferred desc,a.id limit 1),'{{}}'::jsonb) else '{{}}'::jsonb end",
+            alias = search_key("a.title"),
+            term = search_key("$5::text")
+        )
+    } else {
+        String::new()
+    };
     let group = input.group.as_deref().unwrap_or("none");
     let memberships = membership_groups(group);
     let (group_key, group_rank) = if memberships.is_some() {
@@ -324,14 +364,22 @@ pub(super) async fn browse(
     let expanded = memberships.map_or_else(|| "select * from filtered".to_owned(), |(fact, rank)| format!(
         "select filtered.*, membership.key browse_group_key, {rank} browse_group_rank from filtered cross join lateral (select distinct value key from jsonb_array_elements_text(case when jsonb_array_length(facts->'{fact}') > 0 then facts->'{fact}' else '[\"__none__\"]'::jsonb end) options(value)) membership"
     ));
-    let order = if input.group.as_deref().unwrap_or("none") == "none" {
+    let order = if input.q.as_ref().is_some_and(|q| !q.trim().is_empty())
+        && input.sort.as_deref() == Some("title")
+    {
+        format!("match_rank,{order}")
+    } else {
         order.to_owned()
+    };
+    let order = if input.group.as_deref().unwrap_or("none") == "none" {
+        order
     } else {
         format!("{group_rank} asc nulls last,{group_key},{order}")
     };
     let query = format!(
-        "with base as ({base}), filtered as (select * from base where {condition}), expanded as ({expanded}), group_counts as (select {group_key} key,count(*) count,min({group_rank}) rank from expanded group by {group_key}), page as (select entry || jsonb_build_object('groupKey',{group_key},'contributionRoles',coalesce((select jsonb_agg(jsonb_build_object('entityId',entity_id,'value',role_slug,'label',role_label) order by role_label,role_slug,entity_id) from (select distinct c.entity_id entity_id,r.slug role_slug,coalesce(nullif(r.label_ar,''),r.label_en,r.slug) role_label from contributions c join roles r on r.id=c.role_id where c.title_id=expanded.id) work_roles),'[]'::jsonb)){installment_artwork} entry,row_number() over(order by {order}) ord from expanded order by {order} limit $8 offset $9) select jsonb_build_object('items',coalesce((select jsonb_agg(entry order by ord) from page),'[]'::jsonb),'total',(select count(*) from expanded),'groups',coalesce((select jsonb_agg(jsonb_build_object('key',key,'count',count) order by rank nulls last,key) from group_counts),'[]'::jsonb),'page',$10::bigint,'pageSize',$8::bigint)",
+        "with base as ({base}), filtered as (select * from base cross join lateral ({search_rank}) matched where {condition}), expanded as ({expanded}), group_counts as (select {group_key} key,count(*) count,min({group_rank}) rank from expanded group by {group_key}), page as (select entry || jsonb_build_object('groupKey',{group_key},'contributionRoles',coalesce((select jsonb_agg(jsonb_build_object('entityId',entity_id,'value',role_slug,'label',role_label) order by role_label,role_slug,entity_id) from (select distinct c.entity_id entity_id,r.slug role_slug,coalesce(nullif(r.label_ar,''),r.label_en,r.slug) role_label from contributions c join roles r on r.id=c.role_id where c.title_id=expanded.id) work_roles),'[]'::jsonb)){installment_artwork}{matched_alias} entry,row_number() over(order by {order}) ord from expanded order by {order} limit $8 offset $9) select jsonb_build_object('items',coalesce((select jsonb_agg(entry order by ord) from page),'[]'::jsonb),'total',(select count(*) from expanded),'groups',coalesce((select jsonb_agg(jsonb_build_object('key',key,'count',count) order by rank nulls last,key) from group_counts),'[]'::jsonb),'page',$10::bigint,'pageSize',$8::bigint)",
         base = base(user.is_admin, Projection::Page),
+        search_rank = search_rank(),
         condition = condition()
     );
     let value = sqlx::query_scalar::<_, SqlJson<Value>>(AssertSqlSafe(query))

@@ -1,14 +1,21 @@
 //! Bounded, read-only home feeds. The enclosing catalog router requires owner authentication.
 use super::{ApiResult, queries, tracking};
 use crate::auth::User;
-use axum::{Extension, Json, extract::State};
+use axum::{
+    Extension, Json,
+    extract::State,
+    http::{HeaderMap, header},
+    response::IntoResponse,
+};
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgPool, types::Json as SqlJson};
 
 pub(super) async fn feed(
     State(pool): State<PgPool>,
     Extension(user): Extension<User>,
-) -> ApiResult<Json<Value>> {
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let watch = wants_watch_actions(&headers);
     // Keep the feeds in one read-only snapshot and retain the existing discoverability rule.
     let mut transaction = pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read read only")
@@ -51,7 +58,7 @@ order by i.release_date asc nulls last,t.sort_title,i.position,i.id limit 10) en
         .fetch_one(&mut *transaction)
         .await?
         .0;
-    let viewing_item = viewing_item(false);
+    let viewing_item = viewing_item(false, watch);
     let recent_sql = format!(
         r#"select coalesce(jsonb_agg(item order by release_date desc nulls last,created_at desc,id),'[]'::jsonb) from (
 select e.id,e.release_date,e.created_at,{viewing_item} item from episodes e
@@ -80,9 +87,19 @@ order by t.id,ps.updated_at desc,ps.id) distinct_resume order by updated_at desc
         .fetch_one(&mut *transaction)
         .await?
         .0;
+    let next_watch = if watch {
+        " || jsonb_build_object('startsNewSeason',
+    e.id is not null and exists(select 1 from account_playback_states state join installments prior on prior.id=state.installment_id
+        where state.account_id=account.id and state.is_played and state.episode_id is not null
+              and prior.title_id=t.id and prior.kind='season' and prior.position<i.position)
+    and not exists(select 1 from account_playback_states state where state.account_id=account.id and state.is_played
+        and state.episode_id is not null and state.installment_id=i.id))"
+    } else {
+        ""
+    };
     let next_sql = format!(
         r#"select coalesce(jsonb_agg(item order by updated_at desc,id),'[]'::jsonb) from (
-select t.id,activity.updated_at,{viewing_item} item from titles t
+select t.id,activity.updated_at,{viewing_item}{next_watch} item from titles t
 join accounts account on account.auth_user_id=$1 and account.status='active'
 cross join lateral (select max(ps.updated_at) updated_at from account_playback_states ps join installments x on x.id=ps.installment_id where x.title_id=t.id and ps.account_id=account.id and (ps.is_played or ps.position_seconds>0)) activity
 cross join lateral (select units.* from ({units}) units left join account_playback_states state on state.account_id=account.id and state.installment_id=units.installment_id and state.episode_id is not distinct from units.episode_id where units.is_released and not coalesce(state.is_played,false) order by units.installment_position,units.episode_position,units.installment_id,units.episode_id nulls first limit 1) next_unit
@@ -125,23 +142,36 @@ order by release_date desc nulls last,t.sort_title,t.id limit 10) featured"#,
         .0;
     transaction.commit().await?;
     let recommendations = super::recommendations::personal(&pool, &user.id).await?;
-    Ok(Json(
-        json!({"comments":comments,"upcoming":upcoming,"recentEpisodes":recent,"resume":resume,"nextUp":next_up,"followingEpisodes":following_episodes,"recommendations":recommendations,"featured":featured}),
+    Ok((
+        [(header::VARY, "Prefer")],
+        Json(
+            json!({"comments":comments,"upcoming":upcoming,"recentEpisodes":recent,"resume":resume,"nextUp":next_up,"followingEpisodes":following_episodes,"recommendations":recommendations,"featured":featured}),
+        ),
     ))
 }
 
-pub(super) fn viewing_item(poster_installments: bool) -> String {
+pub(super) fn wants_watch_actions(headers: &HeaderMap) -> bool {
+    headers.get("prefer").and_then(|value| value.to_str().ok()) == Some("include=watch-actions")
+}
+
+pub(super) fn viewing_item(poster_installments: bool, watch: bool) -> String {
     let installment_role = if poster_installments {
         "case when e.id is null then 'poster' else 'banner' end"
     } else {
         "'banner'"
+    };
+    let watch_fields = if watch {
+        "'hasLinkedFile',exists(select 1 from media_files f where f.installment_id=i.id and f.episode_id is not distinct from e.id
+    and f.availability='present' and not f.probe_metadata ? 'trash'),"
+    } else {
+        ""
     };
     format!(
         r#"jsonb_build_object('work',({summary}),'installmentId',i.id,'installmentTitle',i.title,
 'episodeId',e.id,'episodeNumber',e.number::text,'episodeTitle',e.title,
 'releaseDate',case when e.id is null then i.release_date else e.release_date end,'positionSeconds',coalesce(ps.position_seconds,0),
 'durationSeconds',ps.duration_seconds,'isPlayed',coalesce(ps.is_played,false),
-'artwork',coalesce((select {artwork} from media_asset_assignments m join media_assets a on a.id=m.asset_id
+{watch_fields}'artwork',coalesce((select {artwork} from media_asset_assignments m join media_assets a on a.id=m.asset_id
 where (m.episode_id=e.id and m.is_primary and m.role in ('still','poster','banner')) or (m.installment_id=i.id and m.is_primary and m.role=({installment_role})::media_asset_role)
 order by case when m.episode_id=e.id then 0 else 1 end,case m.role when 'still' then 0 else 1 end,m.is_primary desc,m.id limit 1),nullif(({summary})->({installment_role}),'null'::jsonb),nullif(({summary})->'poster','null'::jsonb)))"#,
         summary = queries::summary(),

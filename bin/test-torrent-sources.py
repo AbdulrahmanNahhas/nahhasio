@@ -2,6 +2,7 @@
 """Loopback-only torrent source API acceptance, invoked by test-compose-viewer."""
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -21,8 +22,9 @@ def addon(root, helper):
         [helper, root / "library" / "motion.mp4"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     )
-    port, info_hash, index = seed.stdout.readline().split()
+    port, info_hash, index, other_index = seed.stdout.readline().split()
     (root / "addon-peer").write_text(port)
+    (root / "addon-seed-pid").write_text(str(seed.pid))
     (root / "addon-hash").write_text(info_hash)
 
     class Handler(BaseHTTPRequestHandler):
@@ -37,8 +39,9 @@ def addon(root, helper):
                 self.send_error(503)
                 return
             supplied_hash = "b" * 64 if (root / "unavailable-peers").exists() else info_hash
+            file_index = other_index if self.path.endswith(":3.json") else index
             streams = [
-                {"infoHash": supplied_hash, "fileIdx": int(index), "name": SECRET,
+                {"infoHash": supplied_hash, "fileIdx": int(file_index), "name": SECRET,
                  "title": f"1080p Dual Audio 🇯🇵 {TRACKER}", "sources": [f"tracker:{TRACKER}"]},
                 {"url": "https://example.invalid/private-source"},
             ]
@@ -65,8 +68,10 @@ def check(root, origin):
     assert os.environ["DATABASE_URL"] == dsn and (root / "db" / "PG_VERSION").is_file()
     info_hash = (root / "addon-hash").read_text()
 
-    def request(path, status, token=None, body=None, method=None):
+    def request(path, status, token=None, body=None, method=None, download=False):
         headers = {"Authorization": f"Bearer {token}"} if token else {}
+        if download:
+            headers["Prefer"] = "include=torrent-download"
         if body is not None:
             headers["Content-Type"] = "application/json"
         req = Request(origin + path, json.dumps(body).encode() if body is not None else None, headers, method=method)
@@ -135,6 +140,51 @@ def check(root, origin):
     playback = f"/api/v1/torrent-playback/{lease['id']}"
     request(playback, 404, other_session)
     request(start, 409, admin, current)
+    download_start = endpoint.replace("torrent-sources", "torrent-download")
+    request(download_start, 409, admin, current)
+    download_choices = request(search, 200, admin, download=True)["sources"]
+    assert "downloadKey" not in result["sources"][0]
+    refreshed = request(search, 200, admin, download=True)["sources"]
+    assert download_choices[0]["downloadKey"] == refreshed[0]["downloadKey"]
+    download_choices = refreshed
+    download = {**selection, "sourceId": download_choices[0]["id"]}
+    download_lease = request(download_start, 200, admin, download)
+    download_path = f"/api/v1/torrent-playback/{download_lease['id']}"
+    request(download_start, 409, admin, download)
+    request(download_path, 404, other_session)
+    request(playback, 200, admin)
+    for _ in range(75):
+        state = request(download_path, 200, admin)
+        if state["stage"] != "preparing":
+            break
+        time.sleep(0.25)
+    assert state["stage"] == "ready", state
+    with urlopen(Request(origin + download_path + "/content", headers={
+        "Authorization": f"Bearer {admin}", "Range": "bytes=0-1023",
+    }), timeout=20) as response:
+        assert response.read() == (root / "library" / "motion.mp4").read_bytes()[:1024]
+    request(download_path, 204, admin, method="DELETE")
+    # Reopening the download creates a fresh engine. Its verified bytes must work
+    # without any peer response, including when a playback lease is still open.
+    seeder = int((root / "addon-seed-pid").read_text())
+    os.kill(seeder, signal.SIGSTOP)
+    try:
+        rejoined = request(download_start, 200, admin, download)
+        resumed_path = f"/api/v1/torrent-playback/{rejoined['id']}"
+        for _ in range(32):
+            state = request(resumed_path, 200, admin)
+            if state["stage"] != "preparing":
+                break
+            time.sleep(0.25)
+        assert state["stage"] == "ready", state
+        with urlopen(Request(origin + resumed_path + "/content", headers={
+            "Authorization": f"Bearer {admin}", "Range": "bytes=0-1023",
+        }), timeout=8) as response:
+            assert response.read() == (root / "library" / "motion.mp4").read_bytes()[:1024]
+        request(resumed_path, 204, admin, method="DELETE")
+    finally:
+        os.kill(seeder, signal.SIGCONT)
+    request(playback, 200, admin)
     for _ in range(60):
         state = request(playback, 200, admin)
         if state["stage"] != "preparing":
@@ -192,7 +242,7 @@ def check(root, origin):
     sql(f"UPDATE episodes SET number = 1 WHERE id = '{episode}'")
     for secret in (info_hash, SECRET, TRACKER):
         assert secret not in (root / "server.log").read_text()
-    print("Torrent API: authorization, stale mapping, outage/retry, verified seek ranges, renewal, cancellation, no-peer timeout and revocation cleanup passed")
+    print("Torrent API: independent slots, cached ranges without peers, authorization, stale mapping, outage/retry, seek, renewal, cancellation and revocation passed")
 
 
 def public_addon(root):

@@ -116,7 +116,7 @@ and extract(year from release_date) between 1 and 9999) known_years),'[]'::jsonb
 'asOf',to_char(current_date,'YYYY-MM-DD'))"#,
         item = item(),
         summary = queries::summary(),
-        viewing = home::viewing_item(false),
+        viewing = home::viewing_item(false, false),
     )
 }
 

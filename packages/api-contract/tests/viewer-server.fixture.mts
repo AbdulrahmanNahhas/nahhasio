@@ -5,6 +5,8 @@ import type { ZodType } from "zod";
 import {
   CatalogFiltersSchema,
   FacetCatalogSchema,
+  EpisodesPageSchema,
+  HomeFeedSchema,
   LoginResponseSchema,
   ServerInfoSchema,
   ServerMediaFilesSchema,
@@ -88,6 +90,33 @@ try {
         .status,
       204,
     );
+  }
+  const aliasQuery = new URLSearchParams({ q: "اِسفار الى القمر 2", sort: "title" });
+  for (const includeAlias of [false, true]) {
+    const browse = await request(`/api/v1/catalog/browse?${aliasQuery}`, {
+      headers: includeAlias ? { ...headers, Prefer: "include=matched-alias" } : headers,
+    });
+    assert.equal(browse.status, 200);
+    const page = await browse.json();
+    assert.equal(page.items[0]?.work.id, work);
+    assert.equal(page.items[0]?.matchedAlias, includeAlias ? "أَسفارٌ إلى القمر ٢" : undefined);
+  }
+  for (const includeWatch of [false, true]) {
+    const watchHeaders = includeWatch ? { ...headers, Prefer: "include=watch-actions" } : headers;
+    const episodeResponse = await request("/api/v1/catalog/episodes", { headers: watchHeaders });
+    assert.match(episodeResponse.headers.get("vary") ?? "", /\bprefer\b/i);
+    const episodes = await json(episodeResponse, EpisodesPageSchema);
+    assert.ok(episodes.items.length > 0);
+    for (const episode of episodes.items) {
+      assert.equal(Object.hasOwn(episode, "hasLinkedFile"), includeWatch);
+    }
+    const homeResponse = await request("/api/v1/catalog/home", { headers: watchHeaders });
+    assert.match(homeResponse.headers.get("vary") ?? "", /\bprefer\b/i);
+    const home = await json(homeResponse, HomeFeedSchema);
+    assert.ok(home.recentEpisodes?.length, "The fixture home feed must include recent episodes");
+    for (const episode of home.recentEpisodes) {
+      assert.equal(Object.hasOwn(episode, "hasLinkedFile"), includeWatch);
+    }
   }
   const state = await json(await request(statePath, { headers }), WorkViewerStateSchema);
   assert.equal(state.workId, work);

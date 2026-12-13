@@ -958,6 +958,12 @@
         "operationId": "getEpisodes",
         "parameters": [
           {
+            "name": "Prefer",
+            "in": "header",
+            "description": "Send include=watch-actions for optional watch action details.",
+            "schema": { "type": "string" }
+          },
+          {
             "name": "kind",
             "in": "query",
             "schema": {
@@ -1097,6 +1103,14 @@
     "/api/v1/catalog/home": {
       "get": {
         "operationId": "getHomeFeed",
+        "parameters": [
+          {
+            "name": "Prefer",
+            "in": "header",
+            "description": "Send include=watch-actions for optional watch action details.",
+            "schema": { "type": "string" }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Bounded public family activity and anticipated installments, nearest known date first. Published comments/reviews from active discoverable accounts only.",
@@ -1121,7 +1135,7 @@
           {
             "name": "Prefer",
             "in": "header",
-            "description": "Send include=installment-banner to include banner in installment summaries.",
+            "description": "Send include=installment-banner for installment artwork or include=matched-alias for the alternate title that matched the query.",
             "schema": {
               "type": "string"
             }
@@ -3682,6 +3696,12 @@
         "description": "Discover sources for the exact authorized installment and episode. IDs are opaque and scoped to this session and target.",
         "parameters": [
           {
+            "name": "Prefer",
+            "in": "header",
+            "description": "Use include=torrent-download for a selection in the dedicated download slot, or include=watch-actions for stable source matching on playback retry.",
+            "schema": { "type": "string" }
+          },
+          {
             "name": "id",
             "in": "path",
             "required": true,
@@ -3910,6 +3930,125 @@
         "responses": {
           "200": {
             "description": "Playback lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentPlaybackLease"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid playback request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Playback not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Playback busy, preparing, or stale selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Playback lease expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unsupported catalog mapping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Transfer unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentSourceError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/works/{work}/torrent-download": {
+      "post": {
+        "operationId": "startTorrentDownload",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Starts an authorized device download in the dedicated torrent download slot. The lease uses the shared status, content and close routes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TorrentSourceSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Download lease",
             "content": {
               "application/json": {
                 "schema": {
@@ -6635,6 +6774,12 @@
               }
             ]
           },
+          "hasLinkedFile": {
+            "type": ["boolean", "null"]
+          },
+          "startsNewSeason": {
+            "type": ["boolean", "null"]
+          },
           "positionSeconds": {
             "type": "integer",
             "minimum": 0
@@ -6919,6 +7064,11 @@
           "groupKey": {
             "type": "string",
             "description": "Server-assigned group membership for this result; a work may occur in several groups."
+          },
+          "matchedAlias": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The alternate catalog title that matched the query, when requested with Prefer: include=matched-alias."
           }
         }
       },
@@ -17816,6 +17966,19 @@
             "type": "string",
             "minLength": 48,
             "maxLength": 48
+          },
+          "downloadKey": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Stable, scoped identifier for this episode and source file. Does not authorize a transfer."
+          },
+          "packKey": {
+            "type": ["string", "null"],
+            "description": "Opaque season-scoped swarm identifier, present only for explicitly indexed sources."
+          },
+          "fileKey": {
+            "type": ["string", "null"],
+            "description": "Opaque identity for comparing file mappings within one pack."
           },
           "provider": {
             "type": "string"
