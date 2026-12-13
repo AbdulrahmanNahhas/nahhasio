@@ -1,6 +1,8 @@
 package io.nahhasio.client
 
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import io.nahhasio.client.ui.ActionSize
 import io.nahhasio.client.ui.ActionTone
 import io.nahhasio.client.ui.DesignAction
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.nahhasio.client.api.model.CatalogEntry
+import io.nahhasio.client.api.model.FacetGroup
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -78,13 +81,32 @@ internal fun Browse(
     var showFilters by remember { mutableStateOf(false) }
     val filtersFocus = remember { FocusRequester() }
     var restoreFiltersFocus by remember { mutableStateOf(false) }
+    var filterLabels by remember(state.library, state.viewerAccountId, current.options.view, current.options.filters.privacy) {
+        mutableStateOf<Map<String, FacetGroup>>(emptyMap())
+    }
+    val fetchFilters: suspend (BrowseOptions) -> io.nahhasio.client.api.model.FacetCatalog? = { options ->
+        model.browseFacets(options)?.also { catalog ->
+            if (options.view == current.options.view && options.filters.privacy == current.options.filters.privacy) {
+                filterLabels = catalog.groups.associateBy { it.key }
+            }
+        }
+    }
+    LaunchedEffect(current.options.view, current.options.filters.privacy, current.options.filters.facets.isNotEmpty(), showFilters) {
+        if (!showFilters && current.options.filters.facets.isNotEmpty() && filterLabels.isEmpty()) {
+            try {
+                fetchFilters(current.options.copy(filters = BrowseFilters(privacy = current.options.filters.privacy), publicOnly = false))
+            } catch (_: ViewerException) {
+                // Applied filters remain removable while labels are unavailable.
+            }
+        }
+    }
     if (showFilters) {
-        BrowseFiltersDialog(current.options, layout, state.viewerIsAdmin, !state.busy, model::browseFacets,
+        BrowseFiltersDialog(current.options, layout, state.viewerIsAdmin, !state.busy, fetchFilters,
             preview = { model.previewBrowse(query, it) }, dismiss = {
             showFilters = false
             restoreFiltersFocus = true
         }) {
-            changeOptions(current.options.copy(filters = it, publicOnly = false))
+            changeOptions(current.options.withAdvancedFilters(it))
         }
     }
     val entries = page?.items.orEmpty()
@@ -119,7 +141,7 @@ internal fun Browse(
         item(key = "browse-header", span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 BrowseHeader(current, query, changeQuery, searchFocus, search, display, changeDisplay, changeOptions,
-                    filtersFocus = filtersFocus,
+                    filterLabels = filterLabels, filtersFocus = filtersFocus,
                     openFilters = { showFilters = true })
                 LaunchedEffect(restoreFiltersFocus) {
                     if (restoreFiltersFocus) {
@@ -188,8 +210,8 @@ internal fun Browse(
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(returnFocus) {
                     if (returnFocus == entry.browseKey) {
-                        focus.requestFocus()
-                        focused()
+                        withFrameNanos { }
+                        if (focus.requestFocus()) focused()
                     }
                 }
                 if (display.table) {
@@ -236,6 +258,7 @@ private fun BrowseHeader(
     display: BrowseDisplay,
     changeDisplay: (BrowseDisplay) -> Unit,
     changeOptions: (BrowseOptions) -> Unit,
+    filterLabels: Map<String, FacetGroup>,
     filtersFocus: FocusRequester,
     openFilters: () -> Unit,
 ) {
@@ -275,8 +298,9 @@ private fun BrowseHeader(
                 ViewerChoice("فئة المكتبة", options.library, BrowseLibrary.entries, BrowseLibrary::label, Modifier.width(choiceWidth)) {
                     changeOptions(options.copy(library = it))
                 }
-                ViewerChoice("حالة المشاهدة", options.watch, BrowseWatch.entries, BrowseWatch::label, Modifier.width(choiceWidth)) {
-                    changeOptions(options.copy(watch = it))
+                ViewerChoice("حالة المشاهدة", options.watch, BrowseWatch.entries, BrowseWatch::label, Modifier.width(choiceWidth),
+                    selectedLabel = if (options.hasAdvancedWatch) "تصفية متعددة" else null) {
+                    changeOptions(options.withWatch(it))
                 }
                 ViewerChoice("ترتيب النتائج", options.sort, BrowseSort.entries, BrowseSort::label, Modifier.width(choiceWidth)) {
                     changeOptions(options.copy(sort = it))
@@ -298,22 +322,7 @@ private fun BrowseHeader(
                     BrowseViewSelector(options.view) { changeOptions(options.copy(view = it)) }
                 }
             }
-            if (options.watch != BrowseWatch.All || options.releasedOnly || options.publicOnly || options.filters.count > 0) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val labels = listOfNotNull(options.watch.label.takeIf { options.watch != BrowseWatch.All },
-                            "صدر بالفعل".takeIf { options.releasedOnly },
-                            "الأعمال العامة".takeIf { options.publicOnly })
-                    if (labels.isNotEmpty()) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Text(labels.joinToString(" · "),
-                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelMedium)
-                    }
-                    BrowseToolbarButton("مسح التصفية",
-                        { changeOptions(options.copy(watch = BrowseWatch.All, releasedOnly = false,
-                            publicOnly = false, filters = BrowseFilters())) }, leading = ViewerGlyph.Reset)
-                }
-            }
+            AppliedBrowseFilters(options, filterLabels, change = changeOptions)
         }
     }
 }
@@ -343,9 +352,13 @@ private fun BrowseTableLine(
     val part = entry?.installment
     val isHeader = entry == null
     val shape = RoundedCornerShape(10.dp)
-    Row(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
+    val input = remember { MutableInteractionSource() }
+    val focused by input.collectIsFocusedAsState()
+    val colors = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth().clip(shape).background(if (focused) colors.surfaceVariant else colors.surface)
+        .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
         .then(if (isHeader) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand)
-            .clickable(enabled = enabled, role = Role.Button, onClick = open))
+            .clickable(input, null, enabled = enabled, role = Role.Button, onClick = open))
         .padding(horizontal = 10.dp, vertical = if (display.tableDensity == CardDensity.Compact) 6.dp else 12.dp)
         .heightIn(min = if (display.tableDensity == CardDensity.Compact) 32.dp else 42.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

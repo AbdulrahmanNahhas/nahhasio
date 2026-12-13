@@ -73,10 +73,16 @@ internal fun TorrentSourcePage(
     val detail = route?.detail
     val title = detail?.displayTitle().orEmpty()
     val part = detail?.installments?.firstOrNull { it.id == picker.target.installmentId }
-    val episode = route?.episode
+    val episode = part?.episodes?.firstOrNull { it.id == picker.target.episodeId }
     val targetName = (episode?.displayTitle() ?: part?.title)?.takeUnless { it.isBlank() || it == title }
     val linked = detail?.playbackChoice(picker.target.installmentId, picker.target.episodeId)?.linked == true
-    val initialLoading = choices == null && state.busy && !state.preparingTorrent
+    val transfer = state.transfer?.takeIf {
+        it.workId == picker.target.workId && it.installmentId == picker.target.installmentId && it.episodeId == picker.target.episodeId
+    }
+    val installed = if (picker.downloading) state.downloadFor(
+        picker.target.workId, picker.target.installmentId, picker.target.episodeId,
+    ) else null
+    val initialLoading = installed == null && choices == null && state.busy && !state.preparingTorrent
     val still by rememberCatalogBitmap(episode?.still ?: detail?.banner ?: detail?.poster, 1280, model, decodeImage)
     val logo by rememberCatalogBitmap(detail?.logo, 640, model, decodeImage)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -85,8 +91,8 @@ internal fun TorrentSourcePage(
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 WorkBack(model::back, if (route?.inlineEpisode == true) "العودة إلى الحلقات" else "العودة إلى التفاصيل",
                     Modifier.weight(1f, fill = false))
-                if (!initialLoading) WorkButton(if (state.error == null) "تحديث" else "إعادة البحث",
-                    ViewerGlyph.Reset, { model.openTorrentSources(picker.target.installmentId, refresh = true) },
+                if (!initialLoading && installed == null) WorkButton(if (state.error == null) "تحديث" else "إعادة البحث",
+                    ViewerGlyph.Reset, model::refreshTorrentSources,
                     enabled = !state.busy)
             }
             AnimatedContent(initialLoading, Modifier.fillMaxSize(),
@@ -96,19 +102,35 @@ internal fun TorrentSourcePage(
                         .togetherWith(fadeOut(tween(145)))
                 }, label = "Source discovery") { loading ->
                 if (loading) {
-                    SourceDiscoveryStill(title, targetName, still, logo)
+                    SourceDiscoveryStill(title, targetName, still, logo, picker.downloading)
                 } else {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 7.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        item(key = "source-context") { SourcePageContext(title, targetName, still) }
+                        item(key = "source-context") { SourcePageContext(title, targetName, still, picker.downloading) }
+                        if (installed != null) {
+                            item("download-ready") {
+                                SourceNotice("اكتمل التنزيل · ${sourceSizeLabel(installed.size)}")
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    WorkButton("شاهد من الجهاز", ViewerGlyph.Play, { model.openDeviceDownload(installed) },
+                                        enabled = !state.busy, primary = true)
+                                    WorkButton("فتح التنزيلات", ViewerGlyph.Download, { model.navigate(ViewerDestination.Downloads) })
+                                }
+                            }
+                            state.error?.let { error -> item("device-error") { SourceNotice(error.message, error = true) } }
+                            return@LazyColumn
+                        }
                         if (state.busy) item(key = "source-busy") {
-                            SourceNotice(if (state.preparingTorrent) "خادم المنزل يجهّز فيديو التورنت…" else "جارٍ تحديث المصادر…", busy = true)
+                            SourceNotice(if (state.preparingTorrent) "بانتظار بيانات الفيديو من أقران التورنت…" else "جارٍ تحديث المصادر…", busy = true)
                         }
                         state.error?.let { error -> item(key = "source-error") { SourceNotice(error.message, error = true) } }
                         if (choices?.partial == true) item(key = "source-partial") {
                             SourceNotice("بعض المزوّدين غير متاحين. يمكنك استخدام المصادر المتوفرة.")
                         }
-                        if (linked) item(key = "source-linked") {
+                        if (picker.downloading && transfer != null) item("device-transfer") {
+                            DeviceTransferStatus(transfer, model, showChooseSource = false)
+                        }
+                        if (linked && !picker.downloading) item(key = "source-linked") {
                             PlaybackSourceCard(PlaybackSourceFace("ملف مكتبة المنزل", "متاح لهذا الإصدار"),
                                 onPlay = if (state.busy) null else ({
                                     model.playWork(picker.target.installmentId, picker.target.episodeId)
@@ -117,7 +139,7 @@ internal fun TorrentSourcePage(
                         if (sources.isNotEmpty()) item(key = "source-filters") {
                             SourcePageFilters(sources, filters, results.size) { overrideFilters = it }
                         }
-                        if (!state.busy && state.error == null && !linked && choices?.sources?.isEmpty() == true) {
+                        if (!state.busy && state.error == null && (!linked || picker.downloading) && choices?.sources?.isEmpty() == true) {
                             item(key = "source-empty") { SourceNotice(ViewerError.NoTorrentSource.message) }
                         }
                         if (sources.isNotEmpty() && results.isEmpty()) item(key = "source-no-match") {
@@ -126,10 +148,14 @@ internal fun TorrentSourcePage(
                         torrentSourceRows(results, filters) { source ->
                             val selected = source.id == picker.selectedId
                             SourceResultCard(source, active = selected, status = when {
+                                selected && picker.downloading && transfer?.running == true -> "جارٍ التنزيل"
                                 selected && state.preparingTorrent -> "جارٍ الاتصال"
                                 selected && state.error != null -> "إعادة المحاولة"
                                 else -> null
-                            }, onPlay = if (state.busy) null else ({ model.playTorrent(source.id) }))
+                            }, downloading = picker.downloading,
+                                onPlay = if (state.busy || picker.downloading && state.transfer?.running == true) null else ({
+                                    if (picker.downloading) model.downloadTorrent(source.id) else model.playTorrent(source.id)
+                                }))
                         }
                     }
                 }
@@ -139,7 +165,7 @@ internal fun TorrentSourcePage(
 }
 
 @Composable
-private fun SourceDiscoveryStill(title: String, episode: String?, still: ImageBitmap?, logo: ImageBitmap?) {
+private fun SourceDiscoveryStill(title: String, episode: String?, still: ImageBitmap?, logo: ImageBitmap?, downloading: Boolean) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -173,7 +199,7 @@ private fun SourceDiscoveryStill(title: String, episode: String?, still: ImageBi
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     LinearProgressIndicator(Modifier.width(118.dp), color = colors.onSurface,
                         trackColor = colors.onSurface.copy(alpha = .14f))
-                    Text("جارٍ البحث عن مصادر المشاهدة", color = colors.onSurfaceVariant, style = type.bodyMedium,
+                    Text(if (downloading) "جارٍ البحث عن مصادر التنزيل" else "جارٍ البحث عن مصادر المشاهدة", color = colors.onSurfaceVariant, style = type.bodyMedium,
                         textAlign = TextAlign.Center)
                 }
             }
@@ -193,7 +219,7 @@ private fun SourceStill(still: ImageBitmap?, modifier: Modifier) {
 }
 
 @Composable
-private fun SourcePageContext(title: String, episode: String?, still: ImageBitmap?) {
+private fun SourcePageContext(title: String, episode: String?, still: ImageBitmap?, downloading: Boolean) {
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -203,7 +229,7 @@ private fun SourcePageContext(title: String, episode: String?, still: ImageBitma
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (title.isNotBlank()) Text("⁨$title⁩", color = colors.onSurfaceVariant, style = type.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("اختر مصدر المشاهدة", Modifier.semantics { heading() }, style = type.titleLarge)
+            Text(if (downloading) "اختر مصدر التنزيل إلى هذا الجهاز" else "اختر مصدر المشاهدة", Modifier.semantics { heading() }, style = type.titleLarge)
             episode?.let { Text("⁨$it⁩", style = type.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
@@ -275,7 +301,7 @@ private fun SourcePageFilters(
 }
 
 @Composable
-internal fun SourceResultCard(source: TorrentSourceChoice, active: Boolean, status: String?, playing: Boolean = false, onPlay: (() -> Unit)?) {
+internal fun SourceResultCard(source: TorrentSourceChoice, active: Boolean, status: String?, playing: Boolean = false, downloading: Boolean = false, onPlay: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val design = Design.current
@@ -288,7 +314,7 @@ internal fun SourceResultCard(source: TorrentSourceChoice, active: Boolean, stat
     Surface(
         modifier = Modifier.fillMaxWidth().then(if (onPlay == null) Modifier else Modifier.clip(shape)
             .hoverable(input).pointerHoverIcon(PointerIcon.Hand)
-            .clickable(input, null, role = Role.Button, onClickLabel = status ?: "تشغيل المصدر", onClick = onPlay))
+            .clickable(input, null, role = Role.Button, onClickLabel = status ?: if (downloading) "تنزيل من هذا المصدر" else "تشغيل المصدر", onClick = onPlay))
             .semantics { selected = active },
         shape = shape,
         color = if (active || focused || hovered) p.raised else p.panel,
@@ -322,7 +348,7 @@ internal fun SourceResultCard(source: TorrentSourceChoice, active: Boolean, stat
                     if (active && onPlay == null && status != null && !playing) {
                         CircularProgressIndicator(Modifier.size(17.dp), color = playInk, strokeWidth = 2.dp)
                     } else {
-                        ViewerIcon(if (onPlay != null) ViewerGlyph.FilledPlay else if (active) ViewerGlyph.Check else ViewerGlyph.Layers,
+                        ViewerIcon(if (onPlay != null && downloading) ViewerGlyph.Download else if (onPlay != null) ViewerGlyph.FilledPlay else if (active) ViewerGlyph.Check else ViewerGlyph.Layers,
                             if (onPlay != null || active) playInk else p.muted, Modifier.size(17.dp))
                     }
                 }

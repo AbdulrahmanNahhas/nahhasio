@@ -13,7 +13,8 @@ class ViewerRoutesTest {
             if (visited.add(page)) page.childDestinations().forEach(::visit)
         }
         visit(ViewerDestination.Directory)
-        assertEquals(ViewerDestination.entries.toSet(), visited)
+        // DeviceDownloads is normalized to Downloads by the model.
+        assertEquals(ViewerDestination.entries.toSet() - ViewerDestination.DeviceDownloads, visited)
     }
 
     @Test

@@ -26,6 +26,7 @@ internal data class TorrentPicker(
     val choices: TorrentSources? = null,
     val selectedId: String? = null,
     val visible: Boolean = true,
+    val downloading: Boolean = false,
 )
 
 internal data class ViewerState(
@@ -36,6 +37,8 @@ internal data class ViewerState(
     val savedDetail: SavedWork? = null,
     val deviceDownloads: List<DeviceDownload>? = null,
     val transfer: DeviceDownloadStatus? = null,
+    val partialDownloads: List<PartialDeviceDownload> = emptyList(),
+    val seasonDownload: SeasonDownloadPlan? = null,
     val activeDeviceDownload: DeviceDownload? = null,
     val offlineNotice: String? = null,
     val viewerName: String? = null,
@@ -79,6 +82,11 @@ internal data class ViewerState(
     val error: ViewerError? = null,
     val workInfo: WorkInfoSheet? = null,
 ) {
+    fun downloadFor(workId: String, installmentId: String, episodeId: String?) =
+        deviceDownloads.orEmpty().filter {
+            it.workId == workId && it.installmentId == installmentId && it.episodeId == episodeId
+        }.maxByOrNull { it.authorizedUntil }
+
     val busy get() = reading || mutating
     val destination get() = route.destination
     val personalSection get() = personalSelections[destination] ?: PersonalSection.entries.firstOrNull { it.group == destination }

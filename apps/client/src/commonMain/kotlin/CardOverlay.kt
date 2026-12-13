@@ -171,10 +171,10 @@ private fun CardFocusView(lift: CardLift, finish: ((() -> Unit)?) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().zIndex(2f).onPreviewKeyEvent {
         when {
             it.type != KeyEventType.KeyDown -> false
-            it.key == Key.Escape -> { close(); true }
+            it.key == Key.Escape || it.key == Key.Back -> { close(); true }
             it.key == Key.Tab || it.key == Key.DirectionUp || it.key == Key.DirectionDown ||
-                it.key == Key.MoveHome || it.key == Key.MoveEnd -> {
-                val offset = if (it.key == Key.DirectionUp || (it.key == Key.Tab && it.isShiftPressed)) -1 else 1
+                it.key == Key.DirectionLeft || it.key == Key.DirectionRight || it.key == Key.MoveHome || it.key == Key.MoveEnd -> {
+                val offset = if (it.key in setOf(Key.DirectionUp, Key.DirectionRight) || (it.key == Key.Tab && it.isShiftPressed)) -1 else 1
                 if (enabledFocus.isNotEmpty()) {
                     val current = enabledFocus.indexOf(focusedIndex).coerceAtLeast(0)
                     val next = when (it.key) {

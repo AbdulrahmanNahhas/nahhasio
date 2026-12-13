@@ -12,16 +12,18 @@ The signed-in view adapts to the available window: narrow Browse stacks search b
 wide Browse keeps them on one row, and short Work windows reduce the hero height. Browse controls
 and results share one scroll region so the toolbar cannot crowd out posters in a short window.
 On desktop, hovering over or using the keyboard to focus the RTL rail reveals destination labels
-without moving the grid. The sidebar links to the viewer destinations, and the account menu
-opens the full page directory on compact screens. Search groups work, people, studio, planet,
+without moving the grid. F6 moves focus between navigation and page content. The sidebar links to
+the viewer destinations, and the account menu opens the full page directory on compact screens. Search groups work, people, studio, planet,
 and page results. Ctrl+K focuses Search on desktop, and Back returns to the previous result list.
 Unmigrated pages are explicitly labeled as coming soon.
 At compact widths the [floating glass bar](../../docs/project/compose-migration.md#adaptive-navigation-direction)
 supports tapping or dragging between Home, Browse, and Search.
 Browse can show works or seasons and releases, in cards or a table. Its toolbar includes library
 categories, watch state, sorting and grouping. The filters dialog adds server-provided facets
-with inclusion and exclusion and an overall rating range. Clearing the watch-state filter does
-not reset the library category, search, sort, or advanced filters.
+with inclusion and exclusion and an overall rating range. The dialog has separate include and exclude modes and a removable
+selection summary. Applied chips above the results can be removed individually without clearing the
+search, sort, or display. Global Search normalizes Arabic letter variants, diacritics and digits,
+ranks exact titles and aliases first, and displays the matching alternate title when the server provides it.
 **العرض** saves independent settings for posters, banners, logos, and table rows by server and
 account. Posters default to artwork, score and a bottom watch-progress bar. Rest the
 pointer on a card briefly to see its artwork and a short summary. Use the arrow keys to move between cards without
@@ -93,12 +95,28 @@ the device library if the enrolled server is unreachable and the last authorizat
 is less than 24 hours old. Mark viewing changes locally, then use **مزامنة** after reconnecting.
 Conflicts preserve the queued change for review or discard.
 
-**تنزيل إلى هذا الجهاز** retains a linked video independently of the saved catalog. It requires
-a server SHA-256, verifies the entire transfer, and publishes completed files under the selected
-server and account. Interrupted transfers can be retried from the beginning. Downloaded videos
-resume locally; when their catalog snapshot is also saved, progress can sync from it. The admin
-**تنزيل إلى خادم المنزل** action previews a YouTube video and then queues the explicitly reviewed
-import. Existing server job controls support cancellation and retry.
+**تنزيل إلى هذا الجهاز** retains video independently of the saved catalog. Choose a linked
+home file or a torrent. Downloads verify the linked file against the server SHA-256 or use the
+server’s verified torrent ranges, then store a local SHA-256 for future checks. The device saves
+partial downloads under the enrolled server and account. Use **استئناف التنزيل** in
+**التنزيلات** after a pause or app restart. The client checks the on-disk prefix and requests
+only the remaining bytes. Abrupt termination can lose the current checkpoint (up to 4 MiB);
+corrupt ranges are fetched again from the first bad chunk. A torrent resume needs the same
+source to remain discoverable for the episode. Only complete files appear as watchable.
+
+Use **خطّة تنزيل الموسم** on a season to see installed episodes, partial downloads, available
+space and the missing episodes selected by default. Search for season packs to find add-on
+results that map multiple episodes to distinct files in one torrent. Pick a pack or use the
+available sources per episode. Linked-file sizes are exact; a provider may omit its size or
+report the size of the whole pack. The download fetches the selected episode files; torrent
+pieces that straddle a file boundary can include neighboring data. The server has one download
+slot alongside its one playback slot. It retains a private cache for the most recent download
+swarm (up to 8 GiB of selected files); the device keeps its partials even if that cache changes.
+
+Work and My Library show saved catalog details, ready videos, and pending progress separately.
+Downloaded videos resume locally; when their catalog snapshot is also saved, progress can sync
+from it. An admin can preview and queue a YouTube import through **استيراد إلى خادم المنزل**.
+Existing server job controls support cancellation and retry.
 
 To try linked-file playback in the Linux development client, launch with the libmpv adapter:
 
@@ -132,8 +150,10 @@ The Compose preview does not install a native player when
 started with plain Gradle `run`. Hardware decoding, provider embeds and release packaging remain
 separate work.
 
-On an eligible film or episode, choose **اختر مصدرًا للمشاهدة** (or **مصادر أخرى** if a linked
-file is available), then **تشغيل المصدر** to
+The main Watch action uses the episode or film’s saved position, next unwatched episode, or
+first episode of a new season. It plays an available device or home file, or opens
+**اختر مصدر المشاهدة**. The player’s source drawer also lets you switch sources while keeping
+the current episode and position. Choose **تشغيل المصدر** to
 play through a server built with `--features torrent-playback` and configured with
 `NAHHASIO_SERVER_TORRENT_ADDONS` plus a private `NAHHASIO_TORRENT_CACHE_ROOT`.
 The development API builds that feature when its own `NAHHASIO_SERVER_TORRENT_ADDONS` is set
@@ -156,7 +176,8 @@ playback times out, the server did not obtain torrent metadata within the prepar
 this is not a decoder error. DHT lookups retry within that same bounded window.
 Once the server has metadata, the player can still be waiting for verified pieces. Small
 decoder reads return a complete range or a retryable timeout; the player retries that range
-once and reports a piece timeout separately from a lost server connection.
+once and reports a piece timeout separately from a provider outage, lost server connection,
+or a failure to decode the video.
 Choose embedded audio and subtitles in the player's **الصوت والترجمة** drawer. The drawer
 groups tracks by language and offers session-local subtitle delay and text appearance;
 ASS/SSA and image subtitle styling stay intact. With the drawers closed, **Space** pauses or

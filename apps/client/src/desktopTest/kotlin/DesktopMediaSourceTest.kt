@@ -1,6 +1,7 @@
 package io.nahhasio.client
 
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -25,13 +26,54 @@ class DesktopMediaSourceTest {
             val hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
             val record = DeviceDownload(UUID.randomUUID().toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString(),
                 null, "Fixture", bytes.size.toLong(), hash, offlineTime() + 60)
-            assertFailsWith<ViewerException> { store.install(scope, record) { it(bytes.copyOf(2)) } }
+            assertFailsWith<CancellationException> {
+                store.install(scope, record) { offset, receive ->
+                    assertEquals(0L, offset)
+                    receive(bytes.copyOf(2))
+                    throw CancellationException("Simulated app shutdown")
+                }
+            }
             assertTrue(store.list(scope).isEmpty())
-            store.install(scope, record) { it(bytes) }
-            assertEquals(listOf(record), store.list(scope))
-            assertContentEquals(bytes, store.open(scope, record).read(0, bytes.size))
+            val reopened = DesktopDeviceDownloads(directory)
+            assertEquals(2L, reopened.partials(scope).single().bytes)
+            reopened.install(scope, record) { offset, receive ->
+                assertEquals(2L, offset)
+                receive(bytes.copyOfRange(offset.toInt(), bytes.size))
+            }
+            assertTrue(reopened.partials(scope).isEmpty())
+            assertEquals(listOf(record), reopened.list(scope))
+            assertContentEquals(bytes, reopened.open(scope, record).read(0, bytes.size))
             store.remove(scope, record)
             assertTrue(store.list(scope).isEmpty())
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun rejectsACorruptTorrentPrefixBeforeResuming() = runBlocking {
+        val directory = Files.createTempDirectory("compose-download-corrupt-")
+        try {
+            val store = DesktopDeviceDownloads(directory)
+            val scope = ViewerAccountScope(UUID.randomUUID().toString(), UUID.randomUUID().toString())
+            val record = DeviceDownload(UUID.randomUUID().toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                null, "Fixture", 4, null, offlineTime() + 60, fromTorrent = true)
+            assertFailsWith<CancellationException> {
+                store.install(scope, record) { _, receive ->
+                    receive(byteArrayOf(1, 2))
+                    receive(byteArrayOf(3))
+                    throw CancellationException("Simulated app shutdown")
+                }
+            }
+            val partialVideo = directory.resolve(scope.serverId).resolve(scope.accountId).resolve("${record.fileId}.partial/video")
+            Files.write(partialVideo, byteArrayOf(1, 2, 9))
+            val reopened = DesktopDeviceDownloads(directory)
+            reopened.install(scope, record) { offset, receive ->
+                assertEquals(2L, offset)
+                receive(byteArrayOf(3, 4))
+            }
+            assertContentEquals(byteArrayOf(1, 2, 3, 4), reopened.open(scope, reopened.list(scope).single()).read(0, 4))
         } finally {
             directory.toFile().deleteRecursively()
         }

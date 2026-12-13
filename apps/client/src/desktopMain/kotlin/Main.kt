@@ -194,7 +194,9 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                             choice?.resolution?.let { "${it}p" }, "HDR".takeIf { choice?.hdr == true })
                                             .joinToString(" · ")
                                     } else "مكتبة المنزل"
-                                    val workLogo by rememberCatalogBitmap(state.work?.detail?.logo, 640, viewer, ::decodeDesktopImage)
+                                    val detail = state.work?.detail
+                                    val workLogo by rememberCatalogBitmap(detail?.logo, 640, viewer, ::decodeDesktopImage)
+                                    val next = state.work?.nextPlaybackEpisode(state.deviceDownloads.orEmpty())
                                     PlayerWithFullscreen(
                                         playback, close, placement, initialPosition, reportPosition,
                                         title = state.work?.detail?.let {
@@ -204,7 +206,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                             it.title?.takeIf(String::isNotBlank)
                                         },
                                         sourceLabel = sourceLabel,
-                                        sources = if (!remote.isDevice && state.work?.detail?.playbackPolicy?.value != "files-only") PlayerSources(
+                                        sources = if (detail != null && detail.playbackPolicy?.value != "files-only") PlayerSources(
                                             label = sourceLabel,
                                             choices = picker?.choices?.sources.orEmpty(),
                                             selectedId = picker?.selectedId?.takeIf { remote.isTorrent },
@@ -216,7 +218,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                             retry = if (remote.isTorrent && picker?.selectedId != null) viewer::retryPlayerSource else null,
                                             playLinked = state.work?.let { route ->
                                                 val part = route.detail?.installments?.firstOrNull { it.id == route.installmentId }
-                                                if (remote.isTorrent && (route.episode?.hasMediaFile ?: part?.hasMediaFile) == true) {
+                                                if ((remote.isTorrent || remote.isDevice) && (route.episode?.hasMediaFile ?: part?.hasMediaFile) == true) {
                                                     viewer::selectLinkedPlayerSource
                                                 } else null
                                             },
@@ -230,7 +232,11 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                             val art = state.work?.episode?.still ?: state.work?.detail?.banner
                                             if (art != null) CatalogArtwork(art, 1280, modifier, viewer, ::decodeDesktopImage)
                                         },
-                                        nextEpisode = if (state.work?.nextPlaybackEpisode(remote.isTorrent) != null) viewer::nextEpisode else null,
+                                        nextEpisode = next?.let { viewer::nextEpisode },
+                                        nextEpisodeLabel = watchLabel(
+                                            if (next != null && next.first != state.work?.installmentId) WatchIntent.NewSeason else WatchIntent.NextEpisode,
+                                            next?.second?.number, hasFile = true,
+                                        ),
                                     )
                                 }
                             } else null,
@@ -254,6 +260,7 @@ private fun PlayerWithFullscreen(
     sourceLabel: String = "ملف محلي",
     sources: PlayerSources? = null,
     nextEpisode: (() -> Unit)? = null,
+    nextEpisodeLabel: String = "الحلقة التالية",
     episodes: PlayerEpisodes? = null,
     progressNotice: String? = null,
     workLogo: ImageBitmap? = null,
@@ -266,7 +273,7 @@ private fun PlayerWithFullscreen(
     DesktopPlayer(
         playback, close, initialPosition, reportPosition, title, detail,
         fullscreen = window.placement == WindowPlacement.Fullscreen,
-        sourceLabel = sourceLabel, sources = sources, nextEpisode = nextEpisode,
+        sourceLabel = sourceLabel, sources = sources, nextEpisode = nextEpisode, nextEpisodeLabel = nextEpisodeLabel,
         episodes = episodes, progressNotice = progressNotice,
         workLogo = workLogo, episodeContext = episodeContext, summary = summary, openingArtwork = openingArtwork,
     ) {

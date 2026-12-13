@@ -78,7 +78,7 @@ internal fun ViewerNavigation(
     var keyboardWithin by remember { mutableStateOf(false) }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val expanded = !bottom && windowFocused && (hovered || (keyboardNavigation && keyboardWithin) || account)
-    val railWidth by animateDpAsState(if (expanded) 224.dp else viewerRailWidth,
+    val railWidth by animateDpAsState(if (expanded) 242.dp else viewerRailWidth,
         tween(if (expanded) design.motion.selection else design.motion.exit, easing = design.motion.curve))
     val labels by animateFloatAsState(if (expanded) 1f else 0f, tween(design.motion.feedback))
     val railColor by animateColorAsState(if (expanded) design.colors.panel else Color.Transparent)
@@ -119,7 +119,7 @@ internal fun ViewerNavigation(
                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         for (page in viewerRailDestinations) {
                             val active = page == selected || (page == ViewerDestination.Library &&
-                                selected in listOf(ViewerDestination.Saved, ViewerDestination.History, ViewerDestination.Collections))
+                                selected in listOf(ViewerDestination.History, ViewerDestination.Collections))
                             NavButton(page.label, page.glyph, active, { openPage(page) }, rail = true, labels = labels)
                         }
                     }
@@ -259,7 +259,7 @@ private fun NavButton(
         }
         Row(
             Modifier.fillMaxSize().clip(shape).background(bg)
-                .then(if (focusVisible && !design.phantom) Modifier.border(1.dp, p.accent, shape) else Modifier)
+                .then(if (focusVisible && !design.phantom) Modifier.border(2.dp, p.accent, shape) else Modifier)
                 .then(if (action != null) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
                 .hoverable(interaction, enabled = action != null)
                 .clickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = action != null) {
@@ -276,11 +276,11 @@ private fun NavButton(
             }
             if (rail && labels > 0f) {
                 Box(Modifier.weight(1f).clipToBounds()) {
-                    Text("⁨$label⁩", Modifier.requiredWidth(144.dp).padding(start = 8.dp, end = 8.dp)
+                    Text("⁨$label⁩", Modifier.requiredWidth(164.dp).padding(start = 8.dp, end = 8.dp)
                         .alpha(if (action == null) labels * .52f else labels).clearAndSetSemantics {},
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                         color = if (highlight && design.phantom) p.onAccent else p.ink,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 19.sp))
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 21.sp))
                 }
             }
         }

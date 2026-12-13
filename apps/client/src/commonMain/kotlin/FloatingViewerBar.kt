@@ -71,7 +71,7 @@ internal fun FloatingViewerBar(
         ViewerDestination.Home -> homeSlot
         ViewerDestination.Browse -> browseSlot
         ViewerDestination.Search -> searchSlot
-        ViewerDestination.Library, ViewerDestination.Saved, ViewerDestination.DeviceSaved,
+        ViewerDestination.Library, ViewerDestination.DeviceSaved,
         ViewerDestination.History, ViewerDestination.Collections -> librarySlot
         ViewerDestination.Profile, ViewerDestination.Settings, ViewerDestination.About, ViewerDestination.Calendar,
         ViewerDestination.Downloads, ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads, ViewerDestination.Directory -> accountSlot

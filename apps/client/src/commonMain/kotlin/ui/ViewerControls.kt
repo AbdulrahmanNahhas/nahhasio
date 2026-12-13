@@ -167,7 +167,7 @@ internal fun BrowseToolbarButton(
 @Composable
 internal fun <T> ViewerChoice(
     name: String, selected: T, options: List<T>, label: (T) -> String, modifier: Modifier = Modifier,
-    leading: ViewerGlyph? = null, choose: (T) -> Unit,
+    leading: ViewerGlyph? = null, selectedLabel: String? = null, choose: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val trigger = remember { FocusRequester() }
@@ -177,16 +177,16 @@ internal fun <T> ViewerChoice(
     }
     BoxWithConstraints(modifier) {
         DesignAnchored(open, { if (it) open = true else close() }, minimumWidth = maxWidth.coerceAtMost(270.dp), anchor = {
-            BrowseToolbarButton(label(selected), { open = true },
+            BrowseToolbarButton(selectedLabel ?: label(selected), { open = true },
                 Modifier.fillMaxWidth().focusRequester(trigger).openWithArrows { open = true }.semantics {
-                    contentDescription = "$name، ${label(selected)}"
+                    contentDescription = "$name، ${selectedLabel ?: label(selected)}"
                     stateDescription = if (open) "موسّع" else "مطوي"
                 }, leading = leading, trailing = ViewerGlyph.Chevron, expanded = open)
         }) {
-            DesignMenuChoices(options.map { DesignMenuEntry(label(it), selected = it == selected) }) { index ->
+            DesignMenuChoices(options.map { DesignMenuEntry(label(it), selected = selectedLabel == null && it == selected) }) { index ->
                 close()
                 val option = options[index]
-                if (option != selected) choose(option)
+                if (selectedLabel != null || option != selected) choose(option)
             }
         }
     }

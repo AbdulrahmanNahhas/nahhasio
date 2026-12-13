@@ -238,7 +238,10 @@ private fun SearchHeading(scope: SearchScope, count: Int) {
 private fun rememberSearchResultFocus(key: String, returnFocus: String?, rememberFocus: (String?) -> Unit): FocusRequester {
     val focus = remember { FocusRequester() }
     LaunchedEffect(returnFocus) {
-        if (returnFocus == key && focus.requestFocus()) rememberFocus(null)
+        if (returnFocus == key) {
+            withFrameNanos { }
+            if (focus.requestFocus()) rememberFocus(null)
+        }
     }
     return focus
 }

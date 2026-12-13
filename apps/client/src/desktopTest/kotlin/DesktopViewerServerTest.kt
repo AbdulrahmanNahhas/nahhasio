@@ -160,10 +160,16 @@ class DesktopViewerServerTest {
             val record = DeviceDownload(file.id, work.id, part.id, episode.id, "Fixture", file.size,
                 assertNotNull(file.sha256), offlineTime() + 60)
             assertFailsWith<ViewerException> {
-                store.install(scope, record) { receive -> receive(byteArrayOf(1, 2, 3)) }
+                store.install(scope, record) { _, receive ->
+                    receive(api.readLinkedRange(file, 0, 64))
+                    throw ViewerException(ViewerError.Connection)
+                }
             }
             assertTrue(store.list(scope).isEmpty())
-            store.install(scope, record) { receive -> api.transferLinkedFile(file, receive) }
+            store.install(scope, record) { offset, receive ->
+                assertEquals(64L, offset)
+                api.transferLinkedFile(file, offset, receive)
+            }
             assertEquals(listOf(record), store.list(scope))
             assertTrue(store.list(other).isEmpty())
             val initial = api.readLinkedRange(file, 0, 64)
@@ -225,10 +231,10 @@ class DesktopViewerServerTest {
             assertEquals(original.accountId, profile.publicProfile?.id)
             assertNull(profile.error)
             assertNotNull(profile.profileActivity?.overview?.viewing)
-            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Downloads) }
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.DeviceDownloads) }
             val downloads = viewer.idle()
             assertNull(downloads.error)
-            assertNotNull(downloads.personalResults[PersonalSection.Downloads])
+            assertEquals(ViewerDestination.Downloads, downloads.destination)
             withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Profile) }
             viewer.idle()
             val avatar = ProfileUpdate.AvatarKey.entries.single { it.value == original.avatarKey }
@@ -310,6 +316,13 @@ class DesktopViewerServerTest {
             assertEquals(moon.work.id, viewer.idle().work?.detail?.id)
             withContext(Dispatchers.Main) { viewer.back() }
             assertEquals(works, viewer.idle().search)
+
+            withContext(Dispatchers.Main) { viewer.changeSearch(SearchSelection("اِسفار الى القمر 2", SearchScope.Works)) }
+            val aliases = assertNotNull(viewer.idle().search.works).items
+            assertEquals(listOf("Moon Journey", "Forest Letters"), aliases.take(2).map { it.work.canonicalTitle })
+            assertEquals("أَسفارٌ إلى القمر ٢", aliases.first().matchedAlias)
+            withContext(Dispatchers.Main) { viewer.changeSearch(SearchSelection("رِحلَة القَمَر", SearchScope.Works)) }
+            assertEquals(moon.work.id, viewer.idle().search.works?.items?.firstOrNull()?.work?.id)
 
             withContext(Dispatchers.Main) { viewer.changeSearch(SearchSelection("sal reem", SearchScope.People)) }
             val people = viewer.idle().search
@@ -700,6 +713,115 @@ class DesktopViewerServerTest {
     }
 
     @Test
+    fun downloadsVerifiedTorrentRangesFromTheSourcePickerAndReopensTheLocalCopy() = runBlocking {
+        val root = Files.createTempDirectory("compose-torrent-download-")
+        val store = DesktopDeviceDownloads(root)
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient, rememberedSessions = null, installationId = null, deviceDownloadStore = store).apply {
+                openLibrary(fixtureLibrary())
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        try {
+            assertNull(viewer.idle().error)
+            withContext(Dispatchers.Main) { viewer.openWork("97100000-0000-4000-8000-000000000001") }
+            val work = assertNotNull(viewer.idle().work?.detail)
+            val part = work.installments.single()
+            val target = assertNotNull(LinkedTarget.from(work, part.id, part.episodes[1].id))
+            withContext(Dispatchers.Main) { viewer.openTorrentDownloadSources(target) }
+            val picker = assertNotNull(viewer.idle().torrent)
+            assertTrue(picker.downloading)
+            val source = assertNotNull(picker.choices).sources.first()
+            withContext(Dispatchers.Main) { viewer.downloadTorrent(source.id) }
+            val finished = withTimeout(60_000) { viewer.state.first { it.transfer?.running != true } }
+            assertNull(finished.transfer?.error, "Source-picker download: ${finished.transfer}")
+            assertNull(finished.playback)
+            val record = assertNotNull(finished.deviceDownloads).single()
+            assertTrue(record.fromTorrent && record.isValid())
+            assertEquals(target.episodeId, record.episodeId)
+            val path = assertNotNull(viewer.downloadStoragePath(record))
+            assertEquals(record.size, Files.size(java.nio.file.Path.of(path)))
+
+            withContext(Dispatchers.Main) { viewer.openEpisode(checkNotNull(target.episodeId)) }
+            assertEquals(target.episodeId, viewer.idle().work?.episode?.id)
+            withContext(Dispatchers.Main) { viewer.playWork(part.id, target.episodeId) }
+            val episodePlayback = viewer.idle()
+            assertTrue(episodePlayback.playback?.isDevice == true)
+            assertNull(episodePlayback.torrent)
+            withContext(Dispatchers.Main) { viewer.back() }
+            viewer.idle()
+
+            withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.DeviceDownloads) }
+            assertEquals(listOf(record), viewer.idle().deviceDownloads)
+            withContext(Dispatchers.Main) { viewer.openDeviceDownload(record) }
+            val opened = viewer.idle()
+            assertNull(opened.error)
+            val playback = assertNotNull(opened.playback)
+            assertTrue(playback.isDevice)
+            assertEquals(record.size, playback.size)
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+            root.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun seasonPlanSelectsMissingEpisodesAndDownloadsIndexedPackFiles() = runBlocking {
+        val root = Files.createTempDirectory("compose-season-download-")
+        val store = DesktopDeviceDownloads(root)
+        val library = fixtureLibrary()
+        val viewer = withContext(Dispatchers.Main) {
+            ViewerViewModel(::openDesktopHttpClient, rememberedSessions = null, installationId = null, deviceDownloadStore = store).apply {
+                openLibrary(library)
+                login("admin@demo.local", "demo12345")
+            }
+        }
+        try {
+            val identity = viewer.idle()
+            assertNull(identity.error)
+            val scope = ViewerAccountScope(checkNotNull(library.serverId), checkNotNull(identity.viewerAccountId))
+            withContext(Dispatchers.Main) { viewer.openWork("97100000-0000-4000-8000-000000000001") }
+            val work = assertNotNull(viewer.idle().work?.detail)
+            val part = work.installments.single()
+            val (first, second, third) = part.episodes
+            val existing = DeviceDownload(UUID.randomUUID().toString(), work.id, part.id, first.id,
+                first.displayTitle(), 1, null, offlineTime() + 60, fromTorrent = true)
+            store.install(scope, existing) { _, receive -> receive(byteArrayOf(42)) }
+
+            withContext(Dispatchers.Main) { viewer.openSeasonDownload(work, part) }
+            val planned = assertNotNull(viewer.idle().seasonDownload)
+            assertNotNull(planned.episodes.first().completed)
+            assertTrue(first.id !in planned.selected)
+            assertTrue(second.id in planned.selected && third.id in planned.selected)
+            withContext(Dispatchers.Main) { viewer.findSeasonSources() }
+            val discovered = assertNotNull(viewer.idle().seasonDownload)
+            val pack = discovered.packs.single()
+            assertEquals(2, pack.episodes)
+            withContext(Dispatchers.Main) {
+                for (id in discovered.selected - third.id) viewer.toggleSeasonEpisode(id)
+                viewer.chooseSeasonPack(pack.key)
+                viewer.startSeasonDownload()
+            }
+            val finished = withTimeout(60_000) {
+                viewer.state.first { state -> state.transfer?.running == false || state.transfer == null && state.offlineNotice != null }
+            }
+            assertNull(finished.transfer?.error, "Selected pack download: ${finished.transfer}")
+            val installed = assertNotNull(finished.deviceDownloads)
+            assertEquals(setOf(first.id, third.id), installed.map { it.episodeId }.toSet())
+            val fetched = installed.single { it.episodeId == third.id }
+            assertEquals(32768L, fetched.size)
+            assertTrue(store.open(scope, fetched).read(0, 64).all { it == 17.toByte() })
+        } finally {
+            withContext(Dispatchers.Main) { viewer.logout() }
+            viewer.idle()
+            root.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
     fun rendersMovingFramesFromAnAuthenticatedEpisodeAndReturnsToIt() = runBlocking {
         val library = fixtureLibrary()
         assertTrue(desktopPlayerAvailable)
@@ -713,7 +835,7 @@ class DesktopViewerServerTest {
         withContext(Dispatchers.Main) { viewer.navigate(ViewerDestination.Home) }
         val featured = assertNotNull(viewer.idle().home).featured.orEmpty()
             .single { it.id == "97100000-0000-4000-8000-000000000001" }
-        withContext(Dispatchers.Main) { viewer.watchFeatured(featured.id, canPlay = true) }
+        withContext(Dispatchers.Main) { viewer.watchFeatured(featured.id) }
         val started = viewer.idle()
         assertNull(started.error)
         val part = assertNotNull(started.work?.detail).installments.single()
@@ -1022,6 +1144,21 @@ class DesktopViewerServerTest {
         val watched = viewer.idle()
         assertNull(watched.error)
         assertEquals(0, assertNotNull(watched.browse.page).total)
+
+        val watchFilters = BrowseFilters()
+            .withFacet("watchStates", "unwatched", excluded = false)
+            .withFacet("watchStates", "in-progress", excluded = true)
+        val advanced = watched.browse.options.withAdvancedFilters(watchFilters)
+        assertEquals(BrowseWatch.All, advanced.watch)
+        withContext(Dispatchers.Main) { viewer.browse("", options = advanced) }
+        val advancedResults = viewer.idle()
+        assertNull(advancedResults.error)
+        assertTrue(assertNotNull(advancedResults.browse.page).total > 0)
+
+        val quick = advanced.withWatch(BrowseWatch.All)
+        assertTrue(quick.filters.facets.isEmpty())
+        withContext(Dispatchers.Main) { viewer.browse("", options = quick) }
+        assertNull(viewer.idle().error)
 
         withContext(Dispatchers.Main) { viewer.browse("رحلة القمر", options = BrowseOptions()) }
         val filtered = viewer.idle()

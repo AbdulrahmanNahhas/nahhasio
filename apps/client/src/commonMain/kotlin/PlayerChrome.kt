@@ -99,6 +99,7 @@ internal data class PlayerStatus(
     val paused: Boolean = false,
     val buffered: Double = 0.0,
     val buffering: Boolean = false,
+    val waitingForPeers: Boolean = false,
 )
 
 internal data class PlayerTrack(
@@ -141,7 +142,7 @@ internal fun PlayerChrome(
     ready: Boolean,
     reconnecting: Boolean,
     fullscreen: Boolean,
-    error: String?,
+    error: ViewerError?,
     back: () -> Unit,
     fullscreenToggle: () -> Unit,
     pause: () -> Unit,
@@ -150,6 +151,7 @@ internal fun PlayerChrome(
     selectTrack: (subtitle: Boolean, id: Int) -> Unit,
     sources: PlayerSources?,
     nextEpisode: (() -> Unit)?,
+    nextEpisodeLabel: String = "الحلقة التالية",
     controlsVisible: (Boolean) -> Unit,
     episodes: PlayerEpisodes? = null,
     progressNotice: String? = null,
@@ -417,7 +419,7 @@ internal fun PlayerChrome(
                                 FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                                     PlayerAction(if (status.paused) "تشغيل" else "إيقاف مؤقت",
                                         if (status.paused) PlayerGlyph.Play else PlayerGlyph.Pause, pause, main = true, enabled = canTransport)
-                                    if (nextEpisode != null) PlayerAction("الحلقة التالية", PlayerGlyph.Next, nextEpisode)
+                                    if (nextEpisode != null) PlayerAction(nextEpisodeLabel, PlayerGlyph.Next, nextEpisode)
                                     if (changeSpeed != null) PlayerAction("سرعة التشغيل", PlayerGlyph.Speed, { panel = PlayerPanel.Speed },
                                         Modifier.focusRequester(toolFocus.getValue(PlayerPanel.Speed)), enabled = canTransport)
                                     if (tracks.any { !it.subtitle } || (!wideControls && changeVolume != null)) {
@@ -472,19 +474,23 @@ internal fun PlayerChrome(
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), color = playerAccent, strokeWidth = 2.dp)
-                        Text("تخزين مؤقت…", color = playerInk, style = MaterialTheme.typography.labelLarge)
+                        Text(if (status.waitingForPeers) "بانتظار أقران التورنت…" else "تخزين مؤقت…", color = playerInk, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
             AnimatedVisibility((!locked || error != null) && panel == null && !bufferingVideo && (error != null || !ready || reconnecting),
                 modifier = Modifier.align(Alignment.Center), enter = fadeIn(tween(260)), exit = fadeOut(tween(200))) {
                 val heading = when {
+                    error == ViewerError.DecoderFailed -> "تعذّر فك ترميز الفيديو"
+                    error == ViewerError.TorrentBufferTimeout -> "توقّف وصول أجزاء التورنت"
                     error != null -> "تعذّر التشغيل"
                     reconnecting -> "إعادة الاتصال"
+                    status.waitingForPeers -> "بانتظار أقران التورنت"
                     else -> "فتح الفيديو"
                 }
-                val description = error ?: when {
+                val description = error?.message ?: when {
                     reconnecting -> "نحاول استعادة الاتصال بالخادم."
+                    status.waitingForPeers -> "لم تصل أجزاء الفيديو الأولى بعد."
                     status.buffering -> "ننتظر بيانات كافية لعرض أول صورة."
                     else -> "جارٍ تجهيز الفيديو للتشغيل."
                 }

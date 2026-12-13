@@ -8,7 +8,9 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
 @Serializable
-internal data class SavedWorkEntry(val id: String, val title: String, val originalTitle: String, val authorizedUntil: Long) {
+internal data class SavedWorkEntry(
+    val id: String, val title: String, val originalTitle: String, val authorizedUntil: Long, val pendingCount: Int? = null,
+) {
     val availableOffline get() = authorizedUntil > offlineTime()
 }
 
@@ -62,8 +64,10 @@ internal interface OfflineLibraryStore {
     suspend fun remove(scope: ViewerAccountScope, previous: SavedWork)
 }
 
-internal fun SavedWorkEntry.matches(query: String) = title.contains(query, ignoreCase = true) ||
-    originalTitle.contains(query, ignoreCase = true)
+internal fun SavedWorkEntry.matches(query: String): Boolean {
+    val term = normalizeCatalogQuery(query)
+    return listOf(title, originalTitle).any { normalizeCatalogQuery(it).contains(term) }
+}
 
 @OptIn(ExperimentalTime::class)
 internal fun offlineTime() = Clock.System.now().epochSeconds

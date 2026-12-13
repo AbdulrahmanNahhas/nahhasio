@@ -13,8 +13,7 @@ internal enum class ViewerDestination(val label: String, val glyph: ViewerGlyph)
     Awards("الجوائز", ViewerGlyph.Award),
     People("الصنّاع", ViewerGlyph.People),
     Library("مكتبتي", ViewerGlyph.Browse),
-    Saved("الأعمال المحفوظة", ViewerGlyph.Browse),
-    DeviceSaved("المحفوظ على هذا الجهاز", ViewerGlyph.Bookmark),
+    DeviceSaved("الأعمال المحفوظة", ViewerGlyph.Bookmark),
     History("نشاط المشاهدة", ViewerGlyph.Reset),
     Collections("المفضلة والمجموعات", ViewerGlyph.Star),
     Downloads("التنزيلات", ViewerGlyph.Download),
@@ -48,8 +47,8 @@ internal val viewerDirectoryGroups = listOf(
 
 internal fun ViewerDestination.childDestinations() = when (this) {
     ViewerDestination.Directory -> viewerDirectoryGroups.flatMap { it.second }
-    ViewerDestination.Downloads -> listOf(ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads)
-    ViewerDestination.Library -> listOf(ViewerDestination.DeviceSaved, ViewerDestination.Saved, ViewerDestination.History, ViewerDestination.Collections)
+    ViewerDestination.Downloads -> listOf(ViewerDestination.ServerDownloads)
+    ViewerDestination.Library -> listOf(ViewerDestination.DeviceSaved, ViewerDestination.History, ViewerDestination.Collections, ViewerDestination.Downloads)
     ViewerDestination.Calendar -> listOf(ViewerDestination.Episodes)
     ViewerDestination.Episodes -> listOf(ViewerDestination.Calendar)
     ViewerDestination.Settings -> listOf(ViewerDestination.About)

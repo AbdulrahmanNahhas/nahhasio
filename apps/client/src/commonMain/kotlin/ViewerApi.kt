@@ -77,6 +77,8 @@ internal enum class ViewerError(val message: String) {
     TorrentPlaybackDisabled("خادم المنزل يعرض مصادر التورنت، لكن تشغيلها غير مفعّل عليه. جرّب ملفًا من المنزل."),
     SourceChanged("لم يعد هذا المصدر صالحًا. أعد البحث عن المصادر."),
     NoSourceMapping("لا يحمل هذا الإصدار معرّفًا صالحًا للبحث. جرّب التشغيل من المنزل."),
+    DownloadBusy("خادم المنزل ينزّل ملف تورنت آخر. جرّب مجددًا بعد انتهائه."),
+    DecoderFailed("وصل المصدر، لكن مشغّل الفيديو لم يتمكّن من فك ترميزه. جرّب مصدرًا آخر."),
     PlaybackBusy("يشغّل الخادم فيديو آخر أو ينهي تشغيله. أعد المحاولة بعد قليل."),
     PlaybackExpired("انتهت صلاحية التشغيل. اختر المصدر مجددًا."),
     PeersUnavailable("لم يستجب أقران التورنت في الوقت المحدد. جرّب مصدرًا آخر."),
@@ -209,7 +211,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     suspend fun browse(
         query: String, page: Int, options: BrowseOptions = BrowseOptions(), includeHidden: Boolean = false,
-        pageSize: Int = browsePageSize, includeInstallmentBanner: Boolean = false,
+        pageSize: Int = browsePageSize, includeInstallmentBanner: Boolean = false, includeMatchedAlias: Boolean = false,
     ): CatalogPage =
         request(HttpMethod.Get, "/api/v1/catalog/browse", configure = {
             parameter("view", options.view.value)
@@ -217,6 +219,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             parameter("page", page)
             parameter("pageSize", pageSize)
             if (includeInstallmentBanner) header("Prefer", "include=installment-banner")
+            if (includeMatchedAlias) header("Prefer", "include=matched-alias")
             if (query.isNotBlank()) parameter("q", query)
             parameter("sort", options.sort.value)
             parameter("privacy", when {
@@ -274,7 +277,9 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
     }
 
-    suspend fun home(): HomeFeed = request(HttpMethod.Get, "/api/v1/catalog/home") {
+    suspend fun home(): HomeFeed = request(HttpMethod.Get, "/api/v1/catalog/home", configure = {
+        header("Prefer", "include=watch-actions")
+    }) {
         decode<HomeFeed>(2 * 1024 * 1024)
     }
 
@@ -303,6 +308,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     suspend fun episodes(query: EpisodeQuery, page: Int): EpisodesPage =
         request(HttpMethod.Get, "/api/v1/catalog/episodes", configure = {
+            header("Prefer", "include=watch-actions")
             parameter("kind", query.kind.value)
             parameter("visibility", query.visibility.value)
             query.watch.value?.let { parameter("watchState", it) }
@@ -510,32 +516,36 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }.toString())
     }) { verifiedWorkViewerState(target.workId) }
 
-    suspend fun linkedFiles(target: LinkedTarget): List<LinkedFile> =
-        request(HttpMethod.Get, "/api/v1/works/${target.workId}/media") {
-            decode<List<LinkedFileEntry>>(2 * 1024 * 1024).forTarget(target)
-        }
+    suspend fun workMedia(workId: String): List<LinkedFileEntry> {
+        require(isServerId(workId))
+        return request(HttpMethod.Get, "/api/v1/works/$workId/media") { decode(2 * 1024 * 1024) }
+    }
+
+    suspend fun linkedFiles(target: LinkedTarget): List<LinkedFile> = workMedia(target.workId).forTarget(target)
 
     suspend fun readLinkedRange(file: LinkedFile, offset: Long, length: Int): ByteArray {
         require(isServerId(file.id))
         return readRange("/api/v1/media/${file.id}/content", file.size, offset, length)
     }
 
-    suspend fun transferLinkedFile(file: LinkedFile, receive: (ByteArray) -> Unit) {
+    suspend fun transferLinkedFile(file: LinkedFile, start: Long, receive: (ByteArray) -> Unit) {
         require(isServerId(file.id) && file.size in 1..maximumDeviceVideo)
+        require(start in 0..file.size)
+        if (start == file.size) return
         val last = file.size - 1
         request(HttpMethod.Get, "/api/v1/media/${file.id}/content", expectedStatus = 206, configure = {
-            header(HttpHeaders.Range, "bytes=0-$last")
+            header(HttpHeaders.Range, "bytes=$start-$last")
             header(HttpHeaders.AcceptEncoding, "identity")
             timeout {
                 requestTimeoutMillis = 2 * 60 * 60 * 1000L
                 socketTimeoutMillis = 20_000
             }
         }) {
-            if (headers[HttpHeaders.ContentRange] != "bytes 0-$last/${file.size}" ||
+            if (headers[HttpHeaders.ContentRange] != "bytes $start-$last/${file.size}" ||
                 headers[HttpHeaders.ContentEncoding]?.equals("identity", ignoreCase = true) == false
             ) throw ViewerException(ViewerError.InvalidResponse)
             val channel = bodyAsChannel()
-            var remaining = file.size
+            var remaining = file.size - start
             while (remaining > 0) {
                 val chunk = channel.readBuffer(minOf(remaining, 256 * 1024)).readByteArray()
                 if (chunk.isEmpty() || chunk.size > remaining) throw ViewerException(ViewerError.DownloadFailed)
@@ -622,24 +632,27 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
     }
 
-    suspend fun torrentSources(target: LinkedTarget): TorrentSources =
+    suspend fun torrentSources(target: LinkedTarget, download: Boolean = false): TorrentSources =
         request(HttpMethod.Get, "/api/v1/works/${target.workId}/torrent-sources", torrent = true, configure = {
+            header("Prefer", if (download) "include=torrent-download" else "include=watch-actions")
             parameter("installmentId", target.installmentId)
             target.episodeId?.let { parameter("episodeId", it) }
         }) {
             decode<TorrentSources>(64 * 1024).also {
-                if (it.sources.size > 40 || it.sources.any { source -> !opaqueId(source.id) }) {
+                if (it.sources.size > 40 || it.sources.any { source -> !opaqueId(source.id) ||
+                        source.downloadKey?.let(::isServerId) == false }) {
                     throw ViewerException(ViewerError.InvalidResponse)
                 }
             }
         }
 
-    suspend fun startTorrent(target: LinkedTarget, sourceId: String): TorrentPlaybackLease {
+    suspend fun startTorrent(target: LinkedTarget, sourceId: String, download: Boolean = false): TorrentPlaybackLease {
         require(opaqueId(sourceId))
         if (accessToken != null && torrentPlaybackAvailable == false) {
             throw ViewerException(ViewerError.TorrentPlaybackDisabled)
         }
-        return request(HttpMethod.Post, "/api/v1/works/${target.workId}/torrent-playback", torrent = true, configure = {
+        val action = if (download) "torrent-download" else "torrent-playback"
+        return request(HttpMethod.Post, "/api/v1/works/${target.workId}/$action", torrent = true, configure = {
             contentType(ContentType.Application.Json)
             setBody(json.encodeToString(TorrentSourceSelection(
                 installmentId = target.installmentId, sourceId = sourceId, episodeId = target.episodeId,
@@ -788,6 +801,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     }
                     when (code) {
                         "stale_source" -> ViewerError.SourceChanged
+                        "download_busy" -> ViewerError.DownloadBusy
                         "playback_busy" -> ViewerError.PlaybackBusy
                         "playback_expired" -> ViewerError.PlaybackExpired
                         else -> if (path.endsWith("/torrent-sources")) ViewerError.TorrentUnavailable
@@ -803,6 +817,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     401 -> if (authenticated) ViewerError.Expired else ViewerError.InvalidCredentials
                     403 -> ViewerError.Forbidden
                     404 -> when {
+                        torrent && path.endsWith("/torrent-download") -> ViewerError.TorrentPlaybackDisabled
                         torrent && path.startsWith("/api/v1/torrent-playback/") -> ViewerError.PlaybackExpired
                         authenticated -> ViewerError.NotFound
                         else -> ViewerError.InvalidResponse

@@ -31,6 +31,28 @@ internal fun homeContinuation(resume: List<HomeViewingItem>, next: List<HomeView
         next.filterNot { it.isPlayed }.map { HomeContinuation(it, it.positionSeconds > 0) })
         .distinctBy { it.item.work.id }.take(12)
 
+internal fun HomeViewingItem.watchIntent(next: Boolean) = when {
+    !isPlayed && positionSeconds > 0 -> WatchIntent.Resume
+    isPlayed -> WatchIntent.Replay
+    startsNewSeason == true -> WatchIntent.NewSeason
+    next && episodeId != null -> WatchIntent.NextEpisode
+    else -> WatchIntent.Start
+}
+
+internal fun HomeViewingItem.watchLabel(state: ViewerState, next: Boolean = false) =
+    watchLabel(watchIntent(next), episodeNumber,
+        hasLinkedFile == true || state.downloadFor(work.id, installmentId, episodeId) != null)
+
+internal fun HomeViewingItem.canWatch(state: ViewerState) =
+    hasLinkedFile != false || work.playbackPolicy?.value != "files-only" ||
+        state.downloadFor(work.id, installmentId, episodeId) != null
+
+internal fun HomeViewingItem.downloadAction(state: ViewerState, model: ViewerViewModel): CardLiftAction? {
+    if (!model.canDownloadToDevice || !canWatch(state) || state.downloadFor(work.id, installmentId, episodeId) != null) return null
+    val label = if (episodeId == null) "تنزيل الفيديو" else "تنزيل الحلقة"
+    return CardLiftAction(label, ViewerGlyph.Download) { model.downloadVideo(work.id, installmentId, episodeId) }
+}
+
 @Composable
 internal fun Home(
     state: ViewerState, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
@@ -64,7 +86,7 @@ internal fun Home(
     ) {
         item(key = "home-hero") {
             val featured = feed?.featured.orEmpty()
-            if (featured.isNotEmpty()) HomeHero(featured, layout, model, decodeImage, canPlay)
+            if (featured.isNotEmpty()) HomeHero(featured, continuing, state, layout, model, decodeImage, canPlay)
             else if (feed != null || state.busy) Box(
                 Modifier.fillMaxWidth().height(if (layout.short) 150.dp else 240.dp), contentAlignment = Alignment.Center,
             ) { Status(if (state.busy) "جارٍ تحميل المكتبة…" else "لا توجد أعمال عامة بعد.") }
@@ -80,7 +102,7 @@ internal fun Home(
         if (continuing.isNotEmpty()) item(key = "home-continue") {
             ViewerShelf("تابع مشاهدتك", layout, open = { model.navigate(ViewerDestination.History) }) {
                 items(continuing, key = { it.item.work.id }) {
-                    HomeEpisode(it.item, it.resume, episodeWidth, state.busy, model, decodeImage)
+                    HomeEpisode(it.item, it.resume, episodeWidth, state.busy, model, decodeImage, canPlay, next = !it.resume)
                 }
             }
         }
@@ -98,7 +120,7 @@ internal fun Home(
                 if (following.isNotEmpty() && recent.isNotEmpty()) HomeScopePicker("متابعتي", "كل المكتبة", showAll) { showAll = it }
             }) {
                 items(entries.distinctBy { it.episodeId ?: it.installmentId }, key = { it.episodeId ?: it.installmentId }) {
-                    HomeEpisode(it, false, episodeWidth, state.busy, model, decodeImage)
+                    HomeEpisode(it, !it.isPlayed && it.positionSeconds > 0, episodeWidth, state.busy, model, decodeImage, canPlay)
                 }
             }
         }
@@ -176,32 +198,34 @@ private fun HomePoster(
 @Composable
 internal fun HomeEpisode(
     item: HomeViewingItem, resume: Boolean, width: Dp, busy: Boolean,
-    model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+    model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean = true, next: Boolean = false,
 ) {
+    val state by model.state.collectAsState()
+    val label = item.watchLabel(state, next)
+    val playable = canPlay && item.canWatch(state)
     val artworkAction = episodeArtworkAction(item.work.id, item.installmentId, item.episodeId)
     val duration = item.durationSeconds?.takeIf { it > 0 }
     val progress = if (resume) duration?.let { (item.positionSeconds.toFloat() / it).coerceIn(0f, 1f) } else null
     val remaining = if (resume) duration?.minus(item.positionSeconds)?.takeIf { it > 0 } else null
     val unit = item.episodeTitle?.takeIf(String::isNotBlank) ?: item.installmentTitle
     val metadata = item.episodeNumber?.takeIf(String::isNotBlank)?.let(::episodeLabel).orEmpty()
-    val open = { model.openViewingItem(item, resume) }
+    val details = { model.openViewingItem(item, resume) }
+    val play = { model.openViewingItem(item, resume, watch = true) }
     EpisodeCard(EpisodeCardDetails(catalogTitle(item.work, null, false), unit, metadata,
         item.artwork ?: item.work.banner ?: item.work.poster, progress,
         badge = remaining?.let { "متبقٍ ⁦${(it - 1) / 60 + 1}⁩ د" }, banner = item.work.banner,
         context = item.installmentTitle),
         model, decodeImage, buildList {
-            add(CardLiftAction(when {
-                !resume -> "عرض الإصدار"
-                item.episodeId == null -> "عرض الفيلم والمتابعة"
-                else -> "عرض الحلقة والمتابعة"
-            }, ViewerGlyph.Episodes, open))
+            if (playable) add(CardLiftAction(label, ViewerGlyph.Play, play))
+            add(CardLiftAction("عرض التفاصيل", ViewerGlyph.Info, details))
+            item.downloadAction(state, model)?.let { add(it) }
             add(CardLiftAction("فتح العمل", ViewerGlyph.Browse) { model.openWork(item.work.id) })
-            if (resume) add(CardLiftAction("فتح من البداية", ViewerGlyph.Reset) { model.openViewingItem(item, false) })
             add(CardLiftAction(if (item.isPlayed) "إلغاء علامة المشاهدة" else "وضع علامة تمت مشاهدته", ViewerGlyph.Check) {
                 model.setHomeWatched(item)
             })
             artworkAction?.let { add(it) }
-        }, Modifier.width(width), enabled = !busy, open = open)
+        }, Modifier.width(width), enabled = !busy, onPlay = play.takeIf { playable }, playLabel = label,
+        open = details)
 }
 
 private fun homeDate(date: String?): String =

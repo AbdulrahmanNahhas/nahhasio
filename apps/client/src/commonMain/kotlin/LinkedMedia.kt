@@ -4,6 +4,7 @@ import io.nahhasio.client.api.model.Episode
 import io.nahhasio.client.api.model.Installment
 import io.nahhasio.client.api.model.WorkDetail
 import io.nahhasio.client.api.model.WorkViewerState
+import io.nahhasio.client.api.model.ViewerUnitState
 import kotlinx.serialization.Serializable
 
 internal class LinkedTarget private constructor(
@@ -15,7 +16,7 @@ internal class LinkedTarget private constructor(
         fun from(work: WorkDetail, installmentId: String, episodeId: String?): LinkedTarget? {
             if (!isServerId(work.id) || !isServerId(installmentId)) return null
             val part = work.installments.find { it.id == installmentId } ?: return null
-            if (part.releaseState == Installment.ReleaseState.upcoming) return null
+            if (part.releaseState == Installment.ReleaseState.upcoming || part.status == Installment.Status.announced) return null
             if (episodeId == null) {
                 if (part.kind == Installment.Kind.season) return null
             } else {
@@ -30,34 +31,73 @@ internal class LinkedTarget private constructor(
 
 internal data class LinkedFile(val id: String, val size: Long, val sha256: String? = null)
 
-internal data class WorkPlaybackChoice(val installmentId: String, val episode: Episode?, val linked: Boolean)
+internal enum class WatchIntent { Start, Resume, NextEpisode, NewSeason, Replay }
 
-internal fun WorkDetail.playbackChoice(installmentId: String, episodeId: String?): WorkPlaybackChoice? {
+internal fun watchLabel(intent: WatchIntent, episodeNumber: String?, hasFile: Boolean): String {
+    val episode = episodeNumber?.let(::episodeLabel)
+    return when (intent) {
+        WatchIntent.Resume -> if (episode == null) "استئناف المشاهدة" else "استئناف · $episode"
+        WatchIntent.NextEpisode -> "الحلقة التالية"
+        WatchIntent.NewSeason -> "ابدأ الموسم الجديد"
+        WatchIntent.Replay -> if (episode == null) "أعد مشاهدة الفيلم" else "أعد مشاهدة الحلقة"
+        WatchIntent.Start -> when {
+            !hasFile -> "اختر مصدر المشاهدة"
+            episode != null -> "شاهد $episode"
+            else -> "شاهد الفيلم"
+        }
+    }
+}
+
+internal data class WorkPlaybackChoice(
+    val installmentId: String, val episode: Episode?, val linked: Boolean, val downloaded: Boolean = false,
+    val intent: WatchIntent = WatchIntent.Start,
+) {
+    val label get() = watchLabel(intent, episode?.number, linked || downloaded)
+    val restart get() = intent == WatchIntent.Replay
+
+    fun withProgress(unit: ViewerUnitState?) = copy(intent = when {
+        unit?.isPlayed == true -> WatchIntent.Replay
+        (unit?.positionSeconds ?: 0) > 0 -> WatchIntent.Resume
+        else -> intent
+    })
+}
+
+internal fun WorkDetail.playbackChoice(
+    installmentId: String, episodeId: String?, downloads: List<DeviceDownload> = emptyList(),
+): WorkPlaybackChoice? {
     val target = LinkedTarget.from(this, installmentId, episodeId) ?: return null
     val part = installments.first { it.id == target.installmentId }
     val episode = part.episodes.firstOrNull { it.id == target.episodeId }
     val linked = episode?.hasMediaFile ?: part.hasMediaFile
-    if (!linked && playbackPolicy?.value == "files-only") return null
-    return WorkPlaybackChoice(installmentId, episode, linked)
+    val downloaded = downloads.any { it.matches(target) }
+    if (!linked && !downloaded && playbackPolicy?.value == "files-only") return null
+    return WorkPlaybackChoice(installmentId, episode, linked, downloaded)
 }
 
-internal fun WorkDetail.firstPlayableRelease(installments: List<Installment> = this.installments): WorkPlaybackChoice? =
-    installments.firstNotNullOfOrNull { part ->
-        if (part.episodes.isEmpty()) playbackChoice(part.id, null)
-        else part.episodes.firstNotNullOfOrNull { playbackChoice(part.id, it.id) }
-    }
-
-internal fun WorkDetail.nextWatchChoice(viewing: WorkViewerState?): WorkPlaybackChoice? {
-    val candidates = installments.flatMap { part ->
-        if (part.episodes.isEmpty()) listOfNotNull(playbackChoice(part.id, null))
-        else part.episodes.mapNotNull { playbackChoice(part.id, it.id) }
+internal fun WorkDetail.nextWatchChoice(
+    viewing: WorkViewerState?, downloads: List<DeviceDownload> = emptyList(), parts: List<Installment> = installments,
+): WorkPlaybackChoice? {
+    val candidates = parts.sortedBy { it.position }.flatMap { part ->
+        if (part.episodes.isEmpty()) listOfNotNull(playbackChoice(part.id, null, downloads))
+        else part.episodes.sortedBy { it.position }.mapNotNull { playbackChoice(part.id, it.id, downloads) }
     }
     val units = viewing?.units.orEmpty().associateBy { it.installmentId to it.episodeId }
     fun unit(choice: WorkPlaybackChoice) = units[choice.installmentId to choice.episode?.id]
-    return candidates.filter { unit(it)?.let { progress -> !progress.isPlayed && progress.positionSeconds > 0 } == true }
+    val resume = candidates.filter { unit(it)?.let { progress -> !progress.isPlayed && progress.positionSeconds > 0 } == true }
         .maxByOrNull { unit(it)?.updatedAt.orEmpty() }
-        ?: candidates.firstOrNull { unit(it)?.isPlayed != true }
-        ?: candidates.firstOrNull()
+    if (resume != null) return resume.copy(intent = WatchIntent.Resume)
+    val next = candidates.firstOrNull { unit(it)?.isPlayed != true }
+        ?: return candidates.firstOrNull()?.copy(intent = WatchIntent.Replay)
+    if (next.episode == null) return next
+    val allSeasons = installments.filter { it.kind == Installment.Kind.season }.sortedBy { it.position }
+    val earlierSeasons = allSeasons.takeWhile { it.id != next.installmentId }.map { it.id }.toSet()
+    val currentSeasonWatched = units.values.any { it.installmentId == next.installmentId && it.episodeId != null && it.isPlayed }
+    val previousSeasonWatched = units.values.any { it.installmentId in earlierSeasons && it.episodeId != null && it.isPlayed }
+    return next.copy(intent = when {
+        !currentSeasonWatched && previousSeasonWatched -> WatchIntent.NewSeason
+        currentSeasonWatched || previousSeasonWatched -> WatchIntent.NextEpisode
+        else -> WatchIntent.Start
+    })
 }
 
 internal interface ServerPlayback {

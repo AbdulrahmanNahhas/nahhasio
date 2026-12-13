@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun HomeHero(
-    works: List<WorkSummary>, layout: ViewerLayout, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean,
+    works: List<WorkSummary>, continuing: List<HomeContinuation>, state: ViewerState, layout: ViewerLayout, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean,
 ) {
     val items = works.take(8)
     if (items.isEmpty()) return
@@ -66,6 +66,14 @@ internal fun HomeHero(
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val current = index.mod(items.size)
     val work = items[current]
+    val continuation = continuing.firstOrNull { it.item.work.id == work.id && it.item.canWatch(state) }
+    val loadedLabels = remember(works, state.viewerAccountId, state.deviceDownloads) { mutableStateMapOf<String, String?>() }
+    LaunchedEffect(work.id, canPlay, continuation, loadedLabels) {
+        if (canPlay && continuation == null && !loadedLabels.containsKey(work.id)) {
+            loadedLabels[work.id] = model.featuredWatchLabel(work.id)
+        }
+    }
+    val watchLabel = continuation?.let { it.item.watchLabel(state, next = !it.resume) } ?: loadedLabels[work.id]
     fun step(offset: Int) { index = (current + offset).mod(items.size) }
     LaunchedEffect(current, items, paused, focused, hovered, windowFocused) {
         if (items.size > 1 && !paused && !focused && !hovered && windowFocused) {
@@ -151,8 +159,12 @@ internal fun HomeHero(
                 overflow = TextOverflow.Ellipsis)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 itemVerticalAlignment = Alignment.CenterVertically) {
-                DesignAction("المشاهدة", { model.watchFeatured(work.id, canPlay) },
-                    icon = ViewerGlyph.FilledPlay, overArtwork = true)
+                if (canPlay && watchLabel != null) {
+                    DesignAction(watchLabel, {
+                        if (continuation == null) model.watchFeatured(work.id)
+                        else model.openViewingItem(continuation.item, continuation.resume, watch = true)
+                    }, enabled = !state.busy, icon = ViewerGlyph.FilledPlay, overArtwork = true)
+                }
                 DesignAction("التفاصيل", { model.openWork(work.id) },
                     tone = ActionTone.Outline, icon = ViewerGlyph.Info, overArtwork = true)
             }

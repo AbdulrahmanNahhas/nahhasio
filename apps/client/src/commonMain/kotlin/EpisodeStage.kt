@@ -8,6 +8,7 @@ import io.nahhasio.client.ui.ViewerAction
 import io.nahhasio.client.ui.ViewerActionStyle
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerTooltip
 import io.nahhasio.client.ui.ViewerSurfaceTokens
 import io.nahhasio.client.ui.WorkButton
 import io.nahhasio.client.ui.WorkIconButton
@@ -128,7 +129,7 @@ internal fun EpisodeStage(
     work: WorkDetail, part: Installment, current: Episode, episodes: List<Episode>,
     viewing: WorkViewerState?, choice: WorkPlaybackChoice?, busy: Boolean, gutter: Dp,
     model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, backLabel: String, openSources: (() -> Unit)?,
-    requestWatch: (WorkWatchChange) -> Unit, viewportHeight: Dp,
+    requestWatch: (WorkWatchChange) -> Unit, viewportHeight: Dp, saved: SavedWorkEntry?, downloaded: DeviceDownload?,
 ) {
     val index = episodes.indexOfFirst { it.id == current.id }
     val previous = episodes.getOrNull(index - 1)
@@ -183,7 +184,7 @@ internal fun EpisodeStage(
                 Spacer(Modifier.height(if (wide) 16.dp else 10.dp))
                 EpisodeCarousel(work, current, episodes, index, busy, wide, frameWidth, model, decodeImage, ::navigate)
                 Spacer(Modifier.height(if (wide) 18.dp else 12.dp))
-                EpisodeEditorial(work, part, current, viewing, choice, busy, model, openSources, requestWatch, wide,
+                EpisodeEditorial(work, part, current, viewing, choice, busy, model, openSources, requestWatch, saved, downloaded, wide,
                     Modifier.width(editorialWidth), compactStrip = if (wide) null else ({ strip(Modifier.fillMaxWidth()) }))
                 if (wide && episodes.size > 1) strip(Modifier.width(editorialWidth).padding(top = 18.dp))
             }
@@ -341,6 +342,7 @@ private fun EpisodeStill(
 private fun EpisodeEditorial(
     work: WorkDetail, part: Installment, episode: Episode, viewing: WorkViewerState?, choice: WorkPlaybackChoice?,
     busy: Boolean, model: ViewerViewModel, openSources: (() -> Unit)?, requestWatch: (WorkWatchChange) -> Unit,
+    saved: SavedWorkEntry?, downloaded: DeviceDownload?,
     wide: Boolean, modifier: Modifier, compactStrip: (@Composable () -> Unit)?,
 ) {
     val type = MaterialTheme.typography
@@ -373,24 +375,36 @@ private fun EpisodeEditorial(
             verticalArrangement = Arrangement.spacedBy(ViewerSurfaceTokens.compactGap),
             itemVerticalAlignment = Alignment.CenterVertically) {
             if (choice != null) {
+                val action = choice.withProgress(unit)
                 val label = when {
-                    !choice.linked -> "اختر مصدر المشاهدة"
-                    watched -> "إعادة المشاهدة"
-                    (unit?.positionSeconds ?: 0) > 0 -> "تابع المشاهدة"
-                    else -> "شاهد الآن"
+                    !action.downloaded -> action.label
+                    action.restart -> "أعد المشاهدة من الجهاز"
+                    action.intent == WatchIntent.Resume -> "استأنف من الجهاز"
+                    else -> "شاهد من الجهاز"
                 }
-                WorkButton(label, if (watched && choice.linked) ViewerGlyph.Reset else ViewerGlyph.FilledPlay,
-                    { model.playWork(choice.installmentId, episode.id, restart = watched) }, enabled = !busy,
+                WorkButton(label, if (action.restart) ViewerGlyph.Reset else ViewerGlyph.FilledPlay,
+                    { model.playWork(action.installmentId, episode.id, restart = action.restart) }, enabled = !busy,
                     primary = true, neutralPrimary = !Design.current.phantom)
             } else {
                 WorkTags(listOf(if (upcoming) "قريبًا" else "التشغيل غير متاح"), compact = true)
+            }
+            if (model.canDownloadToDevice && downloaded == null && work.playbackChoice(part.id, episode.id) != null) {
+                val state by model.state.collectAsState()
+                val isDownloading = state.transfer?.let { it.running && it.workId == work.id && it.episodeId == episode.id } == true
+                val label = if (isDownloading) "عرض تقدّم التنزيل" else "تنزيل الحلقة"
+                ViewerTooltip(label) {
+                    WorkIconButton(label, if (isDownloading) ViewerGlyph.Clock else ViewerGlyph.Download, {
+                        if (isDownloading) model.navigate(ViewerDestination.Downloads)
+                        else model.downloadVideo(work.id, part.id, episode.id)
+                    }, Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy)
+                }
             }
             if (unit?.isReleased == true) {
                 WorkIconButton(if (watched) "إلغاء مشاهدة الحلقة" else "تعيين الحلقة كمُشاهدة", ViewerGlyph.Tick,
                     { requestWatch(WorkWatchChange(title, !watched, part.id, episode.id)) },
                     Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy, active = watched)
             }
-            if (openSources != null) WorkButton("المصادر", ViewerGlyph.Layers, openSources, enabled = !busy)
+            if (openSources != null) WorkButton("تغيير مصدر المشاهدة", ViewerGlyph.Layers, openSources, enabled = !busy)
             if (editArtwork != null) WorkIconButton("تحرير صورة الحلقة", ViewerGlyph.Artwork,
                 { editArtwork(StudioTarget(work.id, StudioSlot(StudioRole.Still, part.id, episode.id))) },
                 Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy)
@@ -400,7 +414,7 @@ private fun EpisodeEditorial(
         if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp),
             verticalAlignment = Alignment.CenterVertically) {
             heading(Modifier.weight(1f))
-            actions(Modifier.widthIn(max = 380.dp))
+            actions(Modifier.widthIn(max = 420.dp))
         } else {
             heading(Modifier.fillMaxWidth())
             actions(Modifier.fillMaxWidth())
@@ -423,12 +437,13 @@ private fun EpisodeEditorial(
             }
         }
         val languages = languageChips(workLanguageCodes(work, part))
-        if (languages.isNotEmpty() || hasDistinctGuide) {
+        if (languages.isNotEmpty() || hasDistinctGuide || saved != null || downloaded != null || model.canDownloadToDevice) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
                 itemVerticalAlignment = Alignment.CenterVertically) {
                 if (hasDistinctGuide) WorkButton("دليل الوالدين", ViewerGlyph.Info,
                     { model.showWorkInfo(WorkInfoSheet.Guide) }, enabled = !busy)
                 if (languages.isNotEmpty()) WorkFacetChips(languages, model)
+                DeviceBadges(saved, downloaded, showMissingVideo = model.canDownloadToDevice)
             }
         }
     }

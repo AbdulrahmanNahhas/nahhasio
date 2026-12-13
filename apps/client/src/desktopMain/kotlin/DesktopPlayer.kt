@@ -182,6 +182,7 @@ internal fun DesktopPlayer(
     sourceLabel: String = "ملف محلي",
     sources: PlayerSources? = null,
     nextEpisode: (() -> Unit)? = null,
+    nextEpisodeLabel: String = "الحلقة التالية",
     episodes: PlayerEpisodes? = null,
     progressNotice: String? = null,
     workLogo: ImageBitmap? = null,
@@ -191,7 +192,7 @@ internal fun DesktopPlayer(
     toggleFullscreen: () -> Unit,
 ) {
     var bitmap by remember(playback) { mutableStateOf<ImageBitmap?>(null) }
-    var error by remember(playback) { mutableStateOf<String?>(null) }
+    var error by remember(playback) { mutableStateOf<ViewerError?>(null) }
     var handle by remember(playback) { mutableStateOf(0L) }
     var status by remember(playback) { mutableStateOf(PlayerStatus()) }
     var reconnecting by remember(playback) { mutableStateOf(false) }
@@ -252,7 +253,8 @@ internal fun DesktopPlayer(
                             }
                             image to playerStatus(native)
                         }
-                        status = sample.copy(buffering = sample.buffering || source.waitingForPieces)
+                        status = sample.copy(buffering = sample.buffering || source.waitingForPieces,
+                            waitingForPeers = source.waitingForPieces)
                         reconnecting = source.reconnecting
                         val subtitle = pendingSubtitle
                         if (subtitle != null) {
@@ -304,7 +306,7 @@ internal fun DesktopPlayer(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            error = (failure as? ViewerException)?.reason?.message ?: "تعذّر تشغيل الفيديو."
+            error = (failure as? ViewerException)?.reason ?: ViewerError.DecoderFailed
         }
     }
     PlayerChrome(
@@ -315,7 +317,7 @@ internal fun DesktopPlayer(
         seek = { if (handle != 0L) NativeProof.seek(handle, it) },
         selectTrack = { subtitle, id -> if (handle != 0L) NativeProof.selectTrack(handle, subtitle, id) },
         sources = sources,
-        nextEpisode = nextEpisode,
+        nextEpisode = nextEpisode, nextEpisodeLabel = nextEpisodeLabel,
         episodes = episodes, progressNotice = progressNotice,
         workLogo = workLogo, episodeContext = episodeContext, summary = summary, openingArtwork = openingArtwork,
         volume = volume, changeVolume = { changePreferences(preferences.copy(volume = it)) },

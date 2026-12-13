@@ -33,7 +33,7 @@ internal class DesktopOfflineLibrary(private val root: Path) : OfflineLibrarySto
             // A new entry is listed only after its complete snapshot is durable. Existing entries
             // remain visible if the index refresh is interrupted.
             put(workFile(directory, saved.entry.id), Json.encodeToString(saved), maxWorkBytes)
-            put(index, Json.encodeToString(saved.entry), maxEntryBytes)
+            put(index, Json.encodeToString(saved.entry.copy(pendingCount = saved.pending.size)), maxEntryBytes)
         }
     }
 

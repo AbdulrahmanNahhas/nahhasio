@@ -9,6 +9,7 @@ import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
 import io.nahhasio.client.ui.ViewerSurfaceTokens
+import io.nahhasio.client.ui.WorkButton
 import io.nahhasio.client.ui.WorkIconButton
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -88,6 +89,7 @@ internal fun EpisodeCard(
     toggleWatched: (() -> Unit)? = null,
     showWatchedBadge: Boolean = true,
     onPlay: (() -> Unit)? = null,
+    playLabel: String? = null,
     directoryCard: Boolean = false,
     open: () -> Unit,
 ) {
@@ -174,24 +176,14 @@ internal fun EpisodeCard(
             }.cardSecondaryClick(onLift).then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
                 .combinedClickable(
                     interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button,
-                    onClickLabel = if (workCard || onPlay == null) "تفاصيل الحلقة" else if (details.watched) "إعادة المشاهدة" else "خيارات المشاهدة أو التشغيل",
+                    onClickLabel = "عرض التفاصيل",
                     onLongClickLabel = "خيارات المشاهدة", onLongClick = if (actions.isNotEmpty()) onLift else null,
                     onClick = open,
-                ), outlined = highlighted, playHint = !workCard && !directoryCard && highlighted, showWatchedBadge = showWatchedBadge,
+                ), outlined = highlighted, playHint = onPlay == null && !workCard && !directoryCard && highlighted, showWatchedBadge = showWatchedBadge,
                 directoryCard = directoryCard)
             if (onDetails != null && !workCard) {
                 WorkIconButton("تفاصيل الحلقة", ViewerGlyph.Info, onDetails,
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(ViewerSurfaceTokens.touchTarget), enabled = enabled)
-            }
-            if (onPlay != null && enabled && highlighted && !lifted) {
-                Surface(onClick = onPlay, shape = CircleShape, modifier = Modifier.align(Alignment.Center).size(48.dp)
-                    .semantics { contentDescription = if (details.watched) "إعادة المشاهدة" else "تشغيل الحلقة" },
-                    color = Color(0xE6131316), contentColor = Color.White,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = .24f))) {
-                    Box(contentAlignment = Alignment.Center) {
-                        ViewerIcon(if (details.watched) ViewerGlyph.Reset else ViewerGlyph.FilledPlay, Color.White, Modifier.size(22.dp))
-                    }
-                }
             }
             if (!workCard && preview.visible && overlay?.active != true) {
                 CardHoverPreview(details.banner, null, details.workTitle,
@@ -210,6 +202,9 @@ internal fun EpisodeCard(
                 ViewerGlyph.Tick, { toggleWatched?.invoke() },
                 Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = toggleWatched != null, active = details.watched,
             )
+        }
+        if (onPlay != null && playLabel != null) {
+            WorkButton(playLabel, ViewerGlyph.Play, onPlay, enabled = enabled, compact = true)
         }
         if (workCard) {
             details.summary?.takeIf(String::isNotBlank)?.let {

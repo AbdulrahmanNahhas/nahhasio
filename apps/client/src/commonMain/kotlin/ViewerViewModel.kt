@@ -17,6 +17,8 @@ import io.nahhasio.client.api.model.ReleaseEntry
 import io.nahhasio.client.api.model.TorrentPlaybackLease
 import io.nahhasio.client.api.model.WorkDetail
 import io.nahhasio.client.api.model.WorkViewerState
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -54,6 +56,7 @@ internal class ViewerViewModel(
     private var mutation: Job? = null
     private var discussionRequest: Job? = null
     private var downloadRequest: Job? = null
+    private var remainingDownloads = emptyList<DownloadRequest>()
     private var deviceSample: PlaybackProgress? = null
     private var deviceCheckpointAt = TimeSource.Monotonic.markNow()
     private val deviceCheckpoint = Mutex()
@@ -141,17 +144,19 @@ internal class ViewerViewModel(
         }
         val page = transport.browse("", 1)
         mutableState.update { it.copy(browse = BrowseState(page = page)) }
+        loadDeviceCatalog()
     }
 
     fun navigate(destination: ViewerDestination) = navigate(ViewerRoute.Page(destination))
 
-    fun navigate(route: ViewerRoute) {
-        if (state.value.offlineOnly && (route == ViewerRoute.Page(ViewerDestination.DeviceSaved) ||
-                route == ViewerRoute.Page(ViewerDestination.DeviceDownloads))) {
+    fun navigate(requested: ViewerRoute) {
+        val route = if (requested.destination == ViewerDestination.DeviceDownloads) ViewerRoute.Page(ViewerDestination.Downloads)
+            else requested
+        if (state.value.offlineOnly && route.destination in setOf(ViewerDestination.DeviceSaved, ViewerDestination.Downloads)) {
             val current = state.value
             if (current.busy || current.playback != null || current.route == route) return
             mutableState.update { it.copy(route = route, savedDetail = null, error = null) }
-            if (route.destination == ViewerDestination.DeviceDownloads) refreshDeviceDownloads() else refreshDeviceSaved()
+            if (route.destination == ViewerDestination.Downloads) refreshDeviceDownloads() else refreshDeviceSaved()
             return
         }
         val transport = api ?: return
@@ -167,7 +172,7 @@ internal class ViewerViewModel(
                 } else directory?.let { current.directory(it).includeHidden } ?: false
                 EntityWorksState(route.id, route.kind, hidden)
             } else it.entityWorks
-            it.copy(route = route, history = current.rememberLocation(), work = null, torrent = null, workInfo = null,
+            it.copy(route = route, history = current.rememberLocation(), work = null, torrent = null, workInfo = null, seasonDownload = null,
                 entityWorks = selected,
                 playback = null, preparingTorrent = false, error = null, savedDetail = null, offlineNotice = null)
         }
@@ -184,7 +189,7 @@ internal class ViewerViewModel(
             ViewerDestination.Search -> if (!current.search.loaded && current.search.selection.query.isNotEmpty()) {
                 loadSearch(transport)
             }
-            ViewerDestination.Collections, ViewerDestination.History, ViewerDestination.Saved, ViewerDestination.Downloads -> {
+            ViewerDestination.Collections, ViewerDestination.History -> {
                 val section = checkNotNull(current.personalSection)
                 if (section !in current.personalResults) loadPersonal(section, 1)
             }
@@ -193,7 +198,7 @@ internal class ViewerViewModel(
                 mutableState.update { it.copy(serverMediaJobs = jobs) }
             }
             ViewerDestination.DeviceSaved -> refreshDeviceSaved()
-            ViewerDestination.DeviceDownloads -> refreshDeviceDownloads()
+            ViewerDestination.Downloads, ViewerDestination.DeviceDownloads -> refreshDeviceDownloads()
             ViewerDestination.Settings -> if (current.ownProfile == null) runRequest { loadOwnProfile(transport) }
             ViewerDestination.Profile -> {
                 val target = (current.route as? ViewerRoute.Detail)?.id ?: current.viewerAccountId
@@ -274,7 +279,7 @@ internal class ViewerViewModel(
         if (available.isEmpty() && downloads.isEmpty()) return false
         mutableState.value = ViewerState(library = library, viewerName = "مكتبة الجهاز", viewerAccountId = account,
             offlineOnly = true, deviceSaved = available, deviceDownloads = downloads,
-            route = ViewerRoute.Page(if (available.isEmpty()) ViewerDestination.DeviceDownloads else ViewerDestination.DeviceSaved))
+            route = ViewerRoute.Page(if (available.isEmpty()) ViewerDestination.Downloads else ViewerDestination.DeviceSaved))
         return true
     }
 
@@ -292,23 +297,43 @@ internal class ViewerViewModel(
         }
     }
 
-    suspend fun hasWorkDeviceCopy(workId: String): Boolean {
-        val store = offlineLibrary ?: return false
-        val scope = session?.accountScope ?: return false
-        return try {
-            store.load(scope, workId)?.entry?.availableOffline == true
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
+    internal suspend fun loadDeviceCatalog() {
+        val scope = localScope() ?: return
+        val current = state.value
+        if (current.deviceDownloads == null) {
+            val files = readDeviceIndex { deviceDownloadStore?.list(scope) }
+            val partials = readDeviceIndex { deviceDownloadStore?.partials(scope) }.orEmpty()
+            if (localScope() == scope && files != null) mutableState.update {
+                if (it.deviceDownloads == null) it.copy(deviceDownloads = files, partialDownloads = partials) else it
+            }
+        }
+        if (current.deviceSaved == null) {
+            val entries = readDeviceIndex { offlineLibrary?.list(scope) }
+            if (localScope() == scope && entries != null) mutableState.update {
+                if (it.deviceSaved == null) it.copy(deviceSaved = entries) else it
+            }
         }
     }
 
-    fun saveWorkToDevice(workId: String, onSaved: () -> Unit = {}) {
+    private suspend fun <T> readDeviceIndex(read: suspend () -> T?): T? = try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun savedPoster(id: String): ByteArray? {
+        val scope = localScope() ?: return null
+        return readDeviceIndex { offlineLibrary?.load(scope, id)?.posterBase64?.let(Base64::decode) }
+            .takeIf { localScope() == scope }
+    }
+
+    fun saveWorkToDevice(workId: String) {
         val store = offlineLibrary ?: return
         val owner = session ?: return
         val scope = owner.accountScope ?: return
-        if (state.value.work?.id != workId || state.value.busy) return
+        if (!isServerId(workId) || state.value.busy) return
         runRequest {
             val transport = owner.api
             val previous = store.load(scope, workId)
@@ -318,15 +343,18 @@ internal class ViewerViewModel(
             val entry = SavedWorkEntry(work.id, work.displayTitle(), work.canonicalTitle, offlineTime() + offlineAuthorizationSeconds)
             val snapshot = SavedWork(work, viewing, entry, poster, previous?.pending.orEmpty())
             store.write(scope, previous, snapshot)
-            mutableState.update { it.copy(deviceSaved = null) }
-            onSaved()
+            mutableState.update { it.copy(deviceSaved = store.list(scope)) }
         }
     }
 
     fun openDeviceSaved(id: String) {
         val store = offlineLibrary ?: return
         val scope = localScope() ?: return
-        if (!isServerId(id) || state.value.destination != ViewerDestination.DeviceSaved || state.value.busy) return
+        val current = state.value
+        if (!isServerId(id) || current.destination !in setOf(ViewerDestination.DeviceSaved, ViewerDestination.Library) || current.busy) return
+        if (current.destination == ViewerDestination.Library) {
+            mutableState.update { it.copy(route = ViewerRoute.Page(ViewerDestination.DeviceSaved), history = current.rememberLocation()) }
+        }
         runRequest {
             val saved = store.load(scope, id) ?: throw ViewerException(ViewerError.NotFound)
             val transport = api
@@ -408,16 +436,17 @@ internal class ViewerViewModel(
         }
     }
 
-    fun removeDeviceSaved() {
+    fun removeDeviceSaved(id: String = state.value.savedDetail?.entry?.id ?: "") {
         val store = offlineLibrary ?: return
         val scope = localScope() ?: return
-        val saved = state.value.savedDetail ?: return
-        if (state.value.busy) return
+        if (!isServerId(id) || state.value.busy) return
         runRequest {
+            val saved = store.load(scope, id) ?: return@runRequest
             if (saved.pending.isNotEmpty()) throw ViewerException(ViewerError.OfflinePending)
             store.remove(scope, saved)
             val entries = store.list(scope).filter { !state.value.offlineOnly || it.availableOffline }
-            mutableState.update { it.copy(savedDetail = null, deviceSaved = entries, offlineNotice = null) }
+            mutableState.update { it.copy(savedDetail = it.savedDetail?.takeUnless { detail -> detail.entry.id == id },
+                deviceSaved = entries, offlineNotice = null) }
         }
     }
 
@@ -426,7 +455,8 @@ internal class ViewerViewModel(
         val scope = localScope() ?: return
         runRequest {
             val records = store.list(scope).filter { !state.value.offlineOnly || it.availableOffline }
-            mutableState.update { it.copy(deviceDownloads = records) }
+            val partials = store.partials(scope)
+            mutableState.update { it.copy(deviceDownloads = records, partialDownloads = partials) }
         }
     }
 
@@ -481,113 +511,343 @@ internal class ViewerViewModel(
         }
     }
 
-    fun downloadToDevice(installmentId: String, episodeId: String?) {
-        val detail = state.value.work?.detail ?: return
-        queueDeviceDownload(detail.id, installmentId, episodeId)
+    fun downloadVideo(workId: String, installmentId: String, episodeId: String?) {
+        val current = state.value
+        if (!canDownloadToDevice || current.busy || downloadRequest?.isActive == true ||
+            current.downloadFor(workId, installmentId, episodeId) != null
+        ) return
+        val work = current.work?.detail?.takeIf { it.id == workId }
+        if (work == null) {
+            openCatalogTarget(workId, installmentId, episodeId, requireInstallment = true, download = true)
+            return
+        }
+        val target = LinkedTarget.from(work, installmentId, episodeId) ?: return
+        val choice = work.playbackChoice(installmentId, episodeId) ?: return
+        if (choice.linked) queueDeviceDownload(workId, installmentId, episodeId)
+        else openTorrentDownloadSources(target)
     }
+
+    val canRetryDeviceDownload get() = session != null && !state.value.busy && state.value.transfer?.running != true
 
     fun retryDeviceDownload() {
         val transfer = state.value.transfer?.takeUnless { it.running } ?: return
-        queueDeviceDownload(transfer.workId, transfer.installmentId, transfer.episodeId)
+        val retry = DownloadRequest(transfer.workId, transfer.installmentId, transfer.episodeId,
+            linked = transfer.linked, downloadKey = transfer.downloadKey)
+        startDeviceDownloads(listOf(retry) + remainingDownloads.drop(1))
     }
 
     fun cancelDeviceDownload() {
         downloadRequest?.cancel()
     }
 
-    private fun queueDeviceDownload(workId: String, installmentId: String, episodeId: String?) {
+    fun downloadTorrent(sourceId: String) {
+        val picker = state.value.torrent?.takeIf { it.visible && it.downloading } ?: return
+        val choice = picker.choices?.sources?.firstOrNull { it.id == sourceId } ?: return
+        if (state.value.busy || downloadRequest?.isActive == true) return
+        val key = choice.downloadKey ?: run {
+            mutableState.update { it.copy(error = ViewerError.TorrentPlaybackDisabled) }
+            return
+        }
+        mutableState.update { it.copy(torrent = picker.copy(selectedId = sourceId)) }
+        queueDeviceDownload(picker.target.workId, picker.target.installmentId, picker.target.episodeId, sourceId, key)
+    }
+
+    fun reviewDeviceDownloadSource(transfer: DeviceDownloadStatus) {
+        openCatalogTarget(transfer.workId, transfer.installmentId, transfer.episodeId, requireInstallment = true)
+    }
+
+    fun openSeasonDownload(work: WorkDetail, part: io.nahhasio.client.api.model.Installment) {
         val owner = session ?: return
         val scope = owner.accountScope ?: return
         val store = deviceDownloadStore ?: return
-        if (downloadRequest?.isActive == true || !isServerId(workId)) return
-        val status = DeviceDownloadStatus(workId, installmentId, episodeId)
-        mutableState.update { it.copy(transfer = status, offlineNotice = null) }
-        downloadRequest = viewModelScope.launch {
+        if (!canDownloadToDevice || state.value.busy || state.value.work?.id != work.id) return
+        val episodes = part.episodes.sortedBy { it.position }.map { SeasonDownloadEpisode(it) }
+        if (episodes.isEmpty()) return
+        val plan = SeasonDownloadPlan(work.id, part.id, part.displayTitle(), episodes, loading = true)
+        mutableState.update { it.copy(seasonDownload = plan) }
+        runRequest {
             try {
-                val transport = owner.api
-                val detail = transport.work(workId)
-                val target = LinkedTarget.from(detail, installmentId, episodeId) ?: throw ViewerException(ViewerError.NoLinkedFile)
-                val file = transport.linkedFiles(target).firstOrNull { !it.sha256.isNullOrBlank() }
-                    ?: throw ViewerException(ViewerError.DownloadUnverified)
-                val part = detail.installments.first { it.id == installmentId }
-                val unit = part.episodes.firstOrNull { it.id == episodeId }
-                val title = listOfNotNull(detail.displayTitle(), unit?.title?.takeIf(String::isNotBlank)
-                    ?: unit?.number?.let(::episodeLabel)).joinToString(" · ")
-                val record = DeviceDownload(file.id, workId, installmentId, episodeId, title, file.size,
-                    file.sha256.orEmpty().lowercase(), offlineTime() + offlineAuthorizationSeconds)
-                if (!record.isValid()) throw ViewerException(ViewerError.DownloadUnverified)
-                val existing = store.list(scope)
-                val installed = existing.firstOrNull { it.fileId == file.id }
-                if (installed != null && (installed.sha256 != record.sha256 || installed.size != record.size)) {
-                    throw ViewerException(ViewerError.DownloadUnverified)
+                val completed = store.list(scope)
+                val partials = store.partials(scope)
+                val media = owner.api.workMedia(work.id)
+                val rows = episodes.map { row ->
+                    val target = LinkedTarget.from(work, part.id, row.episode.id) ?: return@map row
+                    val files = media.forTarget(target).filter { !it.sha256.isNullOrBlank() && it.size <= maximumDeviceVideo }
+                    val onDevice = completed.firstOrNull { it.matches(target) }
+                    val partial = partials.firstOrNull { it.record.matches(target) }
+                    row.copy(
+                        completed = onDevice, partial = partial,
+                        linked = files.firstOrNull { it.id == partial?.record?.fileId } ?: files.firstOrNull(),
+                        torrentAllowed = work.playbackPolicy?.value != "files-only",
+                    )
                 }
-                if (installed == null) {
-                    var written = 0L
-                    var lastPercent = -1L
-                    mutableState.update { it.copy(transfer = status.copy(total = file.size)) }
-                    store.install(scope, record) { receive ->
-                        transport.transferLinkedFile(file) { bytes ->
-                            receive(bytes)
-                            written += bytes.size
-                            val percent = written * 100 / file.size
-                            if (session === owner && percent != lastPercent) {
-                                lastPercent = percent
-                                mutableState.update { it.copy(transfer = status.copy(bytes = written, total = file.size)) }
-                            }
-                        }
-                        if (transport.linkedFiles(target).none { it == file }) throw ViewerException(ViewerError.DownloadUnverified)
-                    }
-                }
-                val records = store.list(scope)
-                if (session === owner) mutableState.update { it.copy(transfer = null, deviceDownloads = records,
-                    offlineNotice = "الملف جاهز في تنزيلات هذا الجهاز.") }
-            } catch (cancelled: CancellationException) {
-                if (session === owner) mutableState.update { it.copy(transfer = status.copy(running = false)) }
-                throw cancelled
-            } catch (error: Exception) {
-                if (session === owner) mutableState.update { it.copy(transfer = status.copy(
-                    running = false, error = (error as? ViewerException)?.reason ?: ViewerError.DownloadFailed,
-                )) }
+                val available = readDeviceIndex { store.availableBytes(scope) }
+                updateSeason(plan) { it.copy(episodes = rows, availableBytes = available,
+                    selected = rows.filter { row -> row.selectable }.map { row -> row.episode.id }.toSet()) }
+            } catch (failure: ViewerException) {
+                updateSeason(plan) { it.copy(error = failure.reason) }
+            } finally {
+                updateSeason(plan) { it.copy(loading = false) }
             }
         }
     }
 
+    fun closeSeasonDownload() {
+        if (state.value.seasonDownload?.loading == true) cancelRequest()
+        mutableState.update { it.copy(seasonDownload = null) }
+    }
+
+    fun toggleSeasonEpisode(episodeId: String) {
+        val plan = state.value.seasonDownload ?: return
+        if (plan.loading || plan.episodes.none { it.episode.id == episodeId && it.selectable }) return
+        updateSeason(plan) { it.copy(selected = if (episodeId in it.selected) it.selected - episodeId else it.selected + episodeId) }
+    }
+
+    fun chooseSeasonPack(key: String) {
+        val plan = state.value.seasonDownload ?: return
+        updateSeason(plan) { it.copy(packKey = key.ifEmpty { null }) }
+    }
+
+    fun findSeasonSources() {
+        val transport = api ?: return
+        val plan = state.value.seasonDownload ?: return
+        val work = state.value.work?.detail?.takeIf { it.id == plan.workId } ?: return
+        if (state.value.busy || plan.loading) return
+        updateSeason(plan) { it.copy(loading = true, error = null) }
+        runRequest {
+            var error: ViewerError? = null
+            try {
+                val rows = plan.episodes.chunked(3).flatMap { batch ->
+                    coroutineScope {
+                        batch.map { row ->
+                            async {
+                                if (!row.torrentAllowed || row.completed != null) return@async row
+                                val target = LinkedTarget.from(work, plan.installmentId, row.episode.id) ?: return@async row
+                                try {
+                                    row.copy(sources = transport.torrentSources(target, download = true).sources
+                                        .filter { it.downloadKey != null })
+                                } catch (failure: ViewerException) {
+                                    if (failure.reason == ViewerError.Expired) throw failure
+                                    error = failure.reason
+                                    row
+                                }
+                            }
+                        }.map { it.await() }
+                    }
+                }
+                updateSeason(plan) { it.copy(episodes = rows, searched = true, error = error,
+                    selected = it.selected.intersect(rows.filter { row -> row.hasSource }.map { row -> row.episode.id }.toSet()),
+                    packKey = null) }
+            } finally {
+                updateSeason(plan) { it.copy(loading = false) }
+            }
+        }
+    }
+
+    fun startSeasonDownload() {
+        val plan = state.value.seasonDownload ?: return
+        if (plan.loading || state.value.busy || downloadRequest?.isActive == true || !plan.ready) return
+        val requests = plan.selectedEpisodes.map { row ->
+            val source = plan.sourceFor(row)
+            DownloadRequest(plan.workId, plan.installmentId, row.episode.id,
+                linked = source == null, sourceId = source?.id, downloadKey = source?.downloadKey ?: row.linked?.id)
+        }
+        closeSeasonDownload()
+        startDeviceDownloads(requests)
+    }
+
+    private fun updateSeason(plan: SeasonDownloadPlan, change: (SeasonDownloadPlan) -> SeasonDownloadPlan) {
+        mutableState.update { current ->
+            val active = current.seasonDownload?.takeIf { it.workId == plan.workId && it.installmentId == plan.installmentId }
+                ?: return@update current
+            current.copy(seasonDownload = change(active))
+        }
+    }
+
+    fun resumeDeviceDownload(partial: PartialDeviceDownload) {
+        val record = partial.record
+        queueDeviceDownload(record.workId, record.installmentId, record.episodeId,
+            downloadKey = record.fileId, linked = !record.fromTorrent)
+    }
+
+    fun discardDevicePartial(partial: PartialDeviceDownload) {
+        val store = deviceDownloadStore ?: return
+        val scope = localScope() ?: return
+        if (downloadRequest?.isActive == true || state.value.busy) return
+        runRequest {
+            store.discard(scope, partial.record)
+            val remaining = store.partials(scope)
+            mutableState.update { it.copy(partialDownloads = remaining,
+                transfer = it.transfer?.takeUnless { status -> status.downloadKey == partial.record.fileId }) }
+        }
+    }
+
+    private fun queueDeviceDownload(
+        workId: String, installmentId: String, episodeId: String?, sourceId: String? = null,
+        downloadKey: String? = null, linked: Boolean = sourceId == null && downloadKey == null,
+    ) {
+        if (!isServerId(workId)) return
+        startDeviceDownloads(listOf(DownloadRequest(workId, installmentId, episodeId, linked, sourceId, downloadKey)))
+    }
+
+    private fun startDeviceDownloads(requests: List<DownloadRequest>) {
+        val owner = session ?: return
+        val scope = owner.accountScope ?: return
+        val store = deviceDownloadStore ?: return
+        if (downloadRequest?.isCompleted == false || requests.isEmpty()) return
+        remainingDownloads = requests
+        downloadRequest = viewModelScope.launch {
+            val transport = owner.api
+            var status = requests.first().status()
+            var failures = 0
+            mutableState.update { it.copy(transfer = status, offlineNotice = null) }
+            try {
+                val detail = transport.work(requests.first().workId)
+                for ((index, request) in requests.withIndex()) {
+                    remainingDownloads = requests.drop(index)
+                    val target = LinkedTarget.from(detail, request.installmentId, request.episodeId)
+                        ?: throw ViewerException(ViewerError.NoLinkedFile)
+                    if (store.list(scope).any { it.matches(target) }) continue
+                    val part = detail.installments.first { it.id == target.installmentId }
+                    val unit = part.episodes.firstOrNull { it.id == target.episodeId }
+                    val title = listOfNotNull(detail.displayTitle(), unit?.displayTitle()).joinToString(" · ")
+                    status = request.status().copy(title = title, batchPosition = index + 1, batchSize = requests.size)
+                    mutableState.update { it.copy(transfer = status) }
+                    try {
+                        val authorizedUntil = offlineTime() + offlineAuthorizationSeconds
+                        if (request.linked) {
+                            val file = transport.linkedFiles(target).firstOrNull {
+                                (request.downloadKey == null || request.downloadKey == it.id) && !it.sha256.isNullOrBlank()
+                            } ?: throw ViewerException(ViewerError.DownloadUnverified)
+                            val record = DeviceDownload(file.id, target.workId, target.installmentId, target.episodeId,
+                                title, file.size, file.sha256?.lowercase(), authorizedUntil, workTitle = detail.displayTitle())
+                            if (!record.isValid()) throw ViewerException(ViewerError.DownloadUnverified)
+                            status = status.copy(downloadKey = file.id)
+                            installDeviceDownload(owner, scope, store, record, status) { offset, receive ->
+                                transport.transferLinkedFile(file, offset, receive)
+                                if (transport.linkedFiles(target).none { it == file }) throw ViewerException(ViewerError.DownloadUnverified)
+                            }
+                        } else {
+                            val key = request.downloadKey ?: throw ViewerException(ViewerError.SourceChanged)
+                            suspend fun refreshSource(): String =
+                                transport.torrentSources(target, download = true).sources
+                                    .firstOrNull { it.downloadKey == key }?.id ?: throw ViewerException(ViewerError.SourceChanged)
+                            val playback = try {
+                                transport.prepareTorrent(target, request.sourceId ?: refreshSource(), download = true)
+                            } catch (failure: ViewerException) {
+                                if (failure.reason != ViewerError.SourceChanged || request.sourceId == null) throw failure
+                                transport.prepareTorrent(target, refreshSource(), download = true)
+                            }
+                            try {
+                                val record = DeviceDownload(key, target.workId, target.installmentId, target.episodeId,
+                                    title, playback.size, null, authorizedUntil, fromTorrent = true, workTitle = detail.displayTitle())
+                                if (!record.isValid(staging = true)) throw ViewerException(ViewerError.OfflineLimit)
+                                installDeviceDownload(owner, scope, store, record, status) { offset, receive ->
+                                    playback.transferTorrent(offset, receive)
+                                }
+                            } finally {
+                                closeTorrent { playback.close() }
+                            }
+                        }
+                    } catch (failure: ViewerException) {
+                        if (requests.size == 1 || failure.reason in setOf(ViewerError.Expired, ViewerError.OfflineLimit,
+                                ViewerError.DownloadBusy, ViewerError.Connection)) throw failure
+                        failures++
+                    }
+                    val records = store.list(scope)
+                    if (session === owner) mutableState.update { it.copy(deviceDownloads = records) }
+                }
+                if (session === owner) remainingDownloads = emptyList()
+                if (session === owner) mutableState.update { it.copy(transfer = null,
+                    offlineNotice = if (failures == 0) "التنزيل جاهز على هذا الجهاز."
+                    else "تعذّر تنزيل ⁦$failures⁩ من الحلقات المحدّدة. افتح خطة الموسم لمراجعة الحلقات المتبقية.") }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                status = (state.value.transfer ?: status).copy(error = (error as? ViewerException)?.reason ?: ViewerError.DownloadFailed)
+            } finally {
+                withContext(NonCancellable) {
+                    val partials = runCatching { store.partials(scope) }.getOrNull()
+                    if (session === owner) mutableState.update {
+                        it.copy(partialDownloads = partials ?: it.partialDownloads, transfer = it.transfer?.let { active ->
+                            active.copy(running = false, error = status.error)
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun installDeviceDownload(
+        owner: ViewerSession, scope: ViewerAccountScope, store: DeviceDownloadStore,
+        record: DeviceDownload, status: DeviceDownloadStatus, transfer: suspend (Long, (ByteArray) -> Unit) -> Unit,
+    ) {
+        mutableState.update { it.copy(transfer = status.copy(total = record.size)) }
+        store.install(scope, record) { offset, receive ->
+            var written = offset
+            var lastPercent = written * 100 / record.size
+            if (session === owner) mutableState.update { it.copy(transfer = status.copy(bytes = written, total = record.size)) }
+            transfer(offset) { bytes ->
+                receive(bytes)
+                written += bytes.size
+                val percent = written * 100 / record.size
+                if (session === owner && percent != lastPercent) {
+                    lastPercent = percent
+                    mutableState.update { it.copy(transfer = status.copy(bytes = written, total = record.size)) }
+                }
+            }
+        }
+    }
+
+    fun downloadStoragePath(record: DeviceDownload): String? {
+        val scope = localScope() ?: return null
+        if (record !in state.value.deviceDownloads.orEmpty()) return null
+        return deviceDownloadStore?.storagePath(scope, record)
+    }
+
     fun openDeviceDownload(record: DeviceDownload) {
+        if (state.value.busy || state.value.playback != null || record !in state.value.deviceDownloads.orEmpty()) return
+        runRequest { playDeviceFile(record) }
+    }
+
+    private suspend fun playDeviceFile(record: DeviceDownload, restart: Boolean = false) {
         val scope = localScope() ?: return
         val store = deviceDownloadStore ?: return
-        if (state.value.destination != ViewerDestination.DeviceDownloads || state.value.busy ||
-            record !in state.value.deviceDownloads.orEmpty()
-        ) return
-        runRequest {
-            val transport = api
-            if (transport == null) {
-                if (!record.availableOffline) throw ViewerException(ViewerError.OfflineExpired)
-            } else {
-                try {
-                    val work = transport.work(record.workId)
-                    val target = LinkedTarget.from(work, record.installmentId, record.episodeId)
-                        ?: throw ViewerException(ViewerError.DownloadUnverified)
+        val transport = api
+        if (transport == null) {
+            if (!record.availableOffline) throw ViewerException(ViewerError.OfflineExpired)
+        } else {
+            try {
+                val work = transport.work(record.workId)
+                val target = LinkedTarget.from(work, record.installmentId, record.episodeId)
+                    ?: throw ViewerException(ViewerError.DownloadUnverified)
+                if (record.fromTorrent) {
+                    if (work.playbackPolicy?.value == "files-only") throw ViewerException(ViewerError.Forbidden)
+                } else {
                     val file = transport.linkedFiles(target).find { it.id == record.fileId }
                     if (file?.sha256?.equals(record.sha256, ignoreCase = true) != true || file.size != record.size) {
                         throw ViewerException(ViewerError.DownloadUnverified)
                     }
-                } catch (failure: ViewerException) {
-                    if (failure.reason != ViewerError.Connection) throw failure
-                    if (!record.availableOffline) throw ViewerException(ViewerError.OfflineExpired)
                 }
+            } catch (failure: ViewerException) {
+                if (failure.reason != ViewerError.Connection) throw failure
+                if (!record.availableOffline) throw ViewerException(ViewerError.OfflineExpired)
             }
-            val playback = store.open(scope, record)
-            val resume = store.position(scope, record)
-            deviceSample = null
-            deviceCheckpointAt = TimeSource.Monotonic.markNow()
-            mutableState.update { it.copy(playback = playback, playbackStart = resume, activeDeviceDownload = record) }
         }
+        val playback = store.open(scope, record)
+        val resume = if (restart) 0.0 else store.position(scope, record).takeIf { it > 0 }
+            ?: player.positions[record.episodeId ?: record.installmentId] ?: 0.0
+        if (localScope() != scope) return
+        deviceSample = null
+        deviceCheckpointAt = TimeSource.Monotonic.markNow()
+        mutableState.update { it.copy(playback = playback, playbackStart = resume,
+            playbackProvider = null, activeDeviceDownload = record, torrent = null) }
     }
 
     fun removeDeviceDownload(record: DeviceDownload) {
         val scope = localScope() ?: return
         val store = deviceDownloadStore ?: return
-        if (state.value.destination != ViewerDestination.DeviceDownloads || state.value.busy ||
+        if (state.value.destination !in setOf(ViewerDestination.Downloads, ViewerDestination.DeviceDownloads) || state.value.busy ||
             record !in state.value.deviceDownloads.orEmpty()
         ) return
         runRequest {
@@ -1118,9 +1378,9 @@ internal class ViewerViewModel(
                     put(SearchScope.Pages, ViewerDestination.entries.filter { page ->
                         val words = page.label.directoryTokens()
                         val available = when (page) {
-                            ViewerDestination.Search -> false
+                            ViewerDestination.Search, ViewerDestination.DeviceDownloads -> false
                             ViewerDestination.DeviceSaved -> canSaveOffline
-                            ViewerDestination.DeviceDownloads -> canDownloadToDevice
+                            ViewerDestination.Downloads -> canDownloadToDevice
                             ViewerDestination.ServerDownloads -> state.value.viewerIsAdmin
                             else -> true
                         }
@@ -1138,7 +1398,7 @@ internal class ViewerViewModel(
     ): DiscoveryResults<CatalogEntry> {
         val options = BrowseOptions(sort = BrowseSort.Title, publicOnly = !selection.includeHidden,
             filters = selection.scope.workFilters())
-        val result = transport.browse(selection.query, page, options, includeHidden = selection.includeHidden)
+        val result = transport.browse(selection.query, page, options, includeHidden = selection.includeHidden, includeMatchedAlias = true)
         return DiscoveryResults.page(result.items, result.total, page, result.pageSize, { it.work.id }, previous)
     }
 
@@ -1169,12 +1429,23 @@ internal class ViewerViewModel(
     fun openWork(id: String, installmentId: String? = null, showReleases: Boolean = false) =
         openCatalogTarget(id, installmentId, showReleases = showReleases)
 
-    fun watchFeatured(id: String, canPlay: Boolean) =
-        openCatalogTarget(id, null, playFeatured = canPlay)
+    suspend fun featuredWatchLabel(id: String): String? {
+        val transport = api ?: return null
+        return try {
+            val detail = transport.work(id)
+            val viewing = transport.workViewerState(id)
+            detail.nextWatchChoice(viewing, state.value.deviceDownloads.orEmpty())?.label.takeIf { api === transport }
+        } catch (_: ViewerException) {
+            null
+        }
+    }
 
-    fun openViewingItem(item: HomeViewingItem, resume: Boolean) =
+    fun watchFeatured(id: String) = openCatalogTarget(id, null, watch = true)
+
+    fun openViewingItem(item: HomeViewingItem, resume: Boolean, watch: Boolean = false) =
         openCatalogTarget(item.work.id, item.installmentId, item.episodeId,
             startAt = if (resume) item.positionSeconds.coerceAtLeast(0) else 0,
+            watch = watch, requireInstallment = true,
             backFromEpisodeTo = ViewerDestination.Episodes.takeIf { state.value.destination == it && state.value.work == null })
 
     fun openCalendarEntry(item: ReleaseEntry) {
@@ -1192,8 +1463,8 @@ internal class ViewerViewModel(
 
     private fun openCatalogTarget(
         id: String, installmentId: String?, episodeId: String? = null,
-        showReleases: Boolean = false, startAt: Int = 0, playFeatured: Boolean = false,
-        backFromEpisodeTo: ViewerDestination? = null, requireInstallment: Boolean = false,
+        showReleases: Boolean = false, startAt: Int = 0, watch: Boolean = false,
+        backFromEpisodeTo: ViewerDestination? = null, requireInstallment: Boolean = false, download: Boolean = false,
     ) {
         val transport = api ?: return
         if (!isServerId(id) || (installmentId != null && !isServerId(installmentId)) ||
@@ -1218,23 +1489,28 @@ internal class ViewerViewModel(
                 it.copy(work = WorkRoute(id, detail, episode = episode, installmentId = part?.id, showReleases = showReleases,
                     backFromEpisodeTo = backFromEpisodeTo))
             }
-            if (playFeatured) {
-                val target = detail.installments.firstNotNullOfOrNull { candidate ->
-                    val firstEpisode = candidate.episodes.firstOrNull { it.hasMediaFile }
-                    when {
-                        firstEpisode != null -> LinkedTarget.from(detail, candidate.id, firstEpisode.id)
-                        candidate.episodes.isEmpty() && candidate.hasMediaFile -> LinkedTarget.from(detail, candidate.id, null)
-                        else -> null
-                    }
+            if (download && part != null) {
+                val target = LinkedTarget.from(detail, part.id, episode?.id) ?: return@runRequest
+                val choice = detail.playbackChoice(part.id, episode?.id) ?: return@runRequest
+                if (choice.linked) queueDeviceDownload(id, part.id, episode?.id)
+                else loadTorrentPicker(transport, TorrentPicker(target, downloading = true))
+            }
+            if (watch) {
+                val viewing = try {
+                    transport.workViewerState(id)
+                } catch (failure: ViewerException) {
+                    if (failure.reason == ViewerError.Expired) throw failure
+                    null
                 }
-                val playback = target?.let { transport.firstLinkedPlayback(it) }
-                if (target != null && playback != null) {
-                    val selectedEpisode = detail.installments.firstOrNull { it.id == target.installmentId }
-                        ?.episodes?.firstOrNull { it.id == target.episodeId }
-                    mutableState.update {
-                        it.copy(work = WorkRoute(id, detail, episode = selectedEpisode, installmentId = target.installmentId))
-                    }
-                    showPlayback(target, playback)
+                val downloads = state.value.deviceDownloads.orEmpty()
+                val choice = if (part == null) detail.nextWatchChoice(viewing, downloads) else {
+                    val unit = viewing?.units?.firstOrNull { it.installmentId == part.id && it.episodeId == episode?.id }
+                    detail.playbackChoice(part.id, episode?.id, downloads)?.withProgress(unit)
+                }
+                mutableState.update { it.copy(work = it.work?.copy(viewing = viewing)) }
+                if (choice != null) {
+                    val route = checkNotNull(state.value.work)
+                    playChoice(route, choice, forceSources = false, restart = choice.restart, inlineEpisode = false)
                 }
             }
         }
@@ -1522,20 +1798,43 @@ internal class ViewerViewModel(
         val work = current.work ?: return
         val detail = work.detail ?: return
         if (api == null || current.busy || current.playback != null) return
+        val choice = detail.playbackChoice(installmentId, episodeId, current.deviceDownloads.orEmpty()) ?: return
         if (forceSources && detail.playbackPolicy?.value == "files-only") return
-        val choice = detail.playbackChoice(installmentId, episodeId) ?: return
-        val targetId = episodeId ?: installmentId
-        if (restart) player.positions.remove(targetId)
-        else work.viewing?.units?.firstOrNull {
-            it.installmentId == installmentId && it.episodeId == episodeId && !it.isPlayed && it.positionSeconds > 0
-        }?.let { saved -> player.positions.getOrPut(targetId) { saved.positionSeconds.toDouble() } }
-        mutableState.update {
-            it.copy(work = work.copy(installmentId = installmentId, episode = choice.episode, inlineEpisode = inlineEpisode),
-                torrent = it.torrent?.takeIf { picker ->
-                    picker.target.installmentId == installmentId && picker.target.episodeId == episodeId
-                }, error = null)
+        runRequest { playChoice(work, choice, forceSources, restart, inlineEpisode) }
+    }
+
+    private suspend fun playChoice(
+        work: WorkRoute, choice: WorkPlaybackChoice, forceSources: Boolean, restart: Boolean, inlineEpisode: Boolean,
+    ) {
+        val transport = api ?: return
+        val detail = work.detail ?: return
+        val target = LinkedTarget.from(detail, choice.installmentId, choice.episode?.id) ?: return
+        val unitId = target.episodeId ?: target.installmentId
+        if (restart) player.positions.remove(unitId)
+        else work.viewing?.unit(target)?.takeIf { !it.isPlayed && it.positionSeconds > 0 }?.let {
+            player.positions.getOrPut(unitId) { it.positionSeconds.toDouble() }
         }
-        if (choice.linked && !forceSources) playLinked(installmentId) else openTorrentSources(installmentId)
+        mutableState.update {
+            it.copy(work = work.copy(installmentId = target.installmentId, episode = choice.episode, inlineEpisode = inlineEpisode),
+                torrent = it.torrent?.takeIf { picker -> !picker.downloading &&
+                    picker.target.installmentId == target.installmentId && picker.target.episodeId == target.episodeId })
+        }
+        val downloaded = state.value.downloadFor(target.workId, target.installmentId, target.episodeId)
+        if (downloaded != null && !forceSources) {
+            playDeviceFile(downloaded, restart)
+            return
+        }
+        if (choice.linked && !forceSources) {
+            val linked = transport.firstLinkedPlayback(target)
+            if (linked != null) {
+                showPlayback(target, linked)
+                return
+            }
+        }
+        if (detail.playbackPolicy?.value == "files-only") throw ViewerException(ViewerError.NoLinkedFile)
+        val picker = state.value.torrent
+        if (picker?.choices != null) mutableState.update { it.copy(torrent = picker.copy(visible = true)) }
+        else loadTorrentPicker(transport, TorrentPicker(target))
     }
 
     fun openEpisodeWork() {
@@ -1547,7 +1846,7 @@ internal class ViewerViewModel(
 
     fun back() {
         val current = state.value
-        if (current.savedDetail != null && current.playback == null) {
+        if (current.savedDetail != null && current.playback == null && current.work == null) {
             cancelRequest()
             mutableState.update { it.copy(savedDetail = null, error = null, offlineNotice = null) }
             return
@@ -1562,11 +1861,8 @@ internal class ViewerViewModel(
         cancelRequest()
         if (state.value.playback != null) {
             player.end()
-            val download = current.activeDeviceDownload
-            val sample = deviceSample
-            if (download != null && sample != null) persistDevicePlayback(download, sample)
-            deviceSample = null
-            mutableState.update { it.copy(work = returnedWork, playback = null, error = null, activeDeviceDownload = null) }
+            finishDevicePlayback(current)
+            mutableState.update { it.copy(work = returnedWork, playback = null, error = null) }
             return
         }
         if (state.value.torrent?.visible == true) {
@@ -1590,74 +1886,85 @@ internal class ViewerViewModel(
         if (previous?.work == null) api?.let(::loadDestination)
     }
 
-    fun playLinked(installmentId: String) {
-        val transport = api ?: return
-        val route = state.value.work ?: return
-        val detail = route.detail ?: return
-        val target = LinkedTarget.from(detail, installmentId, route.episode?.id) ?: return
-        runRequest {
-            val playback = transport.firstLinkedPlayback(target) ?: throw ViewerException(ViewerError.NoLinkedFile)
-            showPlayback(target, playback)
-        }
-    }
-
     private suspend fun ViewerApi.firstLinkedPlayback(target: LinkedTarget): LinkedPlayback? =
         linkedFiles(target).firstOrNull()?.let { file ->
             LinkedPlayback(file) { offset, length -> readLinkedRange(file, offset, length) }
         }
 
     fun openTorrentSources(installmentId: String, refresh: Boolean = false, inPlayer: Boolean = false) {
-        val transport = api ?: return
         val route = state.value.work ?: return
         val detail = route.detail ?: return
-        if (state.value.busy || detail.playbackPolicy?.value == "files-only") return
         val target = LinkedTarget.from(detail, installmentId, route.episode?.id) ?: return
+        showTorrentSources(target, refresh, inPlayer)
+    }
+
+    fun openTorrentDownloadSources(target: LinkedTarget) {
+        if (!canDownloadToDevice) return
+        mutableState.update { it.copy(workInfo = null) }
+        showTorrentSources(target, downloading = true)
+    }
+
+    fun refreshTorrentSources() {
+        val picker = state.value.torrent ?: return
+        showTorrentSources(picker.target, refresh = true, downloading = picker.downloading)
+    }
+
+    private fun showTorrentSources(
+        target: LinkedTarget, refresh: Boolean = false, inPlayer: Boolean = false, downloading: Boolean = false,
+    ) {
+        val transport = api ?: return
+        val detail = state.value.work?.detail?.takeIf { it.id == target.workId } ?: return
+        if (state.value.busy || detail.playbackPolicy?.value == "files-only" ||
+            downloading && state.value.downloadFor(target.workId, target.installmentId, target.episodeId) != null
+        ) return
         val previous = state.value.torrent?.takeIf {
-            it.target.installmentId == target.installmentId && it.target.episodeId == target.episodeId
+            it.target.installmentId == target.installmentId && it.target.episodeId == target.episodeId && it.downloading == downloading
         }
         if (previous?.choices != null && !refresh) {
-            mutableState.update { it.copy(torrent = previous.copy(visible = !inPlayer), error = null) }
+            mutableState.update { it.copy(torrent = previous.copy(visible = !inPlayer, downloading = downloading), error = null) }
             return
         }
-        val picker = TorrentPicker(target, selectedId = previous?.selectedId, visible = !inPlayer)
+        val picker = TorrentPicker(target, choices = previous?.choices, selectedId = previous?.selectedId,
+            visible = !inPlayer, downloading = downloading)
+        runRequest { loadTorrentPicker(transport, picker) }
+    }
+
+    private suspend fun loadTorrentPicker(transport: ViewerApi, picker: TorrentPicker) {
         mutableState.update { it.copy(torrent = picker) }
-        runRequest {
-            val choices = transport.torrentSources(target)
-            mutableState.update { it.copy(torrent = picker.copy(choices = choices)) }
-        }
+        val choices = transport.torrentSources(picker.target, download = picker.downloading)
+        val previous = picker.choices?.sources?.firstOrNull { it.id == picker.selectedId }
+        val selected = previous?.downloadKey?.let { key ->
+            choices.sources.firstOrNull { it.downloadKey == key && it.provider == previous.provider }
+        }?.id
+        mutableState.update { it.copy(torrent = picker.copy(choices = choices, selectedId = selected)) }
     }
 
     fun playTorrent(sourceId: String) = playTorrent(sourceId, release = null)
 
     private fun playTorrent(sourceId: String, release: Job?) {
         val transport = api ?: return
-        val picker = state.value.torrent?.takeIf { it.visible } ?: return
+        val picker = state.value.torrent?.takeIf { it.visible && !it.downloading } ?: return
         if (state.value.busy || picker.choices?.sources?.none { it.id == sourceId } != false) return
         mutableState.update { it.copy(torrent = picker.copy(selectedId = sourceId), preparingTorrent = true) }
         runRequest {
-            var id: String? = null
+            var unowned: ServerPlayback? = null
             try {
                 release?.join()
-                var lease = transport.startTorrent(picker.target, sourceId)
-                id = lease.id
-                withTimeoutOrNull(30_000) {
-                    while (lease.stage == TorrentPlaybackLease.Stage.preparing) {
-                        delay(400)
-                        lease = transport.torrentStatus(lease.id)
+                val choice = picker.choices.sources.first { it.id == sourceId }
+                val playback = try {
+                    transport.prepareTorrent(picker.target, sourceId)
+                } catch (failure: ViewerException) {
+                    if (failure.reason != ViewerError.SourceChanged) throw failure
+                    val choices = transport.torrentSources(picker.target)
+                    val refreshed = choice.downloadKey?.let { key ->
+                        choices.sources.firstOrNull { it.downloadKey == key && it.provider == choice.provider }
                     }
-                    true
-                } ?: throw ViewerException(ViewerError.TorrentPreparationTimedOut)
-                if (lease.stage != TorrentPlaybackLease.Stage.ready) {
-                    throw ViewerException(when (lease.error) {
-                        "peers_unavailable" -> ViewerError.PeersUnavailable
-                        "video_not_available", "file_selection_required" -> ViewerError.TorrentFileUnavailable
-                        "temporary_storage_unavailable", "temporary_storage_limit" -> ViewerError.TorrentStorageUnavailable
-                        else -> ViewerError.TransferUnavailable
-                    })
+                    mutableState.update { it.copy(torrent = picker.copy(choices = choices, selectedId = refreshed?.id)) }
+                    if (refreshed == null) throw failure
+                    transport.prepareTorrent(picker.target, refreshed.id)
                 }
-                val playback = transport.torrentPlayback(lease)
-                val provider = picker.choices.sources.firstOrNull { it.id == sourceId }?.provider
-                showPlayback(picker.target, playback, provider)
+                unowned = playback
+                showPlayback(picker.target, playback, choice.provider)
                 player.lease = viewModelScope.launch {
                     try {
                         while (true) {
@@ -1665,18 +1972,49 @@ internal class ViewerViewModel(
                             playback.keepAlive()
                         }
                     } catch (failure: ViewerException) {
-                        player.finishProgress()
-                        player.unit = null
-                        mutableState.update { it.copy(playback = null, error = failure.reason) }
+                        if (state.value.playback === playback) {
+                            player.finishProgress()
+                            player.unit = null
+                            mutableState.update { it.copy(playback = null, error = failure.reason,
+                                torrent = it.torrent?.copy(visible = true)) }
+                        }
                     } finally {
                         closeTorrent { playback.close() }
                     }
                 }
-                id = null // The playback lifetime now owns release.
+                unowned = null // The playback lifetime now owns release.
             } finally {
-                id?.let { active -> closeTorrent { transport.closeTorrent(active) } }
+                unowned?.let { active -> closeTorrent { active.close() } }
                 mutableState.update { it.copy(preparingTorrent = false) }
             }
+        }
+    }
+
+    private suspend fun ViewerApi.prepareTorrent(
+        target: LinkedTarget, sourceId: String, download: Boolean = false,
+    ): ServerPlayback {
+        var lease = startTorrent(target, sourceId, download)
+        val id = lease.id
+        try {
+            withTimeoutOrNull(30_000) {
+                while (lease.stage == TorrentPlaybackLease.Stage.preparing) {
+                    delay(400)
+                    lease = torrentStatus(id)
+                }
+                true
+            } ?: throw ViewerException(ViewerError.TorrentPreparationTimedOut)
+            if (lease.stage != TorrentPlaybackLease.Stage.ready) {
+                throw ViewerException(when (lease.error) {
+                    "peers_unavailable" -> ViewerError.PeersUnavailable
+                    "video_not_available", "file_selection_required" -> ViewerError.TorrentFileUnavailable
+                    "temporary_storage_unavailable", "temporary_storage_limit" -> ViewerError.TorrentStorageUnavailable
+                    else -> ViewerError.TransferUnavailable
+                })
+            }
+            return torrentPlayback(lease)
+        } catch (failure: Exception) {
+            closeTorrent { closeTorrent(id) }
+            throw failure
         }
     }
 
@@ -1744,11 +2082,11 @@ internal class ViewerViewModel(
 
     fun loadPlayerSources(refresh: Boolean = false) {
         val state = state.value
-        if (state.playback == null) return
+        if (state.playback == null || state.playback.isDevice && state.activeDeviceDownload?.workId != state.work?.id) return
         val route = state.work ?: return
         val detail = route.detail ?: return
         val part = detail.installments.find { part ->
-            if (route.episode == null) part.id == player.unit else part.episodes.any { it.id == player.unit }
+            part.id == route.installmentId
         } ?: return
         if (detail.playbackPolicy?.value == "files-only") return
         openTorrentSources(part.id, refresh, inPlayer = true)
@@ -1769,6 +2107,7 @@ internal class ViewerViewModel(
         if (retry && !playback.isTorrent) return
         if (!retry && playback.isTorrent && picker.selectedId == sourceId) return
         val release = player.lease
+        retainDevicePosition(current)
         player.end(keepProgress = true)
         mutableState.update { it.copy(playback = null, torrent = picker.copy(visible = true), error = null) }
         playTorrent(sourceId, release)
@@ -1777,7 +2116,7 @@ internal class ViewerViewModel(
     fun selectLinkedPlayerSource() {
         val transport = api ?: return
         val current = state.value
-        val playback = current.playback?.takeIf { it.isTorrent } ?: return
+        val playback = current.playback ?: return
         val route = current.work ?: return
         val work = route.detail ?: return
         val installmentId = route.installmentId ?: return
@@ -1785,19 +2124,36 @@ internal class ViewerViewModel(
         runRequest {
             val linked = transport.firstLinkedPlayback(target) ?: throw ViewerException(ViewerError.NoLinkedFile)
             if (api !== transport || state.value.playback !== playback) return@runRequest
+            retainDevicePosition(current)
             player.end(keepProgress = true)
             showPlayback(target, linked)
         }
     }
 
+    private fun retainDevicePosition(current: ViewerState) {
+        val record = current.activeDeviceDownload ?: return
+        player.positions[record.episodeId ?: record.installmentId] =
+            deviceSample?.position?.toDouble() ?: current.playbackStart
+        finishDevicePlayback(current)
+    }
+
+    private fun finishDevicePlayback(current: ViewerState) {
+        val download = current.activeDeviceDownload ?: return
+        deviceSample?.let { persistDevicePlayback(download, it) }
+        deviceSample = null
+        mutableState.update { it.copy(activeDeviceDownload = null) }
+    }
+
     fun nextEpisode() {
-        val playback = state.value.playback ?: return
-        val route = state.value.work ?: return
-        val (part, next) = route.nextPlaybackEpisode(playback.isTorrent) ?: return
+        val current = state.value
+        if (current.playback == null || current.busy) return
+        val route = current.work ?: return
+        val (part, next) = route.nextPlaybackEpisode(current.deviceDownloads.orEmpty()) ?: return
         cancelRequest()
         player.end()
+        finishDevicePlayback(current)
         mutableState.update { it.copy(playback = null) }
-        startWorkPlayback(part, next.id, forceSources = playback.isTorrent)
+        startWorkPlayback(part, next.id, forceSources = false)
     }
 
     fun switchWatchEpisode(id: String) {
@@ -1806,9 +2162,10 @@ internal class ViewerViewModel(
         val detail = work.detail ?: return
         if (current.playback == null || current.busy || work.episode?.id == id) return
         val part = detail.installments.firstOrNull { it.episodes.any { episode -> episode.id == id } } ?: return
-        if (detail.playbackChoice(part.id, id) == null) return
+        if (detail.playbackChoice(part.id, id) == null && current.downloadFor(work.id, part.id, id) == null) return
         cancelRequest()
         player.end()
+        finishDevicePlayback(current)
         mutableState.update { it.copy(playback = null) }
         playWork(part.id, id)
     }
@@ -1941,6 +2298,7 @@ internal class ViewerViewModel(
         player.clear()
         downloadRequest?.cancel()
         downloadRequest = null
+        remainingDownloads = emptyList()
         deviceSample = null
         discussionRequest?.cancel()
         discussionRequest = null
@@ -1954,13 +2312,17 @@ internal class ViewerViewModel(
     }
 }
 
-internal fun WorkRoute.nextPlaybackEpisode(torrent: Boolean): Pair<String, Episode>? {
+internal fun WorkRoute.nextPlaybackEpisode(downloads: List<DeviceDownload> = emptyList()): Pair<String, Episode>? {
     val selected = episode ?: return null
     val work = detail ?: return null
-    val part = work.installments.find { section -> section.episodes.any { it.id == selected.id } } ?: return null
-    val index = part.episodes.indexOfFirst { it.id == selected.id }
-    val next = part.episodes.getOrNull(index + 1) ?: return null
-    if (LinkedTarget.from(work, part.id, next.id) == null) return null
-    if (!torrent && !next.hasMediaFile) return null
-    return part.id to next
+    val seasons = work.installments.filter { it.kind == io.nahhasio.client.api.model.Installment.Kind.season }
+        .sortedBy { it.position }
+    val seasonIndex = seasons.indexOfFirst { part -> part.episodes.any { it.id == selected.id } }
+    val season = seasons.getOrNull(seasonIndex) ?: return null
+    val ordered = season.episodes.sortedBy { it.position }
+    val next = ordered.getOrNull(ordered.indexOfFirst { it.id == selected.id } + 1)
+    val part = if (next != null) season else seasons.getOrNull(seasonIndex + 1) ?: return null
+    val episode = next ?: part.episodes.minByOrNull { it.position } ?: return null
+    if (work.playbackChoice(part.id, episode.id, downloads) == null) return null
+    return part.id to episode
 }

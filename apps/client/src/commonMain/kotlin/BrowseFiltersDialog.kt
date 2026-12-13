@@ -14,6 +14,12 @@ import io.nahhasio.client.ui.WorkButton
 import io.nahhasio.client.ui.WorkIconButton
 import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -70,12 +76,13 @@ internal fun BrowseFiltersDialog(
     val searchFocus = remember { FocusRequester() }
     val focusOnOpen = LocalViewerKeyboardNavigation.current
     val currentPreview by rememberUpdatedState(preview)
-    val term = remember(query) { normalizeFilterQuery(query) }
+    val term = remember(query) { normalizeCatalogQuery(query) }
     val colors = MaterialTheme.colorScheme
+    val condensed = layout.height < 460.dp
     val groups = remember(catalog) {
         catalog?.groups.orEmpty().filter { it.options.isNotEmpty() }.sortedBy { facetOrder[it.key] ?: Int.MAX_VALUE }
     }
-    val previewOptions = options.copy(filters = draft, publicOnly = false, group = BrowseGroup.None)
+    val previewOptions = options.withAdvancedFilters(draft).copy(group = BrowseGroup.None)
 
     LaunchedEffect(options.view, draft.privacy, retry) {
         catalog = null
@@ -102,9 +109,11 @@ internal fun BrowseFiltersDialog(
     val panel: @Composable ColumnScope.() -> Unit = {
         LaunchedEffect(Unit) { if (focusOnOpen) searchFocus.requestFocus() }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ViewerIcon(ViewerGlyph.Sort, colors.primary, Modifier.size(26.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("تصفية النتائج", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                Text("${options.library.label} · ${options.view.label}",
+                Text("تصفية المكتبة", Modifier.semantics { heading() },
+                    style = if (condensed) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall)
+                if (!condensed) Text("${options.library.label} · ${options.view.label}",
                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             WorkIconButton("إغلاق التصفية", ViewerGlyph.Close, dismiss, Modifier.size(ViewerSurfaceTokens.touchTarget))
@@ -114,27 +123,13 @@ internal fun BrowseFiltersDialog(
         if (layout.narrow && term.isBlank() && !review) {
             LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(FilterSection.entries, key = { it.name }) { section ->
-                    ViewerChip(section == active, { chooseSection(section) }, { Text(section.label) }, shape = CircleShape)
+                    ViewerChip(section == active, { chooseSection(section) }, { Text(section.label) },
+                        leadingIcon = { ViewerIcon(section.glyph, colors.primary, Modifier.size(16.dp)) })
                 }
             }
         }
         ViewerDivider()
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (!layout.narrow) {
-                LazyColumn(Modifier.width(172.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    items(FilterSection.entries, key = { it.name }) { section ->
-                        val count = draft.facets.filter { it.key in section.groups }.sumOf { it.include.size + it.exclude.size }
-                        ViewerChip(
-                            selected = !review && term.isBlank() && active == section,
-                            onClick = { chooseSection(section) },
-                            label = { Text(if (count == 0) section.label else "${section.label} · ⁦$count⁩") },
-                            modifier = Modifier.fillMaxWidth(),
-                            leadingIcon = { ViewerIcon(section.glyph, colors.onSurfaceVariant, Modifier.size(17.dp)) },
-                        )
-                    }
-                }
-                VerticalDivider(color = viewerLine)
-            }
             key(active, term, review) {
                 LazyColumn(Modifier.weight(1f).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 6.dp)) {
@@ -151,32 +146,12 @@ internal fun BrowseFiltersDialog(
                         }, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     if (review) {
-                        if (draft.yearFrom != null || draft.yearTo != null) item("clear-year") {
-                            WorkButton("إزالة نطاق السنوات", ViewerGlyph.Close, { draft = draft.copy(yearFrom = null, yearTo = null) })
-                        }
-                        if (draft.privacy != BrowsePrivacy.Public) item("clear-privacy") {
-                            WorkButton("إزالة اختيار الخصوصية", ViewerGlyph.Close, { draft = draft.copy(privacy = BrowsePrivacy.Public) })
-                        }
-                        if (draft.ratingCount > 0) item("clear-score") {
-                            WorkButton("إزالة التقييمات", ViewerGlyph.Close,
-                                { draft = draft.copy(minimumRating = 0, maximumRating = 10, minimumScores = emptyMap()) })
+                        item("active-filters") {
+                            AppliedBrowseFilters(options.copy(filters = draft, watch = BrowseWatch.All,
+                                releasedOnly = false, publicOnly = false), groups.associateBy { it.key },
+                                clear = false, change = { draft = it.filters })
                         }
                         if (draft.count == 0) item("none") { Status("لا توجد اختيارات مفعّلة.") }
-                        for (facet in draft.facets) {
-                            val group = groups.firstOrNull { it.key == facet.key }
-                            item("selected:${facet.key}") {
-                                ViewerPagePanel(Modifier.fillMaxWidth()) {
-                                    Text(group?.label ?: facet.key, style = MaterialTheme.typography.titleSmall)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        for (selection in facet.selectedOptions(group)) {
-                                            val action = if (selection.excluded) "إزالة استبعاد" else "إزالة تضمين"
-                                            WorkButton("$action ${selection.label}", ViewerGlyph.Close,
-                                                { draft = draft.withFacet(facet.key, selection.value, selection.excluded) })
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     } else {
                         val min = catalog?.yearMin
                         val max = catalog?.yearMax
@@ -205,18 +180,47 @@ internal fun BrowseFiltersDialog(
                                     if (term.isBlank() && group.key !in active.groups &&
                                         !(active == FilterSection.Release && group.key !in facetOrder)) return@mapNotNull null
                                     val section = FilterSection.entries.firstOrNull { group.key in it.groups }
-                                    val all = term.isBlank() || normalizeFilterQuery(group.label).contains(term) ||
-                                        (section != null && normalizeFilterQuery("${section.label} ${section.hint}").contains(term))
-                                    val matches = if (all) group.options else group.options.filter { it.matchesFilterQuery(term) }
+                                    val all = term.isBlank() || normalizeCatalogQuery(group.label).contains(term) ||
+                                        (section != null && normalizeCatalogQuery("${section.label} ${section.hint}").contains(term))
+                                    val matches = if (all) group.options else group.options.filter { it.matchesFilterQuery(group.key, term) }
                                     matches.takeIf { it.isNotEmpty() }?.let { group to it }
                                 }
                                 if (visible.isEmpty() && (term.isNotBlank() || active != FilterSection.Scores)) {
                                     item("empty") { Status("لا توجد خيارات مطابقة.") }
                                 }
+                                if (visible.isNotEmpty()) item("selection-hint") {
+                                    Text("اضغط للتضمين، ثم للاستبعاد، ثم لإزالة الاختيار.",
+                                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                                }
                                 for ((group, matches) in visible) item("group:${group.key}") {
-                                    FilterOptionGroup(group.key, group.label, matches, draft, options.fixedFacets) { draft = it }
+                                    FilterOptionGroup(group.key, group.label, matches, draft, options.fixedFacets.filterNot { it.key == "watchStates" }) {
+                                        draft = it
+                                    }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if (!layout.narrow) {
+                Surface(Modifier.width(if (layout.width < 1020.dp) 184.dp else 214.dp).fillMaxHeight(),
+                    color = colors.surfaceVariant.copy(alpha = .28f), shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, viewerLine)) {
+                    LazyColumn(Modifier.fillMaxSize().selectableGroup().focusGroup(),
+                        contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        item("categories") {
+                            Text("أقسام التصفية", Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                .semantics { heading() }, color = colors.onSurfaceVariant)
+                        }
+                        items(FilterSection.entries, key = { it.name }) { section ->
+                            val count = draft.facets.filter { it.key in section.groups }.sumOf { it.include.size + it.exclude.size } +
+                                when (section) {
+                                    FilterSection.Scores -> draft.ratingCount
+                                    FilterSection.Release -> (if (draft.yearFrom != null || draft.yearTo != null) 1 else 0) +
+                                        (if (draft.privacy != BrowsePrivacy.Public) 1 else 0)
+                                    else -> 0
+                                }
+                            FilterSidebarItem(section, count, !review && term.isBlank() && section == active) { chooseSection(section) }
                         }
                     }
                 }
@@ -230,25 +234,49 @@ internal fun BrowseFiltersDialog(
                 else -> "⁦$total⁩ ${options.view.resultLabel} مطابق"
             }, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                WorkButton(if (total == null) "تطبيق التصفية" else "عرض النتائج · ⁦$total⁩", ViewerGlyph.Check,
-                    { apply(draft); dismiss() }, enabled = canApply, primary = true)
-                WorkButton(if (review) "خيارات التصفية" else "الاختيارات · ⁦${draft.count}⁩",
-                    ViewerGlyph.Layers, { review = !review; query = "" }, enabled = review || draft.count > 0)
-                WorkButton("إعادة ضبط", ViewerGlyph.Reset, { draft = BrowseFilters(); review = false }, enabled = draft.count > 0)
+                WorkButton(when {
+                    condensed -> "تطبيق"
+                    total == null -> "تطبيق التصفية"
+                    else -> "عرض النتائج · ⁦$total⁩"
+                }, ViewerGlyph.Check, { apply(draft); dismiss() }, enabled = canApply, primary = true, compact = condensed)
+                WorkButton(if (review) "الخيارات" else "المختارة · ⁦${draft.count}⁩",
+                    ViewerGlyph.Layers, { review = !review; query = "" }, enabled = review || draft.count > 0, compact = condensed)
+                WorkButton(if (condensed) "مسح" else "إعادة ضبط", ViewerGlyph.Reset,
+                    { draft = BrowseFilters(); review = false }, enabled = draft.count > 0, compact = condensed)
             }
         }
     }
     if (layout.narrow) {
         ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), containerColor = colors.background,
-            tonalElevation = 0.dp) {
+            tonalElevation = 0.dp, dragHandle = { if (!condensed) BottomSheetDefaults.DragHandle() }) {
             Column(Modifier.fillMaxWidth().fillMaxHeight(.95f).padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp), content = panel)
+                verticalArrangement = Arrangement.spacedBy(if (condensed) 5.dp else 8.dp), content = panel)
         }
     } else {
-        ViewerPanelDialog(dismiss, Modifier.widthIn(max = 920.dp).fillMaxWidth(.94f).fillMaxHeight(.88f), content = panel)
+        ViewerPanelDialog(dismiss, Modifier.widthIn(max = 1080.dp).fillMaxWidth(.96f).fillMaxHeight(.93f), content = panel)
     }
 }
+
+@Composable
+private fun FilterSidebarItem(section: FilterSection, count: Int, active: Boolean, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val input = remember { MutableInteractionSource() }
+    val focused by input.collectIsFocusedAsState()
+    Surface(shape = RoundedCornerShape(12.dp), color = if (active) colors.primaryContainer else colors.surface,
+        border = if (focused) BorderStroke(2.dp, colors.primary) else null) {
+        Row(Modifier.fillMaxWidth().selectable(active, input, null, role = Role.Tab, onClick = choose)
+            .height(48.dp).padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ViewerIcon(section.glyph, colors.primary, Modifier.size(20.dp))
+            Text(section.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            if (count > 0) Text("⁦$count⁩", color = if (active) colors.onPrimaryContainer else colors.primary,
+                style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+internal fun browseFacetIcon(key: String) = FilterSection.entries.firstOrNull { key in it.groups }?.glyph ?: ViewerGlyph.Sort
 
 @Composable
 private fun FilterOptionGroup(key: String, label: String, matches: List<FacetOption>, draft: BrowseFilters,
@@ -258,44 +286,57 @@ private fun FilterOptionGroup(key: String, label: String, matches: List<FacetOpt
     val selection = draft.facets.firstOrNull { it.key == key }
     val fixed = locked.filter { it.key == key }
     ViewerPagePanel(Modifier.fillMaxWidth()) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ViewerIcon(browseFacetIcon(key), MaterialTheme.colorScheme.primary, Modifier.size(19.dp))
+            Text(label, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             if (selection != null) WorkButton("مسح $label", ViewerGlyph.Reset, { change(draft.withoutFacet(key)) }, compact = true)
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            for (option in matches.take(limit)) {
-                val included = option.value in selection?.include.orEmpty()
-                val excluded = option.value in selection?.exclude.orEmpty()
-                val fixedValue = fixed.any { option.value in it.include || option.value in it.exclude }
-                val glyph = when {
-                    fixedValue -> ViewerGlyph.Lock
-                    excluded -> ViewerGlyph.Close
-                    included -> ViewerGlyph.Check
-                    else -> ViewerGlyph.Plus
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val gap = 7.dp
+            val columns = ((maxWidth + gap) / 170.dp).toInt().coerceIn(1, 4)
+            val buttonWidth = (maxWidth - gap * (columns - 1)) / columns
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                for (option in matches.take(limit)) {
+                    val optionLabel = browseOptionLabel(key, option.value, option.label)
+                    val included = option.value in selection?.include.orEmpty()
+                    val excluded = option.value in selection?.exclude.orEmpty()
+                    val fixedValue = fixed.any { option.value in it.include || option.value in it.exclude }
+                    val glyph = when {
+                        fixedValue -> ViewerGlyph.Lock
+                        excluded -> ViewerGlyph.Close
+                        included -> ViewerGlyph.Check
+                        else -> ViewerGlyph.Plus
+                    }
+                    val colors = MaterialTheme.colorScheme
+                    val tint = when {
+                        excluded -> colors.error
+                        included -> colors.primary
+                        else -> colors.onSurfaceVariant
+                    }
+                    ViewerChip(
+                        selected = included || excluded || fixedValue,
+                        onClick = { change(draft.withFacet(key, option.value, excluded = included || excluded)) },
+                        enabled = !fixedValue,
+                        shape = CircleShape,
+                        modifier = Modifier.width(buttonWidth).height(46.dp).semantics {
+                            contentDescription = "$optionLabel، ${option.count} نتيجة"
+                            stateDescription = when {
+                                fixedValue -> "ثابت"
+                                excluded -> "مستبعد، اضغط لإزالة الاختيار"
+                                included -> "مضمّن، اضغط للاستبعاد"
+                                else -> "اضغط للتضمين"
+                            }
+                        },
+                        leadingIcon = { ViewerIcon(glyph, tint, Modifier.size(16.dp)) },
+                        label = {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text("⁨$optionLabel⁩", Modifier.weight(1f), color = tint, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("⁦${option.count}⁩", color = tint, style = MaterialTheme.typography.labelSmall)
+                            }
+                        },
+                    )
                 }
-                val colors = MaterialTheme.colorScheme
-                val tint = when {
-                    excluded -> colors.error
-                    included -> colors.primary
-                    else -> colors.onSurfaceVariant
-                }
-                ViewerChip(
-                    selected = included || excluded || fixedValue,
-                    onClick = { change(draft.withFacet(key, option.value, excluded = included || excluded)) },
-                    enabled = !fixedValue,
-                    shape = CircleShape,
-                    modifier = Modifier.semantics {
-                        contentDescription = "${option.label}، ${option.count} نتيجة"
-                        stateDescription = when {
-                            fixedValue -> "ثابت"
-                            excluded -> "مستبعد، اضغط للإزالة"
-                            included -> "مضمّن، اضغط للاستبعاد"
-                            else -> "غير محدد، اضغط للتضمين"
-                        }
-                    },
-                    leadingIcon = { ViewerIcon(glyph, tint, Modifier.size(16.dp)) },
-                    label = { Text("⁨${option.label}⁩  ⁦${option.count}⁩", color = tint, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                )
             }
         }
         if (matches.size > limit) WorkButton("عرض مزيد من الخيارات", ViewerGlyph.More, { limit += 24 }, compact = true)
@@ -317,13 +358,8 @@ private fun ReleaseYearRange(draft: BrowseFilters, domainStart: Int, domainEnd: 
         modifier = Modifier.semantics { contentDescription = "نطاق سنوات الإصدار" })
 }
 
-private val filterMarks = Regex("[\\u0640\\u064B-\\u065F\\u0670]")
-private val filterAlef = Regex("[أإآٱ]")
-private fun normalizeFilterQuery(value: String) = value.trim().lowercase()
-    .replace(filterMarks, "").replace(filterAlef, "ا").replace('ى', 'ي')
-
-private fun FacetOption.matchesFilterQuery(term: String) =
-    (listOf(label, value) + searchTerms.orEmpty()).any { normalizeFilterQuery(it).contains(term) }
+private fun FacetOption.matchesFilterQuery(key: String, term: String) =
+    (listOf(browseOptionLabel(key, value, label), label, value) + searchTerms.orEmpty()).any { normalizeCatalogQuery(it).contains(term) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -13,6 +13,7 @@ import io.nahhasio.client.ui.ViewerIcon
 import io.nahhasio.client.ui.ViewerPill
 import io.nahhasio.client.ui.ViewerSurfaceTokens
 import io.nahhasio.client.ui.WorkIconButton
+import io.nahhasio.client.ui.WorkButton
 import io.nahhasio.client.ui.viewerLine
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +54,7 @@ import io.nahhasio.client.api.model.WorkDetail
 import kotlinx.coroutines.launch
 
 internal enum class WorkInfoSheet(val label: String) {
-    Details("تفاصيل العمل"), Release("تفاصيل الإصدار"), Score("التقييم"), Guide("دليل الوالدين"), Download("التنزيل"),
+    Details("تفاصيل العمل"), Release("تفاصيل الإصدار"), Score("التقييم"), Guide("دليل الوالدين"), ServerImport("استيراد إلى خادم المنزل"),
 }
 
 private val guideGreen = Color(0xFF72D8AA)
@@ -233,9 +235,16 @@ internal fun WorkInfoDialog(
                                 }
                             }
                             WorkInfoSheet.Score -> WorkScore(detail, showScoreHelp)
-                            WorkInfoSheet.Release -> part?.let { ReleaseDetails(detail, it, model, decodeImage) }
-                            WorkInfoSheet.Download -> {
-                                WorkDownloadOptions(detail, part, episode, model)
+                            WorkInfoSheet.Release -> part?.let {
+                                ReleaseDetails(detail, it, model, decodeImage)
+                                val viewer by model.state.collectAsState()
+                                if (viewer.viewerIsAdmin && LinkedTarget.from(detail, it.id, episode?.id) != null) {
+                                    WorkButton("استيراد فيديو إلى الخادم", ViewerGlyph.Upload,
+                                        { model.showWorkInfo(WorkInfoSheet.ServerImport) })
+                                }
+                            }
+                            WorkInfoSheet.ServerImport -> {
+                                ServerImportOptions(detail, part, episode, model)
                             }
                         }
                     }

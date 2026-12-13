@@ -81,6 +81,7 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -89,6 +90,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.input.key.type
@@ -144,8 +148,6 @@ private fun ViewerContents(
     val libraryGrid = rememberLazyGridState()
     val profileGrid = rememberLazyGridState()
     val directoryGrid = rememberLazyGridState()
-    val downloadsGrid = rememberLazyGridState()
-    val savedGrid = rememberLazyGridState()
     val deviceSavedGrid = rememberLazyGridState()
     val serverDownloadsGrid = rememberLazyGridState()
     val deviceDownloadsGrid = rememberLazyGridState()
@@ -177,6 +179,7 @@ private fun ViewerContents(
         ViewerDestination.People -> peopleGrid
         else -> null
     }
+    LaunchedEffect(state.library?.serverId, state.viewerAccountId) { model.loadDeviceCatalog() }
     val homeList = rememberLazyListState()
     var query by remember { mutableStateOf(state.browse.query) }
     var returnFocus by remember { mutableStateOf<String?>(null) }
@@ -210,13 +213,16 @@ private fun ViewerContents(
     if (state.offlineOnly) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val layout = ViewerLayout(maxWidth, maxHeight)
-            if (state.destination == ViewerDestination.DeviceDownloads) {
-                DownloadWorkspace(state, model, layout, deviceDownloadsGrid)
+            if (state.destination in setOf(ViewerDestination.Downloads, ViewerDestination.DeviceDownloads)) {
+                DownloadWorkspace(state, model, layout, deviceDownloadsGrid, decodeImage)
             } else DeviceSavedPage(state, model, layout, deviceSavedGrid, decodeImage)
         }
         return
     }
     var keyboardNavigation by remember { mutableStateOf(false) }
+    val navigationFocus = remember { FocusRequester() }
+    val contentFocus = remember { FocusRequester() }
+    var navigationHasFocus by remember { mutableStateOf(false) }
     var contextTarget by remember { mutableStateOf<ContextTarget?>(null) }
     val openContext: ((ContextTarget) -> Unit)? = if (state.viewerIsAdmin) ({ contextTarget = it }) else null
     var studioOpen by remember { mutableStateOf(false) }
@@ -242,10 +248,19 @@ private fun ViewerContents(
                     Key.Tab, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Menu, Key.F10 -> true
                     else -> false
                 }) keyboardNavigation = true
-            if (it.type == KeyEventType.KeyDown && it.key == Key.K && (it.isCtrlPressed || it.isMetaPressed)) {
-                search()
-                true
-            } else false
+            when {
+                it.type != KeyEventType.KeyDown -> false
+                it.key == Key.K && (it.isCtrlPressed || it.isMetaPressed) -> {
+                    search()
+                    true
+                }
+                it.key == Key.F6 && state.work == null && state.route !is ViewerRoute.Detail &&
+                    state.destination !in setOf(ViewerDestination.Settings, ViewerDestination.About) -> {
+                    keyboardNavigation = true
+                    if (navigationHasFocus) contentFocus.requestFocus() else navigationFocus.requestFocus()
+                }
+                else -> false
+            }
         }) {
             val settingsOpen = state.work == null && state.destination in setOf(ViewerDestination.Settings, ViewerDestination.About)
             val chrome = ViewerLayout(maxWidth, maxHeight).chrome(
@@ -255,7 +270,7 @@ private fun ViewerContents(
             val floating = bottom && !Design.current.phantom
             val haze = if (floating) rememberHazeState() else null
             BoxWithConstraints(
-                Modifier.fillMaxSize().padding(
+                Modifier.fillMaxSize().focusRequester(contentFocus).focusRestorer().focusGroup().padding(
                     start = if (chrome == ViewerChrome.Rail) viewerRailWidth + 1.dp else 0.dp,
                     bottom = if (bottom && !floating) viewerDockHeight else 0.dp,
                 ).then(if (haze != null) Modifier.hazeSource(haze) else Modifier),
@@ -281,18 +296,16 @@ private fun ViewerContents(
                     } else if (state.personalSection != null && state.work == null) {
                         val personalGrid = when (state.destination) {
                             ViewerDestination.History -> historyGrid
-                            ViewerDestination.Downloads -> downloadsGrid
-                            ViewerDestination.Saved -> savedGrid
                             else -> collectionsGrid
                         }
                         PersonalLibrary(state, model, layout, personalGrid, decodeImage)
                     } else if (state.work == null && state.destination == ViewerDestination.Directory) {
                         ViewerDirectory(state, model, layout, directoryGrid)
-                    } else if (state.work == null && state.destination in setOf(ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads)) {
+                    } else if (state.work == null && state.destination in setOf(ViewerDestination.Downloads, ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads)) {
                         DownloadWorkspace(state, model, layout,
-                            if (state.destination == ViewerDestination.ServerDownloads) serverDownloadsGrid else deviceDownloadsGrid)
+                            if (state.destination == ViewerDestination.ServerDownloads) serverDownloadsGrid else deviceDownloadsGrid, decodeImage)
                     } else if (state.work == null && state.destination == ViewerDestination.Library) {
-                        LibraryPage(state, model, layout, libraryGrid, decodeImage)
+                        LibraryPage(state, model, layout, libraryGrid, decodeImage, canPlay = player != null)
                     } else if (state.work == null && state.destination in setOf(ViewerDestination.Settings, ViewerDestination.About)) {
                         SettingsPage(state, model, layout, display, changeDisplay)
                     } else if (state.work == null && state.destination == ViewerDestination.Profile) {
@@ -312,7 +325,9 @@ private fun ViewerContents(
                     }
                 }
             }
-            if (chrome != ViewerChrome.Hidden) Box(Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.CenterStart)) {
+            if (chrome != ViewerChrome.Hidden) Box(Modifier.align(if (bottom) Alignment.BottomCenter else Alignment.CenterStart)
+                .focusRequester(navigationFocus).onFocusChanged { navigationHasFocus = it.hasFocus }
+                .focusRestorer().focusGroup()) {
                 val avatar: @Composable (Modifier) -> Unit = {
                     AccountAvatar(state.ownProfile?.avatarKey, model, decodeImage, it)
                 }
@@ -393,7 +408,7 @@ private fun Catalog(
             } else if (state.destination == ViewerDestination.Calendar) {
                 LibraryCalendar(state, model, layout, calendarGrid, calendarDisplay, changeCalendarDisplay, decodeImage)
             } else if (discoveryGrid != null) {
-                androidx.compose.runtime.key(state.route) { DiscoveryPage(state, model, layout, discoveryGrid, decodeImage) }
+                androidx.compose.runtime.key(state.route) { DiscoveryPage(state, model, layout, discoveryGrid, decodeImage, canPlay) }
             } else {
                 androidx.compose.runtime.key(state.route) {
                     ViewerPlaceholder(state, model, layout)

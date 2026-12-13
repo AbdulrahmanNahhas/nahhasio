@@ -112,9 +112,18 @@ internal data class BrowseOptions(
     val publicOnly: Boolean = false,
     val filters: BrowseFilters = BrowseFilters(),
 ) {
+    val hasAdvancedWatch get() = filters.facets.any { it.key == "watchStates" }
+
+    fun withWatch(value: BrowseWatch) = copy(watch = value, filters = filters.withoutFacet("watchStates"))
+
+    fun withAdvancedFilters(value: BrowseFilters) = copy(
+        filters = value, publicOnly = false,
+        watch = if (value.facets.any { it.key == "watchStates" }) BrowseWatch.All else watch,
+    )
+
     val fixedFacets: List<BrowseFacet>
         get() = library.facets.toList() + listOfNotNull(
-            watch.value?.let { BrowseFacet("watchStates", listOf(it)) },
+            watch.value?.takeUnless { hasAdvancedWatch }?.let { BrowseFacet("watchStates", listOf(it)) },
             BrowseFacet("releaseStates", listOf("released")).takeIf { releasedOnly },
         )
 }
@@ -127,3 +136,29 @@ internal data class BrowseState(
 
 internal val CatalogEntry.browseKey: String
     get() = "${groupKey.orEmpty()}:${installment?.id ?: work.id}"
+
+internal fun browseOptionLabel(key: String, value: String, catalogLabel: String = value): String = when (key) {
+    "watchStates" -> BrowseWatch.entries.firstOrNull { it.value == value }?.label
+    "favoriteStates" -> when (value) { "favorite" -> "في المفضّلة"; "other" -> "خارج المفضّلة"; else -> null }
+    "awardResults" -> when (value) { "winner" -> "فاز"; "nominee" -> "ترشّح"; "honorable-mention" -> "تنويه"; else -> null }
+    "formats" -> BrowseGroup.Format.title(value)
+    "kinds" -> when (value) {
+        "animated-series" -> "مسلسل رسوم متحركة"
+        "animated-movie" -> "فيلم رسوم متحركة"
+        "live-action-series" -> "مسلسل تمثيل حي"
+        "live-action-movie" -> "فيلم تمثيل حي"
+        else -> null
+    }
+    "releaseStatuses" -> statusLabel(value) ?: "غير معروف"
+    "releaseStates" -> when (value) { "released" -> "صدر"; "unreleased" -> "لم يصدر بعد"; else -> null }
+    "playableStates" -> when (value) { "available" -> "فيديو مسجّل"; "missing" -> "بلا فيديو مسجّل"; else -> null }
+    "playbackPolicies" -> when (value) { "torrents-allowed" -> "يتاح التورنت"; "files-only" -> "ملفات الخادم فقط"; else -> null }
+    "structureStates" -> when (value) { "title" -> "عمل كامل"; "season" -> "موسم"; "standalone" -> "إصدار مستقل"; else -> null }
+    "ratingStates" -> when (value) { "rated" -> "مقيّم"; "unrated" -> "غير مقيّم"; else -> null }
+    "warningStates" -> when (value) { "warnings" -> "يتضمن تنبيهات"; "none" -> "بلا تنبيهات"; else -> null }
+    "sexualityRisks", "behavioralRisks", "theologyRisks" -> guideRiskLabel(value)
+    "audiences" -> audienceLabel(value)
+    "ages" -> workAge(value)
+    "languages", "dubLanguages" -> workLanguage(value)
+    else -> null
+} ?: catalogLabel

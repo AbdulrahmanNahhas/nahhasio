@@ -105,8 +105,7 @@ internal fun SettingsPage(
             SettingsSection.Storage -> ViewerPagePanel {
                 AccountSectionTitle("التخزين والتنزيلات", ViewerGlyph.Download)
                 WorkSectionLink("التنزيلات", ViewerGlyph.Download) { model.navigate(ViewerDestination.Downloads) }
-                WorkSectionLink("الأعمال المحفوظة", ViewerGlyph.Bookmark) { model.navigate(ViewerDestination.Saved) }
-                if (model.canSaveOffline) WorkSectionLink("المحفوظ على هذا الجهاز", ViewerGlyph.Bookmark) {
+                if (model.canSaveOffline) WorkSectionLink("الأعمال المحفوظة", ViewerGlyph.Bookmark) {
                     model.navigate(ViewerDestination.DeviceSaved)
                 }
             }

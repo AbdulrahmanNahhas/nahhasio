@@ -3,6 +3,7 @@ package io.nahhasio.client
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -30,55 +31,88 @@ internal enum class PersonalSection(
     Watching(ViewerDestination.History, ProfileSection.watching, "قيد المشاهدة", ViewerGlyph.Play),
     Watched(ViewerDestination.History, ProfileSection.watched, "المشاهدة المكتملة", ViewerGlyph.Check),
     History(ViewerDestination.History, ProfileSection.history, "زيارات صفحات الأعمال", ViewerGlyph.Clock),
-    Downloads(ViewerDestination.Downloads, ProfileSection.downloads, "التنزيلات المسجّلة", ViewerGlyph.Download),
-    Saved(ViewerDestination.Saved, ProfileSection.saved, "علامات الحفظ", ViewerGlyph.Bookmark),
+}
+
+@Composable
+internal fun LibraryNavigation(active: ViewerDestination, model: ViewerViewModel) {
+    val sections = buildList {
+        add(ViewerDestination.Library)
+        if (model.canSaveOffline) add(ViewerDestination.DeviceSaved)
+        add(ViewerDestination.History)
+        add(ViewerDestination.Collections)
+        if (model.canDownloadToDevice) add(ViewerDestination.Downloads)
+    }
+    FlowRow(Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        sections.forEach { destination ->
+            DesignAction(if (destination == ViewerDestination.Library) "نظرة عامة" else destination.label,
+                { model.navigate(destination) }, tone = ActionTone.Outline, size = ActionSize.Small,
+                selected = active == destination, icon = destination.glyph)
+        }
+    }
 }
 
 @Composable
 internal fun LibraryPage(
     state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, grid: LazyGridState, decodeImage: (ByteArray) -> ImageBitmap?,
+    canPlay: Boolean,
 ) {
     val continuing = homeContinuation(state.home?.resume.orEmpty(), state.home?.nextUp.orEmpty()).take(8)
-    DiscoveryGrid(layout, grid, columns = if (layout.narrow) 2 else 4) {
+    val saved = state.deviceSaved.orEmpty().take(6)
+    val downloads = state.deviceDownloads.orEmpty()
+    DiscoveryGrid(layout, grid, columns = 1) {
         fullWidth("library-heading") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f)) {
-                    ViewerPageHeading("مكتبتي", "مساحتك الخاصة في مكتبة ${state.library?.name.orEmpty()}", ViewerGlyph.Bookmark)
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        ViewerPageHeading("مكتبتي", "مشاهداتك ومفضّلتك وما احتفظت به على جهازك.", ViewerGlyph.Bookmark)
+                    }
+                    WorkButton("الملف الشخصي", ViewerGlyph.Account, { model.navigate(ViewerDestination.Profile) })
                 }
-                WorkButton("الملف الشخصي", ViewerGlyph.Account, { model.navigate(ViewerDestination.Profile) })
+                LibraryNavigation(ViewerDestination.Library, model)
+                ViewerDivider()
             }
         }
         fullWidth("library-continue") {
-            DesignPanel(kind = SurfaceKind.Banner) {
-                when {
-                    continuing.isNotEmpty() -> ViewerShelf("تابع مشاهدتك", layout,
-                        open = { model.navigate(ViewerDestination.History) }, inset = 0.dp) {
-                        items(continuing, key = { it.item.work.id }) {
-                            HomeEpisode(it.item, it.resume, if (layout.narrow) 190.dp else 268.dp, state.busy, model, decodeImage)
-                        }
+            when {
+                continuing.isNotEmpty() -> ViewerShelf("تابع مشاهدتك", layout,
+                    open = { model.navigate(ViewerDestination.History) }, inset = 0.dp) {
+                    items(continuing, key = { it.item.work.id }) {
+                        HomeEpisode(it.item, it.resume, if (layout.narrow) 190.dp else 268.dp, state.busy, model, decodeImage, canPlay, next = !it.resume)
                     }
-                    state.busy -> Status("جارٍ تحميل نشاط المشاهدة…")
-                    state.error != null -> {
-                        Status(state.error.message, error = true)
-                        WorkButton("إعادة المحاولة", ViewerGlyph.Reset, model::reloadHome)
-                    }
-                    else -> {
-                        Text("تابع مشاهدتك", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                        Text("ستظهر هنا الأعمال التي بدأت مشاهدتها.", color = Design.current.colors.muted)
+                }
+                state.busy -> Status("جارٍ تحميل نشاط المشاهدة…")
+                state.error != null -> Column {
+                    Status(state.error.message, error = true)
+                    WorkButton("إعادة المحاولة", ViewerGlyph.Reset, model::reloadHome)
+                }
+                else -> DesignEmpty("تابع مشاهدتك", "ستظهر هنا الأفلام والحلقات التي تبدأ مشاهدتها.", ViewerGlyph.Play)
+            }
+        }
+        if (saved.isNotEmpty()) fullWidth("library-saved") {
+            ViewerShelf("الأعمال المحفوظة", layout, open = { model.navigate(ViewerDestination.DeviceSaved) }, inset = 0.dp) {
+                items(saved, key = SavedWorkEntry::id) { entry ->
+                    SavedPosterCard(entry, state, model, decodeImage, Modifier.width(if (layout.narrow) 126.dp else 164.dp)) {
+                        model.openDeviceSaved(entry.id)
                     }
                 }
             }
         }
-        val pages = ViewerDestination.Library.childDestinations().filter { it != ViewerDestination.DeviceSaved || model.canSaveOffline }
-        for (page in pages + ViewerDestination.Downloads) item(key = page.name) {
-            ViewerDestinationTile(page, model, when (page) {
-                ViewerDestination.History -> "تابع تقدّمك وراجع سجلّ المشاهدة"
-                ViewerDestination.Collections -> "الأعمال التي تحبّها والقوائم التي تجمعها"
-                ViewerDestination.Saved -> "الأعمال التي وضعت عليها علامة حفظ"
-                ViewerDestination.DeviceSaved -> "تصفّح النسخ المحفوظة على جهازك"
-                else -> "الملفات المسجّلة وعمليات الخادم"
-            })
+        if (downloads.isNotEmpty() || state.transfer != null) fullWidth("library-downloads") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ViewerDivider()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("تنزيلات الجهاز", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                        Text("⁦${downloads.size}⁩ ملفات · ${sourceSizeLabel(downloads.sumOf { it.size })}",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    WorkButton("عرض التنزيلات", ViewerGlyph.Download, { model.navigate(ViewerDestination.Downloads) })
+                }
+                state.transfer?.let { DeviceTransferStatus(it, model, showChooseSource = false) }
+            }
         }
     }
 }
@@ -90,7 +124,7 @@ internal fun PersonalLibrary(
     val sections = PersonalSection.entries.filter { it.group == state.destination }
     val selected = checkNotNull(state.personalSection)
     val results = state.personalResults[selected]
-    val posters = selected.group == ViewerDestination.History || selected == PersonalSection.Favorites || selected == PersonalSection.Saved
+    val posters = selected.group == ViewerDestination.History || selected == PersonalSection.Favorites
     val columns = if (posters) ((layout.width - layout.gutter * 2) / 180.dp).toInt().coerceIn(2, 7)
         else if (layout.narrow) 1 else 3
     var watchEntry by remember { mutableStateOf<ProfileEntry?>(null) }
@@ -103,10 +137,11 @@ internal fun PersonalLibrary(
                 ViewerPageHeading(state.destination.label, when (state.destination) {
                     ViewerDestination.History -> "تابع تقدّمك، واستعرض الحلقات والأفلام المكتملة."
                     ViewerDestination.Collections -> "مكان واحد للأعمال المفضّلة والقوائم."
-                    ViewerDestination.Downloads -> "سجلّ التنزيلات المرتبط بحسابك على مختلف الأجهزة."
-                    else -> "علامات الحفظ المرتبطة بحسابك."
+                    else -> "أعمالك وقوائمك."
                 }, selected.glyph)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LibraryNavigation(state.destination, model)
+                ViewerDivider()
+                FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (sections.size > 1) for (section in sections) {
                         DesignAction(section.label, {
                             grid.requestScrollToItem(0)
@@ -114,10 +149,6 @@ internal fun PersonalLibrary(
                         }, tone = ActionTone.Outline, selected = section == selected, icon = section.glyph)
                     }
                     results?.let { DesignBadge("⁦${it.total}⁩ عنصر") }
-                }
-                if (selected == PersonalSection.Downloads) {
-                    DownloadLinks(state, model)
-                    WorkButton("تحديث السجلّ", ViewerGlyph.Reset, model::refreshPersonal, enabled = !state.busy)
                 }
             }
         }
@@ -134,13 +165,16 @@ internal fun PersonalLibrary(
                 when {
                     state.error != null -> {
                         Status(state.error.message, error = true)
-                        WorkButton("إعادة المحاولة", ViewerGlyph.Reset, model::loadMorePersonal)
+                        WorkButton("إعادة المحاولة", ViewerGlyph.Reset, model::refreshPersonal)
                     }
                     state.busy -> Status("جارٍ تحميل النتائج…")
-                    results?.items?.isEmpty() == true -> DesignPanel {
-                        ViewerIcon(selected.glyph, Design.current.colors.accent)
-                        Text("لا توجد عناصر في هذا القسم.", style = MaterialTheme.typography.titleMedium)
-                    }
+                    results?.items?.isEmpty() == true -> DesignEmpty(
+                        "لا توجد عناصر في «${selected.label}»",
+                        when (selected) {
+                            PersonalSection.Favorites -> "أضف أعمالًا إلى المفضّلة من صفحة العمل."
+                            PersonalSection.Collections -> "ستظهر مجموعات حسابك هنا."
+                            else -> "ستظهر مشاهداتك هنا أثناء استخدام المكتبة."
+                        }, selected.glyph)
                 }
                 if (results?.nextPage != null && state.error == null) {
                     WorkButton("عرض المزيد", ViewerGlyph.More, model::loadMorePersonal, enabled = !state.busy)
@@ -173,14 +207,18 @@ internal fun PersonalLibraryEntry(
                 Text("⁨${entry.name}⁩", color = p.ink, style = MaterialTheme.typography.titleSmall,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 entry.detail?.let { Text("⁨$it⁩", color = p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                if (section == PersonalSection.Downloads) {
-                    Text(downloadStateLabel(entry.status), color = p.accent, style = MaterialTheme.typography.labelMedium)
-                    entry.value?.let { Text(sourceSizeLabel(it), color = p.muted, style = MaterialTheme.typography.labelSmall) }
-                } else {
-                    if (entry.workId == null) entry.value?.let { Text("⁦$it⁩ عمل", color = p.accent, style = MaterialTheme.typography.labelMedium) }
-                    entry.body?.takeUnless { entry.spoiler || it.isBlank() }?.let {
-                        Text("⁨$it⁩", color = p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (entry.workId == null) entry.value?.let {
+                    val visibility = when (entry.status) {
+                        "private" -> "خاصة"
+                        "family" -> "للعائلة"
+                        else -> null
                     }
+                    Text(listOfNotNull("⁦$it⁩ عمل", visibility).joinToString(" · "), color = p.accent,
+                        style = MaterialTheme.typography.labelMedium)
+                }
+                entry.body?.takeUnless { entry.spoiler || it.isBlank() }?.let {
+                    Text("⁨$it⁩", color = p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 3,
+                        overflow = TextOverflow.Ellipsis)
                 }
                 entry.createdAt?.take(10)?.let { Text("⁦$it⁩", color = p.muted, style = MaterialTheme.typography.labelSmall) }
             }

@@ -213,6 +213,15 @@ internal fun CatalogCard(
     val openArtworkStudio = LocalOpenArtworkStudio.current
     val part = installment
     val title = catalogCardTitle(work, part, appearance.originalTitle)
+    val viewer = model.state.collectAsState()
+    val saved by remember(work.id) { derivedStateOf { viewer.value.deviceSaved.orEmpty().any { it.id == work.id } } }
+    var confirmBookmark by remember(work.id) { mutableStateOf<Boolean?>(null) }
+    confirmBookmark?.let { wasSaved ->
+        ConfirmDeviceSave(title, wasSaved, !enabled, dismiss = { confirmBookmark = null }) {
+            confirmBookmark = null
+            if (wasSaved) model.removeDeviceSaved(work.id) else model.saveWorkToDevice(work.id)
+        }
+    }
     var confirmWatched by remember(work.id, part?.id) { mutableStateOf(false) }
     if (confirmWatched && entry != null) {
         var summary by remember { mutableStateOf<WorkWatchChange?>(null) }
@@ -234,7 +243,8 @@ internal fun CatalogCard(
             Text(if (failure) "تعذّر تحميل نطاق التغيير." else "جارٍ حساب الحلقات والإصدارات…")
         }
     }
-    val facts = cardFacts(work, part)
+    val facts = listOfNotNull(entry?.matchedAlias?.takeIf(String::isNotBlank)?.let { "اسم بديل: ⁨$it⁩" },
+        cardFacts(work, part).takeIf(String::isNotBlank)).joinToString(" · ")
     val poster = part?.poster ?: work.poster
     val banner = part?.banner ?: work.banner
     val summary = part?.summary?.takeIf(String::isNotBlank) ?: work.summary
@@ -273,14 +283,18 @@ internal fun CatalogCard(
                 actions = buildList {
                     add(CardLiftAction("فتح العمل", ViewerGlyph.Browse, open))
                     openReleases?.let { add(CardLiftAction("الحلقات والإصدارات", ViewerGlyph.Layers, it)) }
-                    if (openArtworkStudio == null) add(CardLiftAction("حفظ في مكتبة الجهاز", ViewerGlyph.Plus, null))
                     if (entry != null) {
                         val label = if (entry.watchState == "watched") "إلغاء علامة المشاهدة" else "وضع علامة تمت مشاهدته"
                         add(CardLiftAction(label, ViewerGlyph.Check) { confirmWatched = true })
                     }
                     openArtworkStudio?.let { edit ->
                         add(CardLiftAction("استوديو الصور", ViewerGlyph.Artwork) { edit(work.id) })
-                        add(CardLiftAction("حفظ في مكتبة الجهاز", ViewerGlyph.Bookmark, null))
+                    }
+                    if (model.canSaveOffline) {
+                        val label = if (saved) "إلغاء حفظ العمل" else "حفظ العمل دون اتصال"
+                        add(CardLiftAction(label, if (saved) ViewerGlyph.FilledBookmark else ViewerGlyph.Bookmark) {
+                            confirmBookmark = saved
+                        })
                     }
                 },
                 restoreFocus = { cardFocus.requestFocus() },

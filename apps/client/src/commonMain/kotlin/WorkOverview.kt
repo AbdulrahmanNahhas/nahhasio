@@ -191,12 +191,14 @@ internal fun workFullyWatched(viewing: WorkViewerState?): Boolean =
 internal fun WorkOverview(
     detail: WorkDetail, film: Installment?, gutter: Dp, layout: ViewerLayout, pageList: LazyListState,
     model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, openGuide: () -> Unit,
-    openReleaseInfo: () -> Unit, openDownload: () -> Unit,
+    openReleaseInfo: () -> Unit, openDownload: (() -> Unit)?,
+    savedEntry: SavedWorkEntry?, downloaded: DeviceDownload?,
     releases: (@Composable () -> Unit)?,
 ) {
     val moviesOnly = detail.installments.isNotEmpty() && detail.installments.all { it.kind == Installment.Kind.movie }
     if (layout.narrow) {
-        CompactWorkOverview(detail, film, layout, model, decodeImage, openGuide, openReleaseInfo, releases)
+        CompactWorkOverview(detail, film, layout, model, decodeImage, openGuide, openReleaseInfo, releases,
+            savedEntry = savedEntry, downloaded = downloaded)
         return
     }
     val creditsAnchor = remember { BringIntoViewRequester() }
@@ -209,14 +211,17 @@ internal fun WorkOverview(
                 if (film == null) {
                     if (detail.summary.isNotBlank()) Text(detail.summary,
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 20.sp, lineHeight = 34.sp))
-                    WorkFacetChips((vocabularyChips(WorkFacet.Tones, detail.tones) +
-                        vocabularyChips(WorkFacet.Tags, detail.tags)).take(8), model)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        WorkFacetChips((vocabularyChips(WorkFacet.Tones, detail.tones) +
+                            vocabularyChips(WorkFacet.Tags, detail.tags)).take(8), model)
+                        DeviceBadges(savedEntry, downloaded)
+                    }
                     if (releases != null) {
                         ViewerDivider(Modifier.bringIntoViewRequester(releasesAnchor), color = viewerLine)
                         releases()
                     }
                 } else {
-                    FilmOverview(detail, film, layout, model, decodeImage, openReleaseInfo, openDownload)
+                    FilmOverview(detail, film, layout, model, decodeImage, openReleaseInfo, openDownload, savedEntry, downloaded)
                 }
                 if (film != null) {
                     Box(Modifier.bringIntoViewRequester(creditsAnchor)) { WorkCredits(detail, model, decodeImage, layout) }
@@ -266,6 +271,7 @@ private fun CompactWorkOverview(
     detail: WorkDetail, film: Installment?, layout: ViewerLayout, model: ViewerViewModel,
     decodeImage: (ByteArray) -> ImageBitmap?, openGuide: () -> Unit, openReleaseInfo: () -> Unit,
     releases: (@Composable () -> Unit)?,
+    savedEntry: SavedWorkEntry?, downloaded: DeviceDownload?,
 ) {
     val p = Design.current.colors
     val summary = detail.summary.trim().ifBlank { film?.summary.orEmpty().trim() }
@@ -273,6 +279,11 @@ private fun CompactWorkOverview(
     var truncated by remember(detail.id, summary) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = layout.gutter).padding(top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (savedEntry != null || downloaded != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DeviceBadges(savedEntry, downloaded)
+            }
+        }
         if (summary.isNotBlank()) {
             Column {
                 Text(summary, color = p.ink, style = MaterialTheme.typography.bodyLarge,
@@ -379,7 +390,8 @@ private fun StickyWorkColumns(
 @Composable
 private fun FilmOverview(
     detail: WorkDetail, film: Installment, layout: ViewerLayout, model: ViewerViewModel,
-    decodeImage: (ByteArray) -> ImageBitmap?, openReleaseInfo: () -> Unit, openDownload: () -> Unit,
+    decodeImage: (ByteArray) -> ImageBitmap?, openReleaseInfo: () -> Unit, openDownload: (() -> Unit)?,
+    savedEntry: SavedWorkEntry?, downloaded: DeviceDownload?,
 ) {
     val posterId = film.artwork.firstOrNull { it.role.value == "poster" }?.id ?: detail.poster?.id
     val languages = languageChips(workLanguageCodes(detail, film))
@@ -425,7 +437,8 @@ private fun FilmOverview(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     WorkButton("تفاصيل الإصدار", ViewerGlyph.Info, openReleaseInfo)
-                    WorkButton("تنزيل", ViewerGlyph.Download, openDownload)
+                    DeviceBadges(savedEntry, downloaded)
+                    if (openDownload != null) WorkButton("تنزيل", ViewerGlyph.Download, openDownload)
                 }
             }
         }

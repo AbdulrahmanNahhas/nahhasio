@@ -34,14 +34,14 @@ import io.nahhasio.client.api.model.HomeViewingItem
 @Composable
 internal fun DiscoveryPage(
     state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, grid: LazyGridState,
-    decodeImage: (ByteArray) -> ImageBitmap?,
+    decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean,
 ) {
     val directory = EntityDirectory.forPage(state.destination)
     val detail = state.route as? ViewerRoute.Detail
     when {
         detail != null -> EntityWorksPage(directory, detail, state, model, layout, grid, decodeImage)
         state.destination == ViewerDestination.Planets -> PlanetsPage(state, model, layout, grid, decodeImage)
-        directory == null -> EpisodeDirectoryPage(state, model, layout, grid, decodeImage)
+        directory == null -> EpisodeDirectoryPage(state, model, layout, grid, decodeImage, canPlay)
         else -> EntityDirectoryPage(directory, state, model, layout, grid, decodeImage)
     }
 }
@@ -284,7 +284,7 @@ private fun EntityWorksPage(
 @Composable
 private fun EpisodeDirectoryPage(
     state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, grid: LazyGridState,
-    decodeImage: (ByteArray) -> ImageBitmap?,
+    decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean,
 ) {
     val page = state.episodes
     val query = page.query
@@ -318,7 +318,7 @@ private fun EpisodeDirectoryPage(
             }
         }
         items(results?.items.orEmpty(), key = { it.unitId }) { item ->
-            EpisodeDirectoryCard(item, state.busy, model, decodeImage)
+            EpisodeDirectoryCard(item, state.busy, model, decodeImage, canPlay)
         }
         fullWidth("status") {
             val more = if (results?.nextPage != null) model::loadMoreEpisodes else null
@@ -331,10 +331,14 @@ private fun EpisodeDirectoryPage(
 
 @Composable
 private fun EpisodeDirectoryCard(
-    item: HomeViewingItem, busy: Boolean, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+    item: HomeViewingItem, busy: Boolean, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean,
 ) {
     val artworkAction = episodeArtworkAction(item.work.id, item.installmentId, item.episodeId)
-    val open = { model.openViewingItem(item, resume = !item.isPlayed) }
+    val state by model.state.collectAsState()
+    val details = { model.openViewingItem(item, resume = !item.isPlayed) }
+    val label = item.watchLabel(state)
+    val play = { model.openViewingItem(item, resume = !item.isPlayed, watch = true) }
+    val playable = canPlay && item.canWatch(state)
     val number = item.episodeNumber?.takeIf(String::isNotBlank)?.let(::episodeLabel)
     val title = item.episodeTitle?.takeIf(String::isNotBlank) ?: number ?: item.installmentTitle
     val progress = item.durationSeconds?.takeIf { it > 0 && item.positionSeconds > 0 && !item.isPlayed }
@@ -344,13 +348,15 @@ private fun EpisodeDirectoryCard(
             number.orEmpty(),
             item.artwork ?: item.work.banner ?: item.work.poster, progress = progress, banner = item.work.banner,
             context = item.installmentTitle.takeUnless { item.episodeId == null }, watched = item.isPlayed, airDate = item.releaseDate),
-        model, decodeImage, listOf(
-            CardLiftAction("عرض الإصدار", ViewerGlyph.Episodes, open),
+        model, decodeImage, listOfNotNull(
+            CardLiftAction(label, ViewerGlyph.Play, play).takeIf { playable },
+            CardLiftAction("عرض التفاصيل", ViewerGlyph.Info, details),
+            item.downloadAction(state, model),
             CardLiftAction("فتح العمل", ViewerGlyph.Browse) { model.openWork(item.work.id) },
             CardLiftAction(if (item.isPlayed) "إلغاء علامة المشاهدة" else "تعيين كمُشاهد", ViewerGlyph.Check) {
                 model.setEpisodeDirectoryWatched(item)
             },
-        ) + listOfNotNull(artworkAction), enabled = !busy, directoryCard = true, open = open,
+        ) + listOfNotNull(artworkAction), enabled = !busy, directoryCard = true, onPlay = play.takeIf { playable }, playLabel = label, open = details,
     )
 }
 
