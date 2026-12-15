@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 use sqlx::{AssertSqlSafe, PgConnection, types::Json};
 use std::{collections::BTreeMap, sync::OnceLock};
 
+pub use providers::test_provider;
+
 pub fn handles(operation: &str) -> bool {
     operation.starts_with("asset")
         || matches!(
@@ -352,5 +354,3 @@ mod tests {
         assert!(!error.contains("private-value"));
     }
 }
-
-pub use providers::test_provider;

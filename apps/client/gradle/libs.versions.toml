@@ -40,5 +40,3 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 compose = { id = "org.jetbrains.compose", version.ref = "compose" }
 compose-hot-reload = { id = "org.jetbrains.compose.hot-reload", version.ref = "composeHotReload" }
 openapi = { id = "org.openapi.generator", version.ref = "openapi" }
-android-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
-android-application = { id = "com.android.application", version.ref = "agp" }

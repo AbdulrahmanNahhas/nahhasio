@@ -1,5 +1,19 @@
 import org.gradle.kotlin.dsl.withGroovyBuilder
 
+buildscript {
+    if (providers.gradleProperty("nahhasio.android").orNull == "true") {
+        repositories {
+            google()
+            mavenCentral()
+        }
+        dependencies {
+            val catalog = project.extensions.getByType<VersionCatalogsExtension>().named("libs")
+            val agpVersion = catalog.findVersion("agp").get().requiredVersion
+            classpath("com.android.tools.build:gradle:$agpVersion")
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.compose)
@@ -7,8 +21,6 @@ plugins {
     alias(libs.plugins.compose)
     alias(libs.plugins.compose.hot.reload) apply false
     alias(libs.plugins.openapi)
-    alias(libs.plugins.android.library) apply false
-    alias(libs.plugins.android.application) apply false
 }
 
 val androidEnabled = findProject(":androidApp") != null
@@ -109,11 +121,14 @@ kotlin {
     jvmToolchain(21)
     jvm("desktop")
     if (androidEnabled) {
-        extensions.configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget>("android") {
-            namespace = "io.nahhasio.client.shared"
-            compileSdk = 37
-            minSdk = 26
-            androidResources.enable = true
+        // The Android DSL is only on the buildscript classpath for opt-in builds.
+        extensions.getByName("android").withGroovyBuilder {
+            setProperty("namespace", "io.nahhasio.client.shared")
+            setProperty("compileSdk", 37)
+            setProperty("minSdk", 26)
+            "androidResources" {
+                setProperty("enable", true)
+            }
         }
     }
     sourceSets {

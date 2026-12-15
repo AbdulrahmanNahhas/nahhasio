@@ -655,33 +655,6 @@ pub(super) async fn execute(operation: &str, input: &Value) -> Result<Value> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn artwork_urls_reject_credentials_ports_and_other_hosts() {
-        for value in [
-            "http://image.tmdb.org/file.png",
-            "https://image.tmdb.org.evil.invalid/file.png",
-            "https://user:password@image.tmdb.org/file.png",
-            "https://image.tmdb.org:8443/file.png",
-            "https://127.0.0.1/file.png",
-            "file:///etc/passwd",
-        ] {
-            assert!(image_endpoint(value).is_err());
-        }
-        assert!(image_endpoint("https://image.tmdb.org/t/p/original/file.png").is_ok());
-        assert!(image_endpoint("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg").is_ok());
-        assert!(image_endpoint("https://i.ytimg.com/other/abcdefghijk/hqdefault.jpg").is_err());
-        assert!(
-            image_endpoint("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg?redirect=other")
-                .is_err()
-        );
-        assert!(!safe_image_path("/../secret"));
-        assert!(safe_image_path("/file_name-1.jpg"));
-    }
-}
-
 /// Test the effective credential against a fixed provider endpoint; discard the body.
 pub async fn test_provider(provider: crate::provider_config::Provider) -> &'static str {
     use crate::provider_config::{Provider, credential, valid_key};
@@ -707,5 +680,32 @@ pub async fn test_provider(provider: crate::provider_config::Provider) -> &'stat
         Ok(reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN) => "rejected",
         Ok(reqwest::StatusCode::TOO_MANY_REQUESTS) => "rate-limited",
         _ => "unavailable",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn artwork_urls_reject_credentials_ports_and_other_hosts() {
+        for value in [
+            "http://image.tmdb.org/file.png",
+            "https://image.tmdb.org.evil.invalid/file.png",
+            "https://user:password@image.tmdb.org/file.png",
+            "https://image.tmdb.org:8443/file.png",
+            "https://127.0.0.1/file.png",
+            "file:///etc/passwd",
+        ] {
+            assert!(image_endpoint(value).is_err());
+        }
+        assert!(image_endpoint("https://image.tmdb.org/t/p/original/file.png").is_ok());
+        assert!(image_endpoint("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg").is_ok());
+        assert!(image_endpoint("https://i.ytimg.com/other/abcdefghijk/hqdefault.jpg").is_err());
+        assert!(
+            image_endpoint("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg?redirect=other")
+                .is_err()
+        );
+        assert!(!safe_image_path("/../secret"));
+        assert!(safe_image_path("/file_name-1.jpg"));
     }
 }
