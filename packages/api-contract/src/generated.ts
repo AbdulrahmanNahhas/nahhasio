@@ -3423,9 +3423,143 @@ export const SubtitleSearchResultsSchema = z.strictObject({
 });
 export type SubtitleSearchResults = z.infer<typeof SubtitleSearchResultsSchema>;
 
+export const SettingsPolicySummarySchema = z.strictObject({
+  audience: z.string(),
+  age: z.string(),
+  sexualityRisk: z.string(),
+  behavioralRisk: z.string(),
+  theologyRisk: z.string(),
+  hasInclusionFilter: z.boolean(),
+});
+export type SettingsPolicySummary = z.infer<typeof SettingsPolicySummarySchema>;
+
+export const SettingsAccountSchema = z.strictObject({
+  id: z.string().uuid(),
+  name: z.string(),
+  avatarKey: z.string(),
+  kind: z.string(),
+  status: z.string(),
+  lastSeenAt: z.string().nullable(),
+  discoverable: z.boolean(),
+  access: z.enum(["allowed", "blocked", "custom"]),
+  policy: SettingsPolicySummarySchema.nullable(),
+  revision: z.string(),
+  editable: z.boolean(),
+});
+export type SettingsAccount = z.infer<typeof SettingsAccountSchema>;
+
+export const SettingsDeviceSchema = z.strictObject({
+  id: z.string().uuid(),
+  name: z.string(),
+  platform: z.string(),
+  lastSeenAt: z.string().nullable(),
+  revoked: z.boolean(),
+  current: z.boolean().nullable(),
+  revision: z.string(),
+});
+export type SettingsDevice = z.infer<typeof SettingsDeviceSchema>;
+
+export const SettingsAccountsSchema = z.strictObject({
+  rows: z.array(SettingsAccountSchema),
+  total: z.number().int().min(0),
+});
+export type SettingsAccounts = z.infer<typeof SettingsAccountsSchema>;
+
+export const SettingsDevicesSchema = z.strictObject({
+  rows: z.array(SettingsDeviceSchema),
+  total: z.number().int().min(0),
+});
+export type SettingsDevices = z.infer<typeof SettingsDevicesSchema>;
+
+export const SettingsAccountChangeSchema = z.strictObject({
+  expectedRevision: z.string(),
+  name: z.string().min(1).max(80),
+  discoverable: z.boolean(),
+  access: z.boolean().optional(),
+  suspended: z.boolean().optional(),
+  signOut: z.boolean().optional(),
+});
+export type SettingsAccountChange = z.infer<typeof SettingsAccountChangeSchema>;
+
+export const SettingsDeviceRevocationSchema = z.strictObject({
+  expectedRevision: z.string(),
+  revoke: z.boolean(),
+});
+export type SettingsDeviceRevocation = z.infer<typeof SettingsDeviceRevocationSchema>;
+
+export const SettingsAccessChangedSchema = z.strictObject({
+  ok: z.boolean(),
+});
+export type SettingsAccessChanged = z.infer<typeof SettingsAccessChangedSchema>;
+
+export const ProviderKeyUpdateSchema = z.strictObject({
+  expectedRevision: z.number().int().min(0),
+  provider: z.enum(["tmdb", "fanart"]),
+  action: z.enum(["set", "disable", "environment"]),
+  key: z.string().min(8).max(4096).optional(),
+});
+export type ProviderKeyUpdate = z.infer<typeof ProviderKeyUpdateSchema>;
+
+export const ProviderKeyTestSchema = z.strictObject({
+  provider: z.enum(["tmdb", "fanart"]),
+});
+export type ProviderKeyTest = z.infer<typeof ProviderKeyTestSchema>;
+
+export const ProviderKeyTestResultSchema = z.strictObject({
+  status: z.enum(["ok", "rejected", "unconfigured", "rate-limited", "unavailable"]),
+});
+export type ProviderKeyTestResult = z.infer<typeof ProviderKeyTestResultSchema>;
+
+export const TorrentAddonDraftSchema = z.strictObject({
+  name: z.string(),
+  url: z.string().nullable().optional(),
+  config: z.string().nullable().optional(),
+  keep: z.number().int().min(0).nullable().optional(),
+});
+export type TorrentAddonDraft = z.infer<typeof TorrentAddonDraftSchema>;
+
+export const TorrentAddonUpdateSchema = z.strictObject({
+  expectedRevision: z.number().int().min(0),
+  addons: z.array(TorrentAddonDraftSchema),
+});
+export type TorrentAddonUpdate = z.infer<typeof TorrentAddonUpdateSchema>;
+
+export const TorrentAddonSummarySchema = z.strictObject({
+  name: z.string(),
+  hasConfig: z.boolean(),
+});
+export type TorrentAddonSummary = z.infer<typeof TorrentAddonSummarySchema>;
+
+export const TorrentAddonSettingsSchema = z.strictObject({
+  revision: z.number().int().min(0),
+  editable: z.boolean(),
+  invalid: z.boolean(),
+  source: z.enum(["server", "environment", "unconfigured"]),
+  approvedHosts: z.array(z.string()),
+  addons: z.array(TorrentAddonSummarySchema),
+});
+export type TorrentAddonSettings = z.infer<typeof TorrentAddonSettingsSchema>;
+
+export const TorrentAddonErrorsSchema = z.strictObject({
+  errors: z.record(z.string(), z.string()),
+});
+export type TorrentAddonErrors = z.infer<typeof TorrentAddonErrorsSchema>;
+
+export const TorrentAddonSaveResultSchema = z.union([
+  TorrentAddonSettingsSchema,
+  TorrentAddonErrorsSchema,
+]);
+export type TorrentAddonSaveResult = z.infer<typeof TorrentAddonSaveResultSchema>;
+
+export const TorrentAddonPreviewSchema = z.strictObject({
+  addons: z.union([z.array(TorrentAddonSummarySchema), z.null()]),
+  errors: z.record(z.string(), z.string()),
+});
+export type TorrentAddonPreview = z.infer<typeof TorrentAddonPreviewSchema>;
+
 export const ProviderKeyStatusSchema = z.strictObject({
   configured: z.boolean(),
-  source: z.enum(["server", "environment", "disabled"]),
+  source: z.enum(["server", "environment", "disabled", "unconfigured"]),
 });
 export type ProviderKeyStatus = z.infer<typeof ProviderKeyStatusSchema>;
 
@@ -3997,10 +4131,15 @@ export class ApiClient {
       | MediaJobControl
       | PasswordUpdate
       | ProfileUpdate
+      | ProviderKeyTest
+      | ProviderKeyUpdate
       | RenewalRequest
       | ServerOperationRequest
       | ServerRename
+      | SettingsAccountChange
+      | SettingsDeviceRevocation
       | SubtitleSearch
+      | TorrentAddonUpdate
       | TorrentSourceSelection
       | TrackingChange
       | UploadStart
@@ -4517,6 +4656,109 @@ export class ApiClient {
   async renameServer(body: ServerRename, signal?: AbortSignal): Promise<ServerIdentity> {
     const response = await this.request("/api/v1/admin/server/settings", "PATCH", body, signal);
     return ServerIdentitySchema.parse(await response.json());
+  }
+  async getSettingsAccounts(
+    query: { page?: number; q?: string } = {},
+    signal?: AbortSignal,
+  ): Promise<SettingsAccounts> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query))
+      if (value !== undefined) params.set(key, String(value));
+    const response = await this.request(
+      "/api/v1/admin/settings/accounts" + (params.size ? `?${params}` : ""),
+      "GET",
+      undefined,
+      signal,
+    );
+    return SettingsAccountsSchema.parse(await response.json());
+  }
+  async changeSettingsAccount(
+    id: string,
+    body: SettingsAccountChange,
+    signal?: AbortSignal,
+  ): Promise<SettingsAccessChanged> {
+    const response = await this.request(
+      `/api/v1/admin/settings/accounts/${encodeURIComponent(id)}`,
+      "PATCH",
+      body,
+      signal,
+    );
+    return SettingsAccessChangedSchema.parse(await response.json());
+  }
+  async getSettingsDevices(
+    query: { page?: number; q?: string } = {},
+    signal?: AbortSignal,
+  ): Promise<SettingsDevices> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query))
+      if (value !== undefined) params.set(key, String(value));
+    const response = await this.request(
+      "/api/v1/admin/settings/devices" + (params.size ? `?${params}` : ""),
+      "GET",
+      undefined,
+      signal,
+    );
+    return SettingsDevicesSchema.parse(await response.json());
+  }
+  async revokeSettingsDevice(
+    id: string,
+    body: SettingsDeviceRevocation,
+    signal?: AbortSignal,
+  ): Promise<SettingsAccessChanged> {
+    const response = await this.request(
+      `/api/v1/admin/settings/devices/${encodeURIComponent(id)}`,
+      "PATCH",
+      body,
+      signal,
+    );
+    return SettingsAccessChangedSchema.parse(await response.json());
+  }
+  async updateProviderKey(
+    body: ProviderKeyUpdate,
+    signal?: AbortSignal,
+  ): Promise<ProviderSettings> {
+    const response = await this.request("/api/v1/admin/server/providers", "PUT", body, signal);
+    return ProviderSettingsSchema.parse(await response.json());
+  }
+  async testProviderKey(
+    body: ProviderKeyTest,
+    signal?: AbortSignal,
+  ): Promise<ProviderKeyTestResult> {
+    const response = await this.request(
+      "/api/v1/admin/server/providers/test",
+      "POST",
+      body,
+      signal,
+    );
+    return ProviderKeyTestResultSchema.parse(await response.json());
+  }
+  async getTorrentAddonSettings(signal?: AbortSignal): Promise<TorrentAddonSettings> {
+    const response = await this.request(
+      "/api/v1/admin/server/torrent-addons",
+      "GET",
+      undefined,
+      signal,
+    );
+    return TorrentAddonSettingsSchema.parse(await response.json());
+  }
+  async saveTorrentAddons(
+    body: TorrentAddonUpdate,
+    signal?: AbortSignal,
+  ): Promise<TorrentAddonSaveResult> {
+    const response = await this.request("/api/v1/admin/server/torrent-addons", "PUT", body, signal);
+    return TorrentAddonSaveResultSchema.parse(await response.json());
+  }
+  async previewTorrentAddons(
+    body: TorrentAddonUpdate,
+    signal?: AbortSignal,
+  ): Promise<TorrentAddonPreview> {
+    const response = await this.request(
+      "/api/v1/admin/server/torrent-addons/preview",
+      "POST",
+      body,
+      signal,
+    );
+    return TorrentAddonPreviewSchema.parse(await response.json());
   }
   async searchSubdl(body: SubtitleSearch, signal?: AbortSignal): Promise<SubdlResults> {
     const response = await this.request("/api/v1/subtitles/subdl/search", "POST", body, signal);

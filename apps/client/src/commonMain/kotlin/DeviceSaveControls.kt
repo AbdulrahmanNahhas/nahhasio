@@ -26,7 +26,7 @@ internal fun DeviceBadges(saved: SavedWorkEntry?, downloaded: DeviceDownload?, s
     if (saved != null) {
         DesignBadge(if (saved.availableOffline) "بيانات العمل محفوظة" else "النسخة المحفوظة تحتاج إلى التحقّق",
             emphasized = saved.availableOffline)
-        if ((saved.pendingCount ?: 0) > 0) DesignBadge("تغييرات بانتظار المزامنة")
+        if ((saved.pendingCount ?: 0) > 0) DesignBadge("تغييرات محلية غير متزامنة")
     }
     when {
         downloaded != null -> DesignBadge(if (downloaded.availableOffline) "فيديو منزّل" else "الفيديو يحتاج إلى التحقّق",

@@ -16,11 +16,21 @@ internal data class PlaybackPreferences(
     val captionSize: Int = 48,
     val yellowCaptions: Boolean = false,
     val boldCaptions: Boolean = false,
+    val captionColor: CaptionColor? = null,
+    val captionTextOpacity: Int = 100,
+    val captionBackground: CaptionColor = CaptionColor.Black,
+    val captionBackgroundOpacity: Int = 0,
+    val captionPosition: Int = 100,
+    val captionOutline: Int = 3,
 ) {
     fun validated() = copy(
         volume = if (volume.isFinite()) volume.coerceIn(0f, 1f) else 1f,
         speed = if (speed.isFinite()) speed.coerceIn(.25, 2.0) else 1.0,
         captionSize = captionSize.coerceIn(24, 80),
+        captionTextOpacity = captionTextOpacity.coerceIn(10, 100),
+        captionBackgroundOpacity = captionBackgroundOpacity.coerceIn(0, 100),
+        captionPosition = captionPosition.coerceIn(0, 100),
+        captionOutline = captionOutline.coerceIn(0, 8),
     )
 }
 

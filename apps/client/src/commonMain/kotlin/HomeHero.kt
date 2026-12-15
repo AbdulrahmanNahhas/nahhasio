@@ -12,6 +12,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -75,15 +76,16 @@ internal fun HomeHero(
     }
     val watchLabel = continuation?.let { it.item.watchLabel(state, next = !it.resume) } ?: loadedLabels[work.id]
     fun step(offset: Int) { index = (current + offset).mod(items.size) }
-    LaunchedEffect(current, items, paused, focused, hovered, windowFocused) {
-        if (items.size > 1 && !paused && !focused && !hovered && windowFocused) {
+    val design = Design.current
+    val reducedMotion = design.settings.reducedMotion
+    LaunchedEffect(current, items, paused, focused, hovered, windowFocused, reducedMotion) {
+        if (!reducedMotion && items.size > 1 && !paused && !focused && !hovered && windowFocused) {
             delay(15_000)
             step(1)
         }
     }
 
     val bg = MaterialTheme.colorScheme.background
-    val design = Design.current
     val light = !design.settings.dark
     val inlineControls = layout.width < 850.dp
     val bottomInset = if (layout.narrow || layout.short) 18.dp else 32.dp
@@ -104,7 +106,7 @@ internal fun HomeHero(
         }.onFocusChanged { focused = it.hasFocus }.focusGroup(),
         contentAlignment = Alignment.BottomStart) {
         Crossfade(work, Modifier.matchParentSize(),
-            animationSpec = tween(if (design.settings.reducedMotion) 0 else 320), label = "Featured artwork") { feature ->
+            animationSpec = tween(if (reducedMotion) 0 else 320), label = "Featured artwork") { feature ->
             Box(Modifier.fillMaxSize()) {
                 CatalogArtwork(feature.banner ?: feature.poster, if (layout.narrow) 640 else 1280,
                     Modifier.matchParentSize(), model, decodeImage, rounded = false)
@@ -194,9 +196,13 @@ private fun HomeHeroControls(
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             items.forEachIndexed { i, item ->
                 val width by animateDpAsState(if (i == current) 20.dp else if (design.phantom) 9.dp else 6.dp,
-                    if (design.phantom) androidx.compose.animation.core.tween(design.motion.selection, easing = design.motion.curve)
-                    else spring(dampingRatio = .71f, stiffness = 520f), label = "Featured indicator width")
-                val opacity by animateFloatAsState(if (i == current) 1f else .42f, label = "Featured indicator opacity")
+                    when {
+                        design.settings.reducedMotion -> snap()
+                        design.phantom -> tween(design.motion.selection, easing = design.motion.curve)
+                        else -> spring(dampingRatio = .71f, stiffness = 520f)
+                    }, label = "Featured indicator width")
+                val opacity by animateFloatAsState(if (i == current) 1f else .42f,
+                    animationSpec = tween(design.motion.feedback), label = "Featured indicator opacity")
                 val source = remember { MutableInteractionSource() }
                 val dotFocused by source.collectIsFocusedAsState()
                 val dotHovered by source.collectIsHoveredAsState()
@@ -213,16 +219,18 @@ private fun HomeHeroControls(
                 }
             }
         }
-        val source = remember { MutableInteractionSource() }
-        val toggleHovered by source.collectIsHoveredAsState()
-        val toggleFocused by source.collectIsFocusedAsState()
-        val highlight = design.phantom && (toggleHovered || toggleFocused)
-        IconButton(onClick = toggle, interactionSource = source, modifier = Modifier.size(40.dp, height)
-            .padding(3.dp).background(if (highlight) p.accent else Color.Transparent, shape)
-            .hoverable(source).viewerButtonMotion(source).pointerHoverIcon(PointerIcon.Hand).semantics {
-                contentDescription = if (paused) "تشغيل التبديل التلقائي" else "إيقاف التبديل التلقائي"
-            }) {
-            ViewerIcon(if (paused) ViewerGlyph.Play else ViewerGlyph.Pause, if (highlight) p.onAccent else Color.White, Modifier.size(16.dp))
+        if (!design.settings.reducedMotion) {
+            val source = remember { MutableInteractionSource() }
+            val toggleHovered by source.collectIsHoveredAsState()
+            val toggleFocused by source.collectIsFocusedAsState()
+            val highlight = design.phantom && (toggleHovered || toggleFocused)
+            IconButton(onClick = toggle, interactionSource = source, modifier = Modifier.size(40.dp, height)
+                .padding(3.dp).background(if (highlight) p.accent else Color.Transparent, shape)
+                .hoverable(source).viewerButtonMotion(source).pointerHoverIcon(PointerIcon.Hand).semantics {
+                    contentDescription = if (paused) "تشغيل التبديل التلقائي" else "إيقاف التبديل التلقائي"
+                }) {
+                ViewerIcon(if (paused) ViewerGlyph.Play else ViewerGlyph.Pause, if (highlight) p.onAccent else Color.White, Modifier.size(16.dp))
+            }
         }
     }
     }

@@ -203,7 +203,9 @@ private fun ViewerContents(
     if (state.playback != null && player != null) {
         val playback = state.playback
         val workId = state.work?.id
-        val discussion: (@Composable () -> Unit)? = workId?.let { id -> { WorkDiscussion(id, state, model, decodeImage) } }
+        val discussion: (@Composable (Modifier) -> Unit)? = workId?.let { id ->
+            { modifier -> WorkDiscussion(id, state, model, decodeImage, modifier, showHeading = false) }
+        }
         val subtitles = remember(playback) { model.playerSubtitleContext(playback) }
         CompositionLocalProvider(LocalPlayerDiscussion provides discussion, LocalPlayerSubtitleContext provides subtitles) {
             player(playback, state.playbackStart, { position, duration -> model.reportPlayback(playback, position, duration) }, model::back)
@@ -255,14 +257,14 @@ private fun ViewerContents(
                     true
                 }
                 it.key == Key.F6 && state.work == null && state.route !is ViewerRoute.Detail &&
-                    state.destination !in setOf(ViewerDestination.Settings, ViewerDestination.About) -> {
+                    state.destination != ViewerDestination.Settings -> {
                     keyboardNavigation = true
                     if (navigationHasFocus) contentFocus.requestFocus() else navigationFocus.requestFocus()
                 }
                 else -> false
             }
         }) {
-            val settingsOpen = state.work == null && state.destination in setOf(ViewerDestination.Settings, ViewerDestination.About)
+            val settingsOpen = state.work == null && state.destination == ViewerDestination.Settings
             val chrome = ViewerLayout(maxWidth, maxHeight).chrome(
                 settingsOpen || state.work != null || state.route is ViewerRoute.Detail,
             )
@@ -306,8 +308,8 @@ private fun ViewerContents(
                             if (state.destination == ViewerDestination.ServerDownloads) serverDownloadsGrid else deviceDownloadsGrid, decodeImage)
                     } else if (state.work == null && state.destination == ViewerDestination.Library) {
                         LibraryPage(state, model, layout, libraryGrid, decodeImage, canPlay = player != null)
-                    } else if (state.work == null && state.destination in setOf(ViewerDestination.Settings, ViewerDestination.About)) {
-                        SettingsPage(state, model, layout, display, changeDisplay)
+                    } else if (state.work == null && state.destination == ViewerDestination.Settings) {
+                        SettingsPage(state, model, layout, decodeImage)
                     } else if (state.work == null && state.destination == ViewerDestination.Profile) {
                         ProfilePage(state, model, layout, profileGrid, decodeImage)
                     } else if (state.work == null && state.destination == ViewerDestination.Trailers) {

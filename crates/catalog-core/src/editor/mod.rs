@@ -352,3 +352,5 @@ mod tests {
         assert!(!error.contains("private-value"));
     }
 }
+
+pub use providers::test_provider;

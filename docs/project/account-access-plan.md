@@ -32,6 +32,19 @@ account workspace can add additional policy controls after the server boundary i
   the LAN HTTPS boundary. This is a design for a private remote pilot. Installed behavior is
   tracked in the [family-server handoff](../operations/family-server.md).
 
+## Compose administration
+
+Settings → Family Accounts and Viewing Restrictions use the same account selector. Administrators
+can change a family account's display name and profile discoverability, allow or block its access
+to the family catalog, end its sessions, or suspend and reactivate sign-in. These changes do not
+edit administrator accounts, ownership, or sign-in credentials. Suspension ends existing sessions;
+reactivation does not restore them. Devices can be revoked separately, except for the installation
+making the request.
+
+The viewing control uses the existing enforced full-public-catalog grant or its absence. Existing
+custom policies remain visible and are preserved; their server behavior is to deny catalog access
+until scoped filtering ships. Blocking server access does not remove previously downloaded files.
+
 ## How the access screen should read
 
 In **Admin → Accounts and Access**, show an account's effective settings in three groups.

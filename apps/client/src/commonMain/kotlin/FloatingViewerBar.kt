@@ -73,7 +73,7 @@ internal fun FloatingViewerBar(
         ViewerDestination.Search -> searchSlot
         ViewerDestination.Library, ViewerDestination.DeviceSaved,
         ViewerDestination.History, ViewerDestination.Collections -> librarySlot
-        ViewerDestination.Profile, ViewerDestination.Settings, ViewerDestination.About, ViewerDestination.Calendar,
+        ViewerDestination.Profile, ViewerDestination.Settings, ViewerDestination.Calendar,
         ViewerDestination.Downloads, ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads, ViewerDestination.Directory -> accountSlot
         else -> -1
     }

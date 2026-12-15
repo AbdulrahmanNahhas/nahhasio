@@ -681,3 +681,31 @@ mod tests {
         assert!(safe_image_path("/file_name-1.jpg"));
     }
 }
+
+/// Test the effective credential against a fixed provider endpoint; discard the body.
+pub async fn test_provider(provider: crate::provider_config::Provider) -> &'static str {
+    use crate::provider_config::{Provider, credential, valid_key};
+    let key = match credential(provider).await {
+        Ok(Some(key)) if valid_key(&key) => key,
+        Ok(Some(_)) => return "rejected",
+        Ok(None) => return "unconfigured",
+        Err(_) => return "unavailable",
+    };
+    let Ok(client) = client() else {
+        return "unavailable";
+    };
+    let request = match provider {
+        Provider::Tmdb => client
+            .get("https://api.themoviedb.org/3/authentication")
+            .bearer_auth(key),
+        Provider::Fanart => client
+            .get("https://webservice.fanart.tv/v3/movies/550")
+            .query(&[("api_key", key)]),
+    };
+    match request.send().await.map(|response| response.status()) {
+        Ok(status) if status.is_success() => "ok",
+        Ok(reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN) => "rejected",
+        Ok(reqwest::StatusCode::TOO_MANY_REQUESTS) => "rate-limited",
+        _ => "unavailable",
+    }
+}

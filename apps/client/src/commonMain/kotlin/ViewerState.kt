@@ -41,6 +41,7 @@ internal data class ViewerState(
     val seasonDownload: SeasonDownloadPlan? = null,
     val activeDeviceDownload: DeviceDownload? = null,
     val offlineNotice: String? = null,
+    val serverInfo: io.nahhasio.client.api.model.ServerInfo? = null,
     val viewerName: String? = null,
     val viewerIsAdmin: Boolean = false,
     val viewerAccountId: String? = null,

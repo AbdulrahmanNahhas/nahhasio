@@ -1,10 +1,10 @@
-//! Environment-managed provider credentials with a read-only fallback for existing servers.
+//! Server-owned, write-only provider credentials. No secrets in API status or diagnostics.
 use crate::{Result, invalid};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, File},
-    io::Read,
-    os::unix::fs::MetadataExt,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
@@ -22,7 +22,7 @@ impl Provider {
         }
     }
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Document {
     #[serde(default = "format_version")]
@@ -30,8 +30,7 @@ struct Document {
     revision: u64,
     tmdb: Option<String>,
     fanart: Option<String>,
-    #[serde(rename = "updatedBy")]
-    _updated_by: Option<String>,
+    updated_by: Option<String>,
 }
 fn format_version() -> u8 {
     1
@@ -43,7 +42,7 @@ impl Default for Document {
             revision: 0,
             tmdb: None,
             fanart: None,
-            _updated_by: None,
+            updated_by: None,
         }
     }
 }
@@ -68,6 +67,22 @@ pub struct KeyStatus {
     pub configured: bool,
     pub source: &'static str,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Update {
+    pub expected_revision: u64,
+    pub provider: Provider,
+    pub action: Action,
+    pub key: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Set,
+    Disable,
+    Environment,
+}
+
 pub fn root() -> Option<PathBuf> {
     std::env::var_os("NAHHASIO_CONFIG_ROOT").map(PathBuf::from)
 }
@@ -121,12 +136,6 @@ fn load(root: Option<&Path>) -> Result<Document> {
     }
     Ok(document)
 }
-fn environment(provider: Provider) -> Option<String> {
-    std::env::var(provider.environment())
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-}
-
 fn key_status(document: &Document, provider: Provider) -> KeyStatus {
     if environment(provider).is_some() {
         return KeyStatus {
@@ -141,38 +150,102 @@ fn key_status(document: &Document, provider: Provider) -> KeyStatus {
         },
         None => KeyStatus {
             configured: false,
-            source: "environment",
+            source: "unconfigured",
         },
     }
 }
-
-pub fn status(root: Option<&Path>) -> Result<Status> {
-    let document =
-        if environment(Provider::Tmdb).is_some() && environment(Provider::Fanart).is_some() {
-            Document::default()
-        } else {
-            load(root)?
-        };
-    Ok(Status {
-        revision: document.revision,
-        editable: false,
-        tmdb: key_status(&document, Provider::Tmdb),
-        fanart: key_status(&document, Provider::Fanart),
-    })
+fn environment(provider: Provider) -> Option<String> {
+    std::env::var(provider.environment())
+        .ok()
+        .filter(|value| !value.trim().is_empty())
 }
-
+fn status_document(document: &Document, editable: bool) -> Status {
+    Status {
+        revision: document.revision,
+        editable,
+        tmdb: key_status(document, Provider::Tmdb),
+        fanart: key_status(document, Provider::Fanart),
+    }
+}
+pub fn status(root: Option<&Path>) -> Result<Status> {
+    Ok(status_document(&load(root)?, root.is_some()))
+}
 pub async fn credential(provider: Provider) -> Result<Option<String>> {
     if let Some(key) = environment(provider) {
         return Ok(Some(key));
     }
     tokio::task::spawn_blocking(move || {
         let document = load(root().as_deref())?;
-        Ok(document
-            .value(provider)
-            .as_ref()
-            .filter(|key| !key.is_empty())
-            .cloned())
+        Ok(match document.value(provider) {
+            Some(key) => (!key.is_empty()).then(|| key.clone()),
+            None => None,
+        })
     })
     .await
     .map_err(|_| invalid("Provider configuration unavailable"))?
+}
+/// Caller must hold a revalidated admin session lock until this operation completes.
+/// Atomic replacement is the commit boundary; updated_by and revision are stored with the keys.
+pub fn update(root: &Path, update: Update, actor: &str) -> Result<Status> {
+    if environment(update.provider).is_some() {
+        return Err(crate::Error::Conflict(
+            "Provider is managed by the environment".into(),
+        ));
+    }
+    let value = match update.action {
+        Action::Set => Some(
+            update
+                .key
+                .filter(|key| valid_key(key))
+                .ok_or_else(|| invalid("Invalid provider credential"))?,
+        ),
+        Action::Disable | Action::Environment if update.key.is_none() => match update.action {
+            Action::Disable => Some(String::new()),
+            _ => None,
+        },
+        _ => return Err(invalid("Only replacement accepts a credential")),
+    };
+    directory(root)?;
+    if !root.exists() {
+        fs::DirBuilder::new().mode(0o700).create(root)?;
+    }
+    let lock_path = root.join("providers.lock");
+    if let Ok(info) = fs::symlink_metadata(&lock_path) {
+        private(&info, false)?;
+    }
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(lock_path)?;
+    lock.try_lock()
+        .map_err(|_| crate::Error::Conflict("Provider settings are being updated".into()))?;
+    let mut document = load(Some(root))?;
+    if update.expected_revision != document.revision {
+        return Err(crate::Error::Conflict(
+            "Provider settings changed; reload before saving".into(),
+        ));
+    }
+    match update.provider {
+        Provider::Tmdb => document.tmdb = value,
+        Provider::Fanart => document.fanart = value,
+    }
+    document.revision = document
+        .revision
+        .checked_add(1)
+        .ok_or_else(|| invalid("Provider revision exhausted"))?;
+    document.updated_by = Some(actor.to_owned());
+    let mut file = tempfile::NamedTempFile::new_in(root)?;
+    file.write_all(&serde_json::to_vec(&document)?)?;
+    file.as_file().sync_all()?;
+    file.persist(root.join("providers.json"))
+        .map_err(|error| crate::Error::Io(error.error))?;
+    File::open(root)?.sync_all()?;
+    Ok(status_document(&document, true))
+}
+
+pub(crate) fn valid_key(key: &str) -> bool {
+    (8..=4096).contains(&key.len()) && key.bytes().all(|c| c.is_ascii_graphic())
 }

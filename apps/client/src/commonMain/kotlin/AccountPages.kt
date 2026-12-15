@@ -1,22 +1,23 @@
 package io.nahhasio.client
 
-import io.nahhasio.client.ui.ActionTone
 import io.nahhasio.client.ui.AppearancePreview
 import io.nahhasio.client.ui.AppearanceTheme
+import io.nahhasio.client.ui.ActionTone
+import io.nahhasio.client.ui.ActionSize
 import io.nahhasio.client.ui.Design
 import io.nahhasio.client.ui.DesignAction
+import io.nahhasio.client.ui.DesignCheck
+import io.nahhasio.client.ui.LocalReduceMotion
 import io.nahhasio.client.ui.LocalSelectAppearance
-import io.nahhasio.client.ui.ViewerDivider
 import io.nahhasio.client.ui.ViewerField
 import io.nahhasio.client.ui.ViewerConfirmation
+import io.nahhasio.client.ui.ViewerDivider
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
 import io.nahhasio.client.ui.ViewerPagePanel
 import io.nahhasio.client.ui.ViewerPanelDialog
 import io.nahhasio.client.ui.WorkButton
-import io.nahhasio.client.ui.WorkSectionLink
 import io.nahhasio.client.ui.viewerLine
-import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -34,10 +35,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,191 +55,48 @@ import io.nahhasio.client.api.model.User
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class SettingsSection(val title: String, val glyph: ViewerGlyph) {
-    Appearance("المظهر", ViewerGlyph.Artwork),
-    Account("الحساب", ViewerGlyph.Account),
-    Playback("التشغيل", ViewerGlyph.Play),
-    Storage("التخزين", ViewerGlyph.Download),
-    Connection("الاتصال", ViewerGlyph.Server),
-    About("عن التطبيق", ViewerGlyph.Info),
-}
-
 @Composable
-internal fun SettingsPage(
-    state: ViewerState, model: ViewerViewModel, layout: ViewerLayout,
-    display: BrowseDisplay, changeDisplay: (BrowseDisplay) -> Unit,
-) {
-    var section by rememberSaveable(state.destination) {
-        mutableStateOf(if (state.destination == ViewerDestination.About) SettingsSection.About.name else SettingsSection.Appearance.name)
-    }
-    var passwordOpen by remember { mutableStateOf(false) }
-    var signingOut by remember { mutableStateOf(false) }
-    val uriHandler = LocalUriHandler.current
-    val active = SettingsSection.valueOf(section)
-    val p = Design.current.colors
-    val wide = layout.width >= 760.dp
-    val goBack = { if (state.canGoBack) model.back() else model.navigate(ViewerDestination.Home) }
-    val nav: @Composable ColumnScope.() -> Unit = {
-        WorkBack(goBack, "العودة إلى المكتبة")
-        Text("الإعدادات", Modifier.semantics { heading() }, color = p.ink,
-            style = if (wide) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium)
-        ViewerDivider(color = p.line)
-        if (wide) {
-            for (item in SettingsSection.entries) {
-                SettingsSectionAction(item, active == item, Modifier.fillMaxWidth()) { section = item.name }
-            }
-        } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (item in SettingsSection.entries) {
-                    SettingsSectionAction(item, active == item, Modifier) { section = item.name }
-                }
-            }
-        }
-    }
-    val content: @Composable ColumnScope.() -> Unit = {
-        Text(active.title, Modifier.semantics { heading() }, color = p.ink, style = MaterialTheme.typography.headlineMedium)
-        when (active) {
-            SettingsSection.Appearance -> SettingsAppearance(display, changeDisplay)
-            SettingsSection.Playback -> PlaybackSettings()
-            SettingsSection.Storage -> ViewerPagePanel {
-                AccountSectionTitle("التخزين والتنزيلات", ViewerGlyph.Download)
-                WorkSectionLink("التنزيلات", ViewerGlyph.Download) { model.navigate(ViewerDestination.Downloads) }
-                if (model.canSaveOffline) WorkSectionLink("الأعمال المحفوظة", ViewerGlyph.Bookmark) {
-                    model.navigate(ViewerDestination.DeviceSaved)
-                }
-            }
-            SettingsSection.Account -> ViewerPagePanel {
-                AccountSectionTitle("الحساب والأمان", ViewerGlyph.Lock)
-                state.ownProfile?.let { Text("⁦${it.email}⁩", color = p.muted) }
-                WorkSectionLink("الملف الشخصي", ViewerGlyph.Account) { model.navigate(ViewerDestination.Profile) }
-                WorkSectionLink("تغيير كلمة المرور", ViewerGlyph.Lock, enabled = !state.busy) {
-                    model.beginAccountEdit()
-                    passwordOpen = true
-                }
-                WorkSectionLink("تسجيل الخروج", ViewerGlyph.Back, enabled = !state.busy) { signingOut = true }
-            }
-            SettingsSection.Connection -> ViewerPagePanel {
-                AccountSectionTitle("المكتبة المتصلة", ViewerGlyph.Server)
-                Text("⁨${state.library?.name.orEmpty()}⁩", style = MaterialTheme.typography.titleMedium)
-                Text("⁦${state.library?.origin.orEmpty()}⁩", color = p.muted)
-                val fingerprint = state.library?.trust?.fingerprint
-                Text(when {
-                    fingerprint != null -> "شهادة خادم منزلي موثّقة"
-                    state.library?.origin?.startsWith("https://") == true -> "اتصال HTTPS"
-                    else -> "اتصال محلي على هذا الجهاز"
-                }, style = MaterialTheme.typography.labelLarge)
-                if (fingerprint != null) Text("⁦$fingerprint⁩", style = MaterialTheme.typography.bodySmall)
-                WorkButton("إعادة التحقق من الحساب", ViewerGlyph.Reset, model::refreshOwnProfile, enabled = !state.busy)
-                WorkSectionLink("تغيير المكتبة", ViewerGlyph.Server, enabled = !state.busy, open = model::switchLibrary)
-            }
-            SettingsSection.About -> ViewerPagePanel {
-                AccountSectionTitle("نحّاسيو", ViewerGlyph.Info)
-                Text("عارض مكتبة العائلة · نسخة تطوير ⁦0.5.0⁩", color = p.muted)
-                WorkSectionLink("ملاحظات الإصدارات", ViewerGlyph.External) {
-                    runCatching { uriHandler.openUri("https://github.com/AbdulrahmanNahhas/nahhasio/releases") }
-                }
-                WorkSectionLink("مكتبتي", ViewerGlyph.Browse) { model.navigate(ViewerDestination.Library) }
-            }
-        }
-        if (!passwordOpen && active != SettingsSection.Appearance) AccountStatus(state, model::refreshOwnProfile)
-    }
-    if (wide) {
-        Row(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.width(232.dp).fillMaxHeight().background(p.panel)
-                    .verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp), content = nav,
-            )
-            Box(Modifier.fillMaxHeight().width(1.dp).background(p.line))
-            Column(
-                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 32.dp, vertical = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp), content = content,
-            )
-        }
-    } else {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(layout.gutter),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            nav()
-            content()
-        }
-    }
-
-    if (passwordOpen) {
-        PasswordDialog(state, model, dismiss = { passwordOpen = false })
-        LaunchedEffect(state.accountNotice) { if (state.accountNotice == passwordChangedNotice) passwordOpen = false }
-    }
-    if (signingOut) ViewerConfirmation("تسجيل الخروج؟", "تسجيل الخروج", ViewerGlyph.Back, state.busy,
-        dismiss = { signingOut = false }, confirm = { signingOut = false; model.logout() }) {
-        Text("يمكنك تسجيل الدخول مجددًا أو اختيار مكتبة أخرى.")
-    }
-}
-
-@Composable
-private fun PlaybackSettings() {
-    val (settings, change) = LocalPlaybackPreferences.current
-    ViewerPagePanel {
-        AccountSectionTitle("إعدادات التشغيل على هذا الجهاز", ViewerGlyph.Play)
-        Text("مستوى الصوت: ⁦${(settings.volume * 100).toInt()}٪⁩")
-        androidx.compose.material3.Slider(settings.volume, { change(settings.copy(volume = it)) })
-        Text("سرعة التشغيل: ⁦${settings.speed}×⁩")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (speed in listOf(.75, 1.0, 1.25, 1.5, 2.0)) {
-                DesignAction("⁦$speed×⁩", { change(settings.copy(speed = speed)) }, selected = settings.speed == speed)
-            }
-        }
-        WorkButton("استعادة إعدادات التشغيل", ViewerGlyph.Reset, { change(PlaybackPreferences()) })
-    }
-}
-
-@Composable
-private fun SettingsSectionAction(section: SettingsSection, active: Boolean, modifier: Modifier, select: () -> Unit) {
-    DesignAction(section.title, select, modifier, tone = ActionTone.Ghost, selected = active, icon = section.glyph, startAligned = true)
-}
-
-@Composable
-private fun SettingsAppearance(display: BrowseDisplay, changeDisplay: (BrowseDisplay) -> Unit) {
-    val p = Design.current.colors
-    val current = AppearanceTheme.current(Design.current.settings)
+internal fun SettingsAppearance() {
+    val design = Design.current
+    val current = AppearanceTheme.current(design.settings)
     val selectAppearance = LocalSelectAppearance.current
-    var showLayout by rememberSaveable { mutableStateOf(false) }
+    val changeMotion = LocalReduceMotion.current
+    val themes = listOf(AppearanceTheme.Light, AppearanceTheme.Dark, AppearanceTheme.Phantom)
+    var previous by remember { mutableStateOf<AppearanceTheme?>(null) }
+    fun change(theme: AppearanceTheme) {
+        if (theme != current) {
+            previous = current
+            selectAppearance(theme)
+        }
+    }
 
-    ViewerPagePanel {
-        AccountSectionTitle("سمة التطبيق", ViewerGlyph.Artwork)
-        Text("تُطبّق السمة على الواجهة فورًا.", color = p.muted, style = MaterialTheme.typography.bodyMedium)
+    ViewerPagePanel(Modifier.fillMaxWidth()) {
+        AccountSectionTitle("مظهر التطبيق", ViewerGlyph.Artwork)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val threeAcross = maxWidth >= 500.dp
+            val threeAcross = maxWidth >= 400.dp
             if (threeAcross) {
                 Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (theme in AppearanceTheme.entries) {
-                        AppearancePreview(theme, theme == current, { selectAppearance(theme) }, Modifier.weight(1f))
+                    for (theme in themes) {
+                        AppearancePreview(theme, theme == current, { change(theme) }, Modifier.weight(1f))
                     }
                 }
             } else {
                 Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (theme in AppearanceTheme.entries) {
-                        AppearancePreview(theme, theme == current, { selectAppearance(theme) }, Modifier.fillMaxWidth(), compact = true)
+                    for (theme in themes) {
+                        AppearancePreview(theme, theme == current, { change(theme) }, Modifier.fillMaxWidth(), compact = true)
                     }
                 }
             }
         }
-        ViewerDivider(color = p.line)
-        WorkSectionLink("تخطيط المكتبة", ViewerGlyph.Table) { showLayout = !showLayout }
-        Text("إعدادات عرض الأعمال والبطاقات في التصفّح.", color = p.muted, style = MaterialTheme.typography.bodyMedium)
-        if (showLayout) {
-            BrowseDisplaySettings(display, changeDisplay)
-            WorkButton("استعادة العرض الافتراضي", ViewerGlyph.Reset, { changeDisplay(BrowseDisplay()) },
-                enabled = display != BrowseDisplay())
+        previous?.let { theme ->
+            WorkButton("تراجع عن تغيير السمة", ViewerGlyph.Reset, {
+                selectAppearance(theme)
+                previous = null
+            }, compact = true)
         }
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text("نحّاسيو", color = p.ink, style = MaterialTheme.typography.titleMedium)
-        Text("مكتبتنا. حكايات تجمعنا.", color = p.muted, style = MaterialTheme.typography.bodySmall)
+        ViewerDivider(color = design.colors.line)
+        DesignCheck("تقليل الحركة", design.settings.reducedMotion, changeMotion, switch = true)
+        SettingsHint("يخفّف حركات الواجهة ويوقف التنقّل التلقائي بين الأعمال المميّزة.")
     }
 }
 
@@ -381,7 +237,7 @@ private fun ColumnScope.AvatarGallery(
 }
 
 @Composable
-private fun PasswordDialog(state: ViewerState, model: ViewerViewModel, dismiss: () -> Unit) {
+internal fun PasswordDialog(state: ViewerState, model: ViewerViewModel, dismiss: () -> Unit) {
     var current by remember { mutableStateOf("") }
     var next by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
@@ -416,7 +272,7 @@ private fun PasswordField(label: String, value: String, change: (String) -> Unit
 }
 
 @Composable
-private fun AccountSectionTitle(title: String, glyph: ViewerGlyph) {
+internal fun AccountSectionTitle(title: String, glyph: ViewerGlyph) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ViewerIcon(glyph, MaterialTheme.colorScheme.primary)
         Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
@@ -446,7 +302,7 @@ internal fun AccountAvatar(key: String?, model: ViewerViewModel, decode: (ByteAr
 }
 
 @Composable
-private fun AccountStatus(state: ViewerState, retry: () -> Unit) {
+internal fun AccountStatus(state: ViewerState, retry: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.busy) Status("جارٍ تحميل بيانات الحساب…")
         state.accountNotice?.let { Status(it) }

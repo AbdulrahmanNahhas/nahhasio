@@ -496,24 +496,29 @@ async fn server_acceptance(api: &Router, pool: &PgPool) {
             .0,
         StatusCode::OK
     );
-    for path in ["overview", "settings"] {
+    for path in [
+        format!("{BASE}/overview"),
+        format!("{BASE}/settings"),
+        format!("{BASE}/operations"),
+        format!("{BASE}/torrent-addons"),
+        "/api/v1/admin/media/jobs".into(),
+        "/api/v1/admin/database/accounts".into(),
+        "/api/v1/admin/database/devices".into(),
+        "/api/v1/admin/database/account_content_policies".into(),
+        "/api/v1/admin/database/account_admin_restrictions".into(),
+    ] {
         assert_eq!(
-            request(api, "GET", &format!("{BASE}/{path}"), None, Value::Null)
-                .await
-                .0,
+            request(api, "GET", &path, None, Value::Null).await.0,
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
-            request(
-                api,
-                "GET",
-                &format!("{BASE}/{path}"),
-                Some(false),
-                Value::Null
-            )
-            .await
-            .0,
+            request(api, "GET", &path, Some(false), Value::Null).await.0,
             StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            request(api, "GET", &path, Some(true), Value::Null).await.0,
+            StatusCode::OK,
+            "{path}"
         );
     }
     let (status, body, _) = request(
@@ -655,6 +660,28 @@ async fn server_acceptance(api: &Router, pool: &PgPool) {
         .unwrap()
         .is_none()
     );
+    for (admin, expected, result) in [
+        (false, StatusCode::FORBIDDEN, None),
+        (true, StatusCode::OK, Some("unconfigured")),
+    ] {
+        let (status, body, _) = request(
+            api,
+            "POST",
+            &format!("{BASE}/providers/test"),
+            Some(admin),
+            json!({"provider":"tmdb"}),
+        )
+        .await;
+        assert_eq!(status, expected);
+        if let Some(result) = result {
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap()["status"],
+                result
+            );
+        }
+    }
+    torrent_addon_settings_acceptance(api, pool).await;
+    settings_access_acceptance(api, pool).await;
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("set transaction read write")
         .execute(&mut *tx)
@@ -698,6 +725,250 @@ async fn server_acceptance(api: &Router, pool: &PgPool) {
             .await
             .0,
         StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+async fn settings_access_acceptance(api: &Router, pool: &PgPool) {
+    const ACCOUNTS: &str = "/api/v1/admin/settings/accounts";
+    const DEVICES: &str = "/api/v1/admin/settings/devices";
+    const MEMBER: &str = "91000000-0000-4000-8000-000000000002";
+    const DEVICE: &str = "99000000-0000-4000-8000-000000000002";
+
+    async fn get(api: &Router, path: &str) -> Value {
+        let (status, body, _) = request(api, "GET", path, Some(true), Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        serde_json::from_slice(&body).unwrap()
+    }
+    fn find<'a>(page: &'a Value, id: &str) -> &'a Value {
+        page["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()
+    }
+
+    for path in [ACCOUNTS, DEVICES] {
+        assert_eq!(
+            request(api, "GET", path, Some(false), Value::Null).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("set transaction read write")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("delete from account_content_policies where account_id=$1::uuid")
+        .bind(MEMBER)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("insert into devices(id,installation_id,name,platform) values($1::uuid,'fixture-private-installation','Fixture TV','android')")
+        .bind(DEVICE).execute(&mut *tx).await.unwrap();
+    sqlx::query("update auth_sessions set device_id=$1::uuid where user_id='rust-editor-member'")
+        .bind(DEVICE)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let account_path = format!("{ACCOUNTS}/{MEMBER}");
+    let initial = get(api, ACCOUNTS).await;
+    assert!(!initial.to_string().contains("example.invalid"));
+    let admin = find(&initial, ACTOR);
+    let member = find(&initial, MEMBER);
+    assert_eq!(admin["editable"], false);
+    assert_eq!(member["editable"], true);
+    assert!(member["avatarKey"].is_string());
+    let allow = json!({"expectedRevision":member["revision"],"name":"Settings member","discoverable":false,"access":true});
+    assert_eq!(
+        request(api, "PATCH", &account_path, Some(false), allow.clone())
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let own = json!({"expectedRevision":admin["revision"],"name":"Not a valid admin edit","discoverable":false});
+    assert_eq!(
+        request(
+            api,
+            "PATCH",
+            &format!("{ACCOUNTS}/{ACTOR}"),
+            Some(true),
+            own
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, body, _) = request(api, "PATCH", &account_path, Some(true), allow.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(
+        request(api, "PATCH", &account_path, Some(true), allow)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        request(
+            api,
+            "GET",
+            "/api/v1/catalog/browse",
+            Some(false),
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let changed = get(api, &format!("{ACCOUNTS}?q=Settings")).await;
+    let member = find(&changed, MEMBER);
+    assert_eq!(member["discoverable"], false);
+    assert_eq!(member["access"], "allowed");
+    let block = json!({"expectedRevision":member["revision"],"name":"Settings member","discoverable":false,"access":false});
+    assert_eq!(
+        request(api, "PATCH", &account_path, Some(true), block)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(
+            api,
+            "GET",
+            "/api/v1/catalog/browse",
+            Some(false),
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(api, "GET", "/api/v1/me", Some(false), Value::Null)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let known = get(api, DEVICES).await;
+    assert!(!known.to_string().contains("fixture-private-installation"));
+    let revoke = json!({"expectedRevision":find(&known, DEVICE)["revision"],"revoke":true});
+    let device_path = format!("{DEVICES}/{DEVICE}");
+    assert_eq!(
+        request(api, "PATCH", &device_path, Some(false), revoke.clone())
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, body, _) = request(api, "PATCH", &device_path, Some(true), revoke.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(
+        request(api, "PATCH", &device_path, Some(true), revoke)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        request(api, "GET", "/api/v1/me", Some(false), Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let latest = get(api, ACCOUNTS).await;
+    let suspend = json!({"expectedRevision":find(&latest,MEMBER)["revision"],"name":"Settings member","discoverable":false,"suspended":true});
+    assert_eq!(
+        request(api, "PATCH", &account_path, Some(true), suspend)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let latest = get(api, ACCOUNTS).await;
+    let member = find(&latest, MEMBER);
+    assert_eq!(member["status"], "suspended");
+    let restore = json!({"expectedRevision":member["revision"],"name":"Settings member","discoverable":false,"suspended":false});
+    assert_eq!(
+        request(api, "PATCH", &account_path, Some(true), restore)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let remaining: i64 =
+        sqlx::query_scalar("select count(*) from auth_sessions where user_id='rust-editor-member'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining, 0);
+}
+
+async fn torrent_addon_settings_acceptance(api: &Router, pool: &PgPool) {
+    const ADDONS: &str = "/api/v1/admin/server/torrent-addons";
+    const PREVIEW: &str = "/api/v1/admin/server/torrent-addons/preview";
+    async fn call(
+        api: &Router,
+        method: &str,
+        path: &str,
+        admin: bool,
+        input: Value,
+        expected: StatusCode,
+    ) -> Value {
+        let (status, body, _) = request(api, method, path, Some(admin), input).await;
+        assert_eq!(
+            status,
+            expected,
+            "{method} {path}: {}",
+            String::from_utf8_lossy(&body)
+        );
+        let text = String::from_utf8_lossy(&body);
+        for private in ["fixture-private-url", "fixture-private-config"] {
+            assert!(!text.contains(private));
+        }
+        serde_json::from_slice(&body).unwrap()
+    }
+    let entry = json!({"name":"One","url":"https://addons.example.invalid/fixture-private-url","config":"fixture-private-config"});
+    let input = json!({"expectedRevision":0,"addons":[entry]});
+    for (method, path) in [("POST", PREVIEW), ("PUT", ADDONS)] {
+        call(
+            api,
+            method,
+            path,
+            false,
+            input.clone(),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    }
+    let invalid = json!({"expectedRevision":0,"addons":[{"name":"Two","url":"https://unapproved.example.invalid"}]});
+    let errors = call(api, "POST", PREVIEW, true, invalid.clone(), StatusCode::OK).await;
+    assert!(errors["errors"]["0.url"].is_string());
+    assert_eq!(
+        call(api, "PUT", ADDONS, true, invalid, StatusCode::OK).await,
+        json!({"errors":errors["errors"]})
+    );
+    let preview = call(api, "POST", PREVIEW, true, input.clone(), StatusCode::OK).await;
+    assert_eq!(preview["addons"], json!([{"name":"One","hasConfig":true}]));
+    assert_eq!(
+        call(api, "GET", ADDONS, true, Value::Null, StatusCode::OK).await["revision"],
+        0
+    );
+    assert_eq!(
+        call(api, "PUT", ADDONS, true, input.clone(), StatusCode::OK).await["revision"],
+        1
+    );
+    call(api, "PUT", ADDONS, true, input, StatusCode::CONFLICT).await;
+    let reorder = json!({"expectedRevision":1,"addons":[
+        {"name":"Two","url":"https://addons.example.invalid/manifest.json"},
+        {"name":"Renamed","keep":0}
+    ]});
+    call(api, "PUT", ADDONS, true, reorder, StatusCode::OK).await;
+    let fresh = router(pool.clone());
+    assert_eq!(
+        call(&fresh, "GET", ADDONS, true, Value::Null, StatusCode::OK).await["addons"],
+        json!([{"name":"Two","hasConfig":false},{"name":"Renamed","hasConfig":true}])
+    );
+    let clear = json!({"expectedRevision":2,"addons":[]});
+    assert_eq!(
+        call(api, "PUT", ADDONS, true, clear, StatusCode::OK).await["addons"],
+        json!([])
     );
 }
 

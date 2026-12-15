@@ -27,6 +27,8 @@ use tokio::sync::{Mutex, Semaphore};
 #[cfg(feature = "torrent-playback")]
 mod playback;
 
+pub(crate) mod settings;
+
 const LIFETIME: Duration = Duration::from_secs(300);
 const MAX_BATCHES: usize = 32;
 const MAX_SOURCES: usize = 40;
@@ -51,20 +53,18 @@ impl IntoResponse for Failure {
 #[derive(Clone)]
 struct Service {
     pool: PgPool,
-    // Loaded once by the server, not from an HTTP request or from GTK's private settings.
-    configuration: Arc<str>,
+    configuration: settings::Addons,
     batches: Arc<Mutex<VecDeque<Batch>>>,
     requests: Arc<Semaphore>,
     #[cfg(feature = "torrent-playback")]
     playback: playback::Playback,
 }
 
-pub fn routes(pool: PgPool) -> (Router, bool) {
-    let configuration = std::env::var("NAHHASIO_SERVER_TORRENT_ADDONS").unwrap_or_default();
+pub fn routes(pool: PgPool, configuration: settings::Addons) -> (Router, bool) {
     #[cfg(feature = "torrent-playback")]
     let playback = playback::Playback::from_environment();
     #[cfg(feature = "torrent-playback")]
-    let available = playback.available() && sources::has_configured_addon(&configuration);
+    let available = playback.available();
     #[cfg(not(feature = "torrent-playback"))]
     let available = false;
     let router = Router::new().route(
@@ -75,7 +75,7 @@ pub fn routes(pool: PgPool) -> (Router, bool) {
     let router = playback::routes(router);
     let router = router.with_state(Service {
         pool,
-        configuration: configuration.into(),
+        configuration,
         batches: Arc::default(),
         requests: Arc::new(Semaphore::new(4)),
         #[cfg(feature = "torrent-playback")]
@@ -177,7 +177,12 @@ async fn discover(
     let scope = Scope::new(&headers, &viewer, work, target)?;
     let mapping = mapping(&service.pool, &scope, &viewer).await?;
     let _permit = service.requests.try_acquire().map_err(|_| UNAVAILABLE)?;
-    let result = sources::search(mapping.clone(), &service.configuration)
+    let configuration = service
+        .configuration
+        .configuration()
+        .await
+        .ok_or(UNAVAILABLE)?;
+    let result = sources::search(mapping.clone(), &configuration)
         .await
         .map_err(|_| UNAVAILABLE)?;
     if result

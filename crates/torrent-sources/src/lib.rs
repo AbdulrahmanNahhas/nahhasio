@@ -16,12 +16,12 @@ impl Error {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Addon {
-    name: String,
-    url: String,
-    config: Option<String>,
+pub struct Addon {
+    pub name: String,
+    pub url: String,
+    pub config: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -41,7 +41,7 @@ pub fn configuration_error() -> Error {
     Error::new("source_config", "إعداد مزوّدي التورنت غير صالح.")
 }
 
-fn addons(value: &str) -> Result<Vec<Addon>, Error> {
+pub fn addons(value: &str) -> Result<Vec<Addon>, Error> {
     if value.trim().is_empty() {
         return Ok(Vec::new());
     }
@@ -55,19 +55,25 @@ fn addons(value: &str) -> Result<Vec<Addon>, Error> {
     let mut names = std::collections::BTreeSet::new();
     for addon in &addons {
         let name = &addon.name;
-        if name.is_empty()
-            || name.len() > 40
-            || name.trim() != name
-            || !name.chars().any(char::is_alphanumeric)
-            || !name.chars().all(|character| {
-                character.is_alphanumeric() || matches!(character, ' ' | '-' | '_')
-            })
-            || !names.insert(name.to_lowercase())
-        {
+        if !valid_name(name) || !names.insert(name.to_lowercase()) {
             return Err(configuration_error());
         }
     }
     Ok(addons)
+}
+
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 40
+        && name.trim() == name
+        && name.chars().any(char::is_alphanumeric)
+        && name
+            .chars()
+            .all(|character| character.is_alphanumeric() || matches!(character, ' ' | '-' | '_'))
+}
+
+pub fn endpoint(value: &str) -> Result<url::Url, Error> {
+    addon::addon_url(value)
 }
 
 async fn search_one(input: addon::Search, addon: Addon) -> Discovery {

@@ -79,8 +79,6 @@ class DesktopViewerServerTest {
             withContext(Dispatchers.Main) { restarted.navigate(ViewerDestination.DeviceSaved) }
             assertEquals(workId, restarted.idle().deviceSaved?.single()?.id)
             withContext(Dispatchers.Main) { restarted.openDeviceSaved(workId) }
-            assertEquals(!unit.isPlayed, restarted.idle().savedDetail?.pending?.single()?.watched)
-            withContext(Dispatchers.Main) { restarted.syncDeviceSaved() }
             val synced = restarted.idle()
             assertNull(synced.error)
             val saved = assertNotNull(synced.savedDetail)
@@ -91,17 +89,22 @@ class DesktopViewerServerTest {
             assertTrue(syncedUnit.playedManually)
 
             withContext(Dispatchers.Main) { restarted.queueOfflineWatch(syncedUnit, unit.isPlayed) }
-            assertNull(restarted.idle().error)
+            val onlineChange = restarted.idle()
+            assertNull(onlineChange.error)
+            assertTrue(assertNotNull(onlineChange.savedDetail).pending.isEmpty())
+            assertEquals(0, onlineChange.deviceSaved?.single()?.pendingCount)
+            val onlineUnit = assertNotNull(onlineChange.savedDetail?.viewing?.unit(target))
+            assertEquals(unit.isPlayed, onlineUnit.isPlayed)
             val peer = ViewerApi(library, desktopHttpClient())
             try {
                 peer.login("offline@demo.local", "demo12345")
-                val remote = peer.savePlaybackProgress(target, syncedUnit, PlaybackProgress.from(6.0, 60.0))
+                val remote = peer.savePlaybackProgress(target, onlineUnit, PlaybackProgress.from(6.0, 60.0))
                 val remoteUnit = assertNotNull(remote.unit(target))
                 assertEquals(6, remoteUnit.positionSeconds)
-                withContext(Dispatchers.Main) { restarted.syncDeviceSaved() }
+                withContext(Dispatchers.Main) { restarted.queueOfflineWatch(onlineUnit, !unit.isPlayed) }
                 val conflicted = restarted.idle()
                 assertEquals(ViewerError.ProgressConflict, conflicted.error)
-                assertEquals(unit.isPlayed, conflicted.savedDetail?.pending?.single()?.watched)
+                assertEquals(!unit.isPlayed, conflicted.savedDetail?.pending?.single()?.watched)
                 assertEquals(remoteUnit, peer.workViewerState(workId).unit(target))
             } finally {
                 peer.logout()
@@ -912,7 +915,7 @@ class DesktopViewerServerTest {
             assertEquals(1280 * 720 * 4, resized.size)
             assertEquals(1280, frameImage(resized, 1280, 720).width)
             assertTrue(playerStatus(native).paused)
-            NativeProof.setCaptionStyle(native, 72, 0, true, true)
+            NativeProof.setCaptionStyle(native, 72, 0, true, 0xFFFF80, 100, 0x000000, 0, 100, 3)
             withTimeout(6_000) {
                 var recolored = false
                 while (!recolored) {

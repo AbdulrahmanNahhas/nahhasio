@@ -96,14 +96,17 @@ the private checkout `.env`. Keep this file and its host-recovery archive privat
 - `TMDB_API_READ_ACCESS_KEY` and `FANART_API_KEY` enable metadata and artwork lookups.
 - `OPENSUBTITLES_API_KEY` enables subtitle search. Set `OPENSUBTITLES_USERNAME` and
   `OPENSUBTITLES_PASSWORD` together to enable downloading through the shared account.
-- The torrent addon is configured in the native client's environment. The server container and
-  separate media worker do not read those endpoint settings.
+- `NAHHASIO_SERVER_TORRENT_ADDONS` supplies the host's default add-on list. Compose
+  administrators can replace the list when `NAHHASIO_CONFIG_ROOT` points to private server
+  storage. Allow new HTTPS endpoints with a comma-separated `NAHHASIO_TORRENT_ADDON_HOSTS`
+  configured by the host operator. An empty saved list disables discovery. Playback also requires
+  a server built with `torrent-playback` and a private `NAHHASIO_TORRENT_CACHE_ROOT`.
 
-Administration shows masked TMDB and Fanart status. Environment credentials take precedence over
-older `providers.json` entries. Where an environment value is absent, a stored key or disabled
-state still applies. Preserve the existing private file during upgrades and keep it in a protected
-configuration backup until its settings have migrated. Provider status confirms configuration.
-Run a real lookup to confirm that the upstream accepts it.
+In **Settings → Home Server → Providers & Keys**, administrators can test the active key or
+replace and disable app-managed TMDB and Fanart keys. Environment values take precedence and
+are read-only in the app. Preserve `providers.json` and `torrent-addons.json` in private
+configuration backups. Settings responses never return stored keys, endpoint URLs or private
+add-on configuration. Connecting to an upstream provider is tested only on request.
 
 Readiness checks migration history and server identity without applying changes. Persistent artwork
 access, restricted database roles, HTTPS and recovery/update activation still require deployment checks.

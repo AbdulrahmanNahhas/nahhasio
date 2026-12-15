@@ -36,7 +36,7 @@ import io.nahhasio.client.api.model.WorkActivityItem
 import io.nahhasio.client.api.model.WorkActivityPage
 import io.nahhasio.client.ui.*
 
-internal val LocalPlayerDiscussion = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+internal val LocalPlayerDiscussion = staticCompositionLocalOf<(@Composable (Modifier) -> Unit)?> { null }
 
 internal data class DiscussionState(
     val workId: String,
@@ -163,11 +163,11 @@ internal fun WorkDiscussion(
         Column(Modifier.fillMaxWidth().background(p.panel).padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val alternateMode = draft.review || draft.parentId != null || draft.commentId != null
-            if (alternateMode) {
+            if (alternateMode && !draft.review) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         if (draft.parentId != null) DiscussionQuote(replyTarget, fallbackAuthor = draft.targetName)
-                        else Text(if (draft.review) "مراجعتي" else "تعديل التعليق",
+                        else if (!draft.review) Text("تعديل التعليق",
                             color = p.muted, style = MaterialTheme.typography.labelLarge)
                     }
                     IconButton({ edit(null) }, Modifier.size(40.dp).semantics { contentDescription = "إلغاء" }, enabled = !busy) {
@@ -176,8 +176,6 @@ internal fun WorkDiscussion(
                 }
             }
             if (draft.review) {
-                Text(if (draft.rating == 0) "اختر تقييمًا من ٥" else "التقييم: ⁦${draft.rating} / 5⁩",
-                    style = MaterialTheme.typography.labelMedium)
                 val fill = when {
                     design.phantom -> p.accent
                     design.settings.dark -> Color(0xFFFFC765)
@@ -234,12 +232,16 @@ internal fun WorkDiscussion(
                     Text("حرق أحداث", color = p.muted, style = MaterialTheme.typography.labelMedium)
                 }
                 Spacer(Modifier.weight(1f))
-                if (!alternateMode) {
-                    val label = if (ownReview == null) "اكتب مراجعة" else "عدّل مراجعتي"
+                if (!alternateMode || draft.review) {
+                    val label = when {
+                        draft.review -> "إلغاء المراجعة"
+                        ownReview == null -> "اكتب مراجعة"
+                        else -> "عدّل مراجعتي"
+                    }
                     ViewerTooltip(label) {
-                        IconButton({ edit(ownReview?.editDraft() ?: DiscussionDraft(review = true)) },
-                            Modifier.size(40.dp).semantics { contentDescription = label }, enabled = !busy && result != null) {
-                            ViewerIcon(ViewerGlyph.Star, p.muted, Modifier.size(18.dp))
+                        IconButton({ edit(if (draft.review) null else ownReview?.editDraft() ?: DiscussionDraft(review = true)) },
+                            Modifier.size(40.dp).semantics { contentDescription = label }, enabled = !busy && (draft.review || result != null)) {
+                            ViewerIcon(if (draft.review) ViewerGlyph.Close else ViewerGlyph.Star, p.muted, Modifier.size(18.dp))
                         }
                     }
                 }

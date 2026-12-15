@@ -8,12 +8,20 @@ import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
 import io.nahhasio.client.ui.ViewerSurfaceTokens
 import io.nahhasio.client.ui.viewerLine
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.DesignAction
+import io.nahhasio.client.ui.ActionTone
+import io.nahhasio.client.ui.ActionSize
+import io.nahhasio.client.ui.SurfaceKind
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +43,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -57,17 +66,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -89,6 +111,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import io.nahhasio.client.api.model.TorrentSourceChoice
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -106,7 +129,22 @@ internal data class PlayerTrack(
     val subtitle: Boolean, val id: Int, val language: String, val active: Boolean, val codec: String = "", val external: Boolean = false,
 )
 
-internal data class PlayerCaptionStyle(val size: Int = 48, val delayMs: Int = 0, val yellow: Boolean = false, val bold: Boolean = false)
+internal enum class CaptionColor(val label: String, val rgb: Int) {
+    White("أبيض", 0xFFFFFF), Yellow("أصفر", 0xFFFF80), Cyan("سماوي", 0x66EFFF),
+    Green("أخضر", 0x8EFFA0), Pink("وردي", 0xFFA8CC), Black("أسود", 0x000000),
+}
+
+internal data class PlayerCaptionStyle(
+    val size: Int = 48,
+    val delayMs: Int = 0,
+    val color: CaptionColor = CaptionColor.White,
+    val bold: Boolean = false,
+    val textOpacity: Int = 100,
+    val background: CaptionColor = CaptionColor.Black,
+    val backgroundOpacity: Int = 0,
+    val position: Int = 100,
+    val outline: Int = 3,
+)
 
 internal val playerInk = Color(0xFFF9F8FF)
 private val playerQuiet = Color(0xFFC9C6D0)
@@ -129,7 +167,7 @@ internal data class PlayerSources(
 
 private enum class PlayerPanel(val label: String) {
     Episodes("الحلقات"), Sources("المصادر"), Audio("الصوت"), Captions("الترجمة"), Info("عن الفيديو"),
-    Speed("سرعة التشغيل"),
+    Speed("سرعة التشغيل"), Discussion("نقاش العائلة"),
 }
 
 @Composable
@@ -177,10 +215,17 @@ internal fun PlayerChrome(
     var chromeFocused by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf<PlayerPanel?>(null) }
+    val episodeBrowser = panel == PlayerPanel.Episodes
+    var filmstripDock by remember { mutableStateOf<Rect?>(null) }
+    var lastFilmstripDock by remember { mutableStateOf<Rect?>(null) }
+    var filmstripViewport by remember { mutableStateOf<Rect?>(null) }
     var sourceFilters by remember(title, detail) { mutableStateOf(TorrentFilters()) }
+    var showTechnical by remember { mutableStateOf(false) }
+    var captionAppearance by remember { mutableStateOf(false) }
+    var captionLanguage by remember(panel) { mutableStateOf<String?>(null) }
     var beforeMute by remember { mutableStateOf(1f) }
     var lastPanel by remember { mutableStateOf(PlayerPanel.Sources) }
-    LaunchedEffect(panel) { panel?.let { lastPanel = it } }
+    LaunchedEffect(panel) { panel?.takeUnless { it == PlayerPanel.Episodes }?.let { lastPanel = it } }
     var drag by remember { mutableStateOf<Float?>(null) }
     val playerFocus = remember { FocusRequester() }
     val unlockFocus = remember { FocusRequester() }
@@ -318,9 +363,13 @@ internal fun PlayerChrome(
             val wideControls = maxWidth >= 940.dp
             val inset = if (compact) 14.dp else if (fullscreen) 36.dp else 26.dp
             val panelWidth = if (maxWidth < 590.dp) maxWidth
-            else maxWidth.coerceAtMost(if ((panel ?: lastPanel) in listOf(PlayerPanel.Episodes, PlayerPanel.Sources, PlayerPanel.Captions)) 510.dp else 390.dp)
-            val panelDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-            video()
+            else maxWidth.coerceAtMost(if ((panel ?: lastPanel) in listOf(PlayerPanel.Sources, PlayerPanel.Captions)) 510.dp else 390.dp)
+            val narrowSheet = maxWidth < 590.dp
+            val compactPanel = (panel ?: lastPanel) in listOf(PlayerPanel.Audio, PlayerPanel.Speed, PlayerPanel.Info)
+            EpisodeDockVideo(
+                browsing = episodeBrowser, dock = filmstripDock, lastDock = lastFilmstripDock,
+                viewport = filmstripViewport, video = video,
+            )
             AnimatedVisibility(!ready && openingArtwork != null, enter = fadeIn(tween(420)), exit = fadeOut(tween(320))) {
                 Box(Modifier.fillMaxSize()) {
                     openingArtwork?.invoke(Modifier.fillMaxSize())
@@ -354,7 +403,7 @@ internal fun PlayerChrome(
                     }
                 }
             }
-            if (!locked) Box(
+            if (!locked && !episodeBrowser) Box(
                 Modifier.fillMaxSize().pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { surfaceTap() },
@@ -382,6 +431,8 @@ internal fun PlayerChrome(
                             Row(Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopRight).padding(horizontal = inset, vertical = if (compact) 8.dp else 18.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PlayerAction("إغلاق المشغّل", PlayerGlyph.Back, back, onScrim = true)
+                                if (discussion != null) PlayerAction("نقاش العائلة", PlayerGlyph.Chat, { panel = PlayerPanel.Discussion },
+                                    Modifier.focusRequester(toolFocus.getValue(PlayerPanel.Discussion)), onScrim = true)
                                 PlayerAction("عن الفيديو", PlayerGlyph.Info, { panel = PlayerPanel.Info },
                                     Modifier.focusRequester(toolFocus.getValue(PlayerPanel.Info)), onScrim = true)
                                 PlayerAction(if (fullscreen) "خروج من ملء الشاشة" else "ملء الشاشة",
@@ -436,7 +487,11 @@ internal fun PlayerChrome(
                                     }
                                     if (sources != null) PlayerAction("المصادر", PlayerGlyph.Sources, openSources,
                                         Modifier.focusRequester(toolFocus.getValue(PlayerPanel.Sources)))
-                                    if (episodes != null) PlayerAction("الحلقات", PlayerGlyph.Episodes, { panel = PlayerPanel.Episodes },
+                                    if (episodes != null) PlayerAction("الحلقات", PlayerGlyph.Episodes, {
+                                        filmstripDock = null
+                                        lastFilmstripDock = null
+                                        panel = PlayerPanel.Episodes
+                                    },
                                         Modifier.focusRequester(toolFocus.getValue(PlayerPanel.Episodes)))
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -520,25 +575,33 @@ internal fun PlayerChrome(
                     }
                 }
             }
-            AnimatedVisibility(panel != null, enter = fadeIn(tween(160)), exit = fadeOut(tween(180))) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .46f)).focusProperties { canFocus = false }
+            AnimatedVisibility(panel != null && panel != PlayerPanel.Episodes, enter = fadeIn(tween(160)), exit = fadeOut(tween(180))) {
+                Box(Modifier.fillMaxSize().background(if (narrowSheet) Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = .35f)),
+                ) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .42f))))
+                    .focusProperties { canFocus = false }
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismiss))
             }
             AnimatedVisibility(
-                visible = panel != null, modifier = Modifier.align(Alignment.CenterEnd),
-                enter = slideInHorizontally(tween(ViewerSurfaceTokens.enterMillis)) { it * panelDirection } + fadeIn(tween(150)),
-                exit = slideOutHorizontally(tween(ViewerSurfaceTokens.exitMillis)) { it * panelDirection } + fadeOut(tween(150)),
+                visible = panel != null && panel != PlayerPanel.Episodes, modifier = Modifier.align(if (narrowSheet) Alignment.BottomCenter else AbsoluteAlignment.CenterRight),
+                enter = (if (narrowSheet) slideInVertically(tween(ViewerSurfaceTokens.enterMillis)) { it }
+                    else slideInHorizontally(tween(ViewerSurfaceTokens.enterMillis)) { it }) + fadeIn(tween(150)),
+                exit = (if (narrowSheet) slideOutVertically(tween(ViewerSurfaceTokens.exitMillis)) { it }
+                    else slideOutHorizontally(tween(ViewerSurfaceTokens.exitMillis)) { it }) + fadeOut(tween(150)),
             ) {
-                val active = panel ?: lastPanel
-                val lightOverlay = active in listOf(PlayerPanel.Speed, PlayerPanel.Audio, PlayerPanel.Captions, PlayerPanel.Info)
+                val active = panel?.takeUnless { it == PlayerPanel.Episodes } ?: lastPanel
                 Surface(
-                    Modifier.width(panelWidth).fillMaxHeight(),
-                    shape = RoundedCornerShape(topStart = if (compact) 0.dp else ViewerSurfaceTokens.panelRadius, bottomStart = if (compact) 0.dp else ViewerSurfaceTokens.panelRadius),
-                    color = if (lightOverlay) playerPanelColor.copy(alpha = .73f) else playerPanelColor,
-                    border = if (lightOverlay) null else BorderStroke(1.dp, viewerLine),
+                    Modifier.width(panelWidth).then(if (narrowSheet || compactPanel) Modifier.heightIn(max = maxHeight * .82f) else Modifier.fillMaxHeight()),
+                    shape = RoundedCornerShape(if (narrowSheet || compactPanel) ViewerSurfaceTokens.panelRadius else 0.dp),
+                    color = playerPanelColor.copy(alpha = .97f),
+                    border = BorderStroke(1.dp, viewerLine),
                 ) {
-                    Column(Modifier.padding(if (compact) 15.dp else 22.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val panelInset = if (compact) 15.dp else 22.dp
+                    val discussionPanel = active == PlayerPanel.Discussion
+                    val headerInset = if (discussionPanel) Modifier.padding(horizontal = panelInset) else Modifier
+                    Column(Modifier.then(if (discussionPanel) Modifier.padding(top = panelInset) else Modifier.padding(panelInset))
+                        .focusGroup(), verticalArrangement = Arrangement.spacedBy(if (discussionPanel) 6.dp else 14.dp)) {
+                        Row(headerInset, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(active.label, Modifier.weight(1f), color = playerInk, style = MaterialTheme.typography.headlineSmall)
                             if (active == PlayerPanel.Sources && sources != null) {
                                 ViewerAction(style = ViewerActionStyle.Text, onClick = { sources.load(true) }, enabled = !sources.busy,
@@ -549,15 +612,28 @@ internal fun PlayerChrome(
                             PlayerAction("إغلاق", PlayerGlyph.Close, dismiss, modifier = Modifier.focusRequester(panelFocus))
                         }
                         LaunchedEffect(active) { panelFocus.requestFocus() }
-                        val context = if (active == PlayerPanel.Episodes) episodes?.release else detail
-                        Text(context?.let { "⁨$title⁩ · ⁨$it⁩" } ?: "⁨$title⁩", style = MaterialTheme.typography.bodyMedium, color = playerQuiet)
-                        ViewerDivider()
-                        val listState = key(active, episodes?.selectedIndex) {
-                            rememberLazyListState(
-                                initialFirstVisibleItemIndex = if (active == PlayerPanel.Episodes) episodes?.selectedIndex ?: 0 else 0,
-                            )
+                        if (active in listOf(PlayerPanel.Sources, PlayerPanel.Captions, PlayerPanel.Discussion)) {
+                            val context = listOfNotNull(episodeContext, detail).joinToString(" · ").takeIf(String::isNotBlank)
+                            Text(context?.let { "⁨$title⁩ · ⁨$it⁩" } ?: "⁨$title⁩", headerInset, style = MaterialTheme.typography.bodyMedium, color = playerQuiet)
                         }
-                        LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        if (!discussionPanel) ViewerDivider()
+                        if (active == PlayerPanel.Captions && changeCaptionStyle != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DesignAction("المسارات", { captionAppearance = false }, size = ActionSize.Small,
+                                    tone = ActionTone.Outline, selected = !captionAppearance)
+                                DesignAction("المظهر والمزامنة", { captionAppearance = true }, size = ActionSize.Small,
+                                    tone = ActionTone.Outline, selected = captionAppearance)
+                            }
+                        }
+                        if (active == PlayerPanel.Sources && sources != null) {
+                            val current = sources.choices.find { it.id == sources.selectedId }
+                            if (current != null) SourceResultCard(current, active = true, status = "قيد التشغيل", playing = true, onPlay = null)
+                            else PlaybackSourceCard(PlaybackSourceFace(sources.label, "المصدر الحالي", label = "قيد التشغيل"), active = true)
+                        }
+                        val listState = key(active, captionAppearance) { rememberLazyListState() }
+                        if (active == PlayerPanel.Discussion && discussion != null) {
+                            discussion(Modifier.weight(1f))
+                        } else LazyColumn(Modifier.weight(1f, fill = false), state = listState, verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             if (active == PlayerPanel.Speed && changeSpeed != null) {
                                 for (rate in listOf(0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)) item {
                                     PanelRow("⁦${rate.toString().removeSuffix(".0")}×⁩", "السرعة الأصلية".takeIf { rate == 1.0 }, speed == rate) {
@@ -566,25 +642,28 @@ internal fun PlayerChrome(
                                     }
                                 }
                             } else if (active == PlayerPanel.Info) {
-                                item { PanelRow("المصدر", sourceLabel, false, null) }
-                                videoInfo?.let { info -> item { PanelRow("الفيديو", info, false, null) } }
-                                for ((heading, track) in listOf("الصوت" to tracks.find { !it.subtitle && it.active },
-                                    "الترجمة" to tracks.find { it.subtitle && it.active })) item {
-                                    PanelRow(heading, track?.let {
-                                        listOfNotNull(trackLabel(it), it.codec.uppercase().takeIf(String::isNotBlank)).joinToString(" · ")
-                                    } ?: "غير محدد", false, null)
-                                }
-                                if (status.duration > 0) item { PanelRow("المدة", "⁦${videoTime(status.duration)}⁩", false, null) }
-                                summary?.takeIf(String::isNotBlank)?.let { text -> item { Text(text, color = playerQuiet) } }
-                                if (discussion != null) item { discussion() }
-                            } else if (active == PlayerPanel.Episodes) {
-                                episodes?.content?.invoke(this, dismiss)
-                            } else if (active == PlayerPanel.Sources && sources != null) {
-                                val current = sources.choices.find { it.id == sources.selectedId }
                                 item {
-                                    if (current != null) SourceResultCard(current, active = true, status = "قيد التشغيل", playing = true, onPlay = null)
-                                    else PlaybackSourceCard(PlaybackSourceFace(sources.label, "المصدر الحالي", label = "قيد التشغيل"), active = true)
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("⁨$title⁩", color = playerInk, style = MaterialTheme.typography.titleLarge)
+                                        listOfNotNull(episodeContext, detail).joinToString(" · ").takeIf(String::isNotBlank)?.let {
+                                            Text(it, color = playerQuiet, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
                                 }
+                                item { PanelRow("المصدر", sourceLabel, false, null) }
+                                if (status.duration > 0) item { PanelRow("المدة", "⁦${videoTime(status.duration)}⁩", false, null) }
+                                summary?.takeIf(String::isNotBlank)?.let { text -> item { Text(text, color = playerQuiet, style = MaterialTheme.typography.bodyMedium) } }
+                                item { PanelRow(if (showTechnical) "إخفاء التفاصيل التقنية" else "التفاصيل التقنية", null, false) { showTechnical = !showTechnical } }
+                                if (showTechnical) {
+                                    videoInfo?.let { info -> item { PanelRow("الفيديو", info, false, null) } }
+                                    for ((heading, track) in listOf("الصوت" to tracks.find { !it.subtitle && it.active },
+                                        "الترجمة" to tracks.find { it.subtitle && it.active })) item {
+                                        PanelRow(heading, track?.let {
+                                            listOfNotNull(trackLabel(it), it.codec.uppercase().takeIf(String::isNotBlank)).joinToString(" · ")
+                                        } ?: "غير محدد", false, null)
+                                    }
+                                }
+                            } else if (active == PlayerPanel.Sources && sources != null) {
                                 sources.playLinked?.let { play ->
                                     item {
                                         PlaybackSourceCard(PlaybackSourceFace("ملف مكتبة المنزل", "متاح لهذا الإصدار"),
@@ -607,6 +686,8 @@ internal fun PlayerChrome(
                                     SourceResultCard(choice, active = false, status = null,
                                         onPlay = if (sources.busy) null else ({ sources.play(choice.id) }))
                                 }
+                            } else if (active == PlayerPanel.Captions && captionAppearance && changeCaptionStyle != null) {
+                                item { CaptionStyleControls(captionStyle, tracks.firstOrNull { it.subtitle && it.active }, changeCaptionStyle) }
                             } else if (active == PlayerPanel.Audio || active == PlayerPanel.Captions) {
                                 val subtitle = active == PlayerPanel.Captions
                                 val available = tracks.filter { it.subtitle == subtitle }
@@ -625,11 +706,24 @@ internal fun PlayerChrome(
                                     }
                                 }
                                 if (subtitle && subtitleSources != null) item { subtitleSources() }
-                                for ((language, group) in available.groupBy(::trackLabel)) {
-                                    item { Text(language, color = playerQuiet, style = MaterialTheme.typography.labelLarge) }
+                                val groups = available.groupBy(::trackLabel)
+                                val filtered = captionLanguage?.takeIf(groups::containsKey)
+                                if (subtitle && groups.size > 1) item {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        DesignAction("الكل", { captionLanguage = null }, size = ActionSize.Small,
+                                            tone = ActionTone.Outline, selected = filtered == null)
+                                        groups.forEach { (language, group) ->
+                                            DesignAction("${trackFlag(group.first())} $language · ${group.size}", { captionLanguage = language },
+                                                size = ActionSize.Small, tone = ActionTone.Outline, selected = filtered == language)
+                                        }
+                                    }
+                                }
+                                for ((language, group) in groups) {
+                                    if (subtitle && filtered != null && filtered != language) continue
                                     for ((index, track) in group.withIndex()) item(key = "${track.subtitle}-${track.id}") {
                                         val codec = track.codec.takeIf(String::isNotBlank)?.uppercase()
-                                        PanelRow(if (group.size == 1) language else "$language · ${index + 1}",
+                                        val label = "${trackFlag(track)} $language"
+                                        PanelRow(if (group.size == 1) label else "$label · ${index + 1}",
                                             listOfNotNull(if (track.external) "ملف ترجمة" else "مدمج", codec).joinToString(" · "), track.active) {
                                             selectTrack(subtitle, track.id)
                                         }
@@ -638,38 +732,103 @@ internal fun PlayerChrome(
                                 if (available.isEmpty()) item {
                                     Text(if (subtitle) "لا توجد ترجمة مدمجة" else "لا توجد مسارات صوتية", color = playerQuiet)
                                 }
-                                if (subtitle && changeCaptionStyle != null && available.isNotEmpty()) item {
-                                    CaptionStyleControls(captionStyle, available.firstOrNull { it.active }, changeCaptionStyle)
-                                }
 
                             }
                         }
                     }
                 }
             }
+            if (episodes != null) AnimatedVisibility(
+                visible = episodeBrowser, enter = fadeIn(tween(260)), exit = fadeOut(tween(240)),
+            ) {
+                EpisodeFilmstrip(episodes, title, status, ready && !nativeVideoBehindChrome,
+                    onDock = {
+                        filmstripDock = it
+                        if (it != null) lastFilmstripDock = it
+                    },
+                    onViewport = { filmstripViewport = it }, dismiss = dismiss)
+            }
         }
+    }
+}
+
+// Keep one video surface and one decoder viewport; only its drawing moves into the card.
+@Composable
+private fun EpisodeDockVideo(
+    browsing: Boolean, dock: Rect?, lastDock: Rect?, viewport: Rect?, video: @Composable () -> Unit,
+) {
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    val dockProgress by animateFloatAsState(
+        if (browsing && lastDock != null) 1f else 0f, tween(360), label = "episode filmstrip video",
+    )
+    val root = bounds
+    val target = lastDock
+    val progress = dockProgress
+    val frame = if (root != null && target != null && progress > 0f) {
+        lerp(Rect(Offset.Zero, root.size), target.translate(-root.topLeft), progress)
+    } else null
+    val raised = frame != null
+    val settled = browsing && progress >= .999f
+    val window = if (settled && root != null) viewport?.translate(-root.topLeft) else null
+    Box(Modifier.fillMaxSize().onGloballyPositioned { bounds = it.playerBounds() }
+        .zIndex(if (raised) 1f else 0f)
+        .drawWithContent drawing@{
+            if (frame == null) {
+                drawContent()
+            } else if (!settled || dock != null) {
+                val clip = if (window == null) frame else frame.intersect(window)
+                if (clip.width > 0f && clip.height > 0f) {
+                    val radius = CornerRadius(8.dp.toPx() * progress)
+                    val mask = Path().apply { addRoundRect(RoundRect(frame, radius)) }
+                    clipRect(clip.left, clip.top, clip.right, clip.bottom) {
+                        clipPath(mask) {
+                            drawRect(Color.Black, topLeft = frame.topLeft, size = frame.size)
+                            this@drawing.drawContent()
+                        }
+                    }
+                }
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            if (frame != null && size.width > 0f && size.height > 0f) {
+                val fit = minOf(frame.width / size.width, frame.height / size.height)
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = fit
+                scaleY = fit
+                translationX = frame.center.x - size.width * fit / 2f
+                translationY = frame.center.y - size.height * fit / 2f
+            } else {
+                scaleX = 1f
+                scaleY = 1f
+                translationX = 0f
+                translationY = 0f
+            }
+        }) { video() }
     }
 }
 
 @Composable
 private fun PanelRow(title: String, description: String?, active: Boolean, onClick: (() -> Unit)?) {
-    val shape = ViewerSurfaceTokens.card
+    val design = Design.current
+    val shape = design.shape(SurfaceKind.Control)
+    val accent = design.colors.accent
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val keyboardFocus = focused && LocalViewerKeyboardNavigation.current
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (active) playerInk else Color.Transparent)
-            .then(if (keyboardFocus) Modifier.border(1.dp, playerInk, shape) else Modifier)
+        Modifier.fillMaxWidth().clip(shape).background(if (active) accent.copy(alpha = .16f) else playerInk.copy(alpha = .035f))
+            .border(1.dp, if (active || keyboardFocus) accent else playerInk.copy(alpha = .08f), shape)
             .then(if (onClick != null) Modifier.pointerHoverIcon(PointerIcon.Hand)
                 .clickable(interaction, null, role = Role.Button, onClick = onClick) else Modifier)
             .semantics { selected = active }.padding(horizontal = 14.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("⁨$title⁩", color = if (active) Color(0xFF151517) else playerInk, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (description != null) Text(description, color = if (active) Color(0xFF39393D) else playerQuiet, style = MaterialTheme.typography.bodySmall)
+            Text("⁨$title⁩", color = playerInk, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (description != null) Text(description, color = playerQuiet, style = MaterialTheme.typography.bodySmall)
         }
-        if (active) ViewerIcon(ViewerGlyph.Check, Color(0xFF151517))
+        if (active) ViewerIcon(ViewerGlyph.Check, accent)
     }
 }
 
@@ -679,7 +838,7 @@ private fun CaptionStyleControls(
     track: PlayerTrack?,
     change: (PlayerCaptionStyle) -> Unit,
 ) {
-    val textStyle = track?.codec in setOf("subrip", "srt", "webvtt", "mov_text", "text", "ttml")
+    val textStyle = track == null || track.codec.lowercase() in setOf("subrip", "srt", "webvtt", "mov_text", "text", "ttml")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ViewerDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -695,13 +854,56 @@ private fun CaptionStyleControls(
             CaptionAdjustment("حجم النص", "⁦${style.size}⁩",
                 { change(style.copy(size = (style.size - 4).coerceAtLeast(24))) },
                 { change(style.copy(size = (style.size + 4).coerceAtMost(80))) })
-            PanelRow("نص أصفر", null, style.yellow) { change(style.copy(yellow = !style.yellow)) }
+            CaptionPalette("لون النص", style.color) { change(style.copy(color = it)) }
+            CaptionAdjustment("عتامة النص", "⁦${style.textOpacity}%⁩",
+                { change(style.copy(textOpacity = (style.textOpacity - 10).coerceAtLeast(10))) },
+                { change(style.copy(textOpacity = (style.textOpacity + 10).coerceAtMost(100))) })
+            CaptionPalette("لون الخلفية", style.background) { change(style.copy(background = it, backgroundOpacity = style.backgroundOpacity.takeIf { opacity -> opacity > 0 } ?: 60)) }
+            CaptionAdjustment("عتامة الخلفية", "⁦${style.backgroundOpacity}%⁩",
+                { change(style.copy(backgroundOpacity = (style.backgroundOpacity - 10).coerceAtLeast(0))) },
+                { change(style.copy(backgroundOpacity = (style.backgroundOpacity + 10).coerceAtMost(100))) })
+            CaptionAdjustment("موضع الترجمة", "⁦${style.position}%⁩",
+                { change(style.copy(position = (style.position - 5).coerceAtLeast(0))) },
+                { change(style.copy(position = (style.position + 5).coerceAtMost(100))) })
+            CaptionAdjustment("سُمك الحدّ", "⁦${style.outline}⁩",
+                { change(style.copy(outline = (style.outline - 1).coerceAtLeast(0))) },
+                { change(style.copy(outline = (style.outline + 1).coerceAtMost(8))) })
             PanelRow("خط عريض", null, style.bold) { change(style.copy(bold = !style.bold)) }
         } else {
             Text("تُحفظ هيئة الترجمة الأصلية للمسارات المصمّمة والصورية.", color = playerQuiet,
                 style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+@Composable
+private fun CaptionPalette(label: String, selectedColor: CaptionColor, choose: (CaptionColor) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = playerInk, style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (color in CaptionColor.entries) {
+                val active = color == selectedColor
+                Box(Modifier.size(42.dp).clip(CircleShape)
+                    .clickable(role = Role.RadioButton) { choose(color) }
+                    .semantics { contentDescription = "$label: ${color.label}"; selected = active },
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(28.dp).background(Color(color.rgb or 0xFF000000.toInt()), CircleShape)
+                        .border(if (active) 2.dp else 1.dp, if (active) Design.current.colors.accent else playerQuiet, CircleShape))
+                }
+            }
+        }
+    }
+}
+
+private fun trackFlag(track: PlayerTrack): String {
+    val tag = track.language.lowercase().replace('_', '-')
+    val base = when (tag.substringBefore('-')) {
+        "ara" -> "ar"; "eng" -> "en"; "jpn" -> "ja"; "fra", "fre" -> "fr"; "spa" -> "es"
+        "kor" -> "ko"; "deu", "ger" -> "de"; "ita" -> "it"; "zho", "chi", "cmn" -> "zh"
+        "por" -> "pt"; "rus" -> "ru"; "hin" -> "hi"
+        else -> tag.substringBefore('-')
+    }
+    return contextLanguageFlag(base + tag.removePrefix(tag.substringBefore('-')))
 }
 
 @Composable

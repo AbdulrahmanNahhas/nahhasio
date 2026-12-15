@@ -225,7 +225,13 @@ internal fun DesktopPlayer(
     val volume = preferences.volume
     val speed = preferences.speed
     var captionDelay by remember { mutableStateOf(0) }
-    val captions = PlayerCaptionStyle(preferences.captionSize, captionDelay, preferences.yellowCaptions, preferences.boldCaptions)
+    val captions = PlayerCaptionStyle(
+        size = preferences.captionSize, delayMs = captionDelay, bold = preferences.boldCaptions,
+        color = preferences.captionColor ?: if (preferences.yellowCaptions) CaptionColor.Yellow else CaptionColor.White,
+        textOpacity = preferences.captionTextOpacity, background = preferences.captionBackground,
+        backgroundOpacity = preferences.captionBackgroundOpacity, position = preferences.captionPosition,
+        outline = preferences.captionOutline,
+    )
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(handle, volume, speed) {
         if (handle != 0L) {
@@ -234,7 +240,9 @@ internal fun DesktopPlayer(
         }
     }
     LaunchedEffect(handle, captions) {
-        if (handle != 0L) NativeProof.setCaptionStyle(handle, captions.size, captions.delayMs, captions.yellow, captions.bold)
+        if (handle != 0L) NativeProof.setCaptionStyle(handle, captions.size, captions.delayMs, captions.bold,
+            captions.color.rgb, captions.textOpacity, captions.background.rgb, captions.backgroundOpacity,
+            captions.position, captions.outline)
     }
     LaunchedEffect(playback) {
         try {
@@ -324,7 +332,10 @@ internal fun DesktopPlayer(
         speed = speed, changeSpeed = { changePreferences(preferences.copy(speed = it)) },
         captionStyle = captions, changeCaptionStyle = {
             captionDelay = it.delayMs
-            changePreferences(preferences.copy(captionSize = it.size, yellowCaptions = it.yellow, boldCaptions = it.bold))
+            changePreferences(preferences.copy(captionSize = it.size, yellowCaptions = false, boldCaptions = it.bold,
+                captionColor = it.color.takeUnless { color -> color == CaptionColor.White }, captionTextOpacity = it.textOpacity,
+                captionBackground = it.background, captionBackgroundOpacity = it.backgroundOpacity,
+                captionPosition = it.position, captionOutline = it.outline))
         },
         videoInfo = videoInfo?.let { "⁦$it⁩" },
         subtitleSources = {

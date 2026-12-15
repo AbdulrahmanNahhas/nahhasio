@@ -35,6 +35,7 @@ internal data class SearchLink(
 ) {
     val key get() = when (route) {
         is ViewerRoute.Page -> "page:${route.destination.name}"
+        is ViewerRoute.Settings -> "settings:${route.adminPage.name}"
         is ViewerRoute.Detail -> "${route.kind.name}:${route.id}"
     }
 }

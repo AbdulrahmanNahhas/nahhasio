@@ -154,11 +154,15 @@ The main Watch action uses the episode or film’s saved position, next unwatche
 first episode of a new season. It plays an available device or home file, or opens
 **اختر مصدر المشاهدة**. The player’s source drawer also lets you switch sources while keeping
 the current episode and position. Choose **تشغيل المصدر** to
-play through a server built with `--features torrent-playback` and configured with
-`NAHHASIO_SERVER_TORRENT_ADDONS` plus a private `NAHHASIO_TORRENT_CACHE_ROOT`.
-The development API builds that feature when its own `NAHHASIO_SERVER_TORRENT_ADDONS` is set
-and uses a private playback cache under the ignored development media root. This is opt-in:
-it does not read the GTK add-on configuration or configure providers on a family server.
+play through a server built with `--features torrent-playback`, a private
+`NAHHASIO_TORRENT_CACHE_ROOT` and at least one configured add-on.
+The Home Server settings can override the host add-on list (`NAHHASIO_SERVER_TORRENT_ADDONS`)
+if the server has a private
+`NAHHASIO_CONFIG_ROOT`. New HTTPS endpoints require operator-approved hostnames in
+`NAHHASIO_TORRENT_ADDON_HOSTS`; existing environment endpoints can be retained. Saving an
+empty list disables add-on discovery. Stored URLs, private add-on segments and provider keys
+are never returned to Compose. TMDB and Fanart keys from the environment take precedence
+and are read-only in Settings.
 The server must remain available. The player decodes verified bytes without saving a managed
 download. The source's reported seed count is not a live connected-peer count. The current
 playback API exposes preparation status and failure, not live peer or transfer-rate telemetry.
@@ -287,7 +291,8 @@ curl -fsS -H 'Prefer: include=torrent-playback' http://127.0.0.1:23103/api/v1/se
 
 `capabilities.torrentPlayback: false` means the current API cannot open a native playback
 lease. The current development launcher enables the Cargo feature and provisions a dedicated
-private cache when `NAHHASIO_SERVER_TORRENT_ADDONS` is set at launch. Exporting it in a
+private cache when `NAHHASIO_SERVER_TORRENT_ADDONS` or `NAHHASIO_TORRENT_ADDON_HOSTS` is set
+at launch. Exporting either in a
 different terminal or reloading Compose does not change the running API. Coordinate any
 restart with the owner of the development stack. A `true` capability does not prove that
 peers are reachable. For installed servers use the [server packaging guide](../../packaging/server/README.md#provider-credentials).

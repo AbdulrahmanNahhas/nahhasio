@@ -115,7 +115,7 @@ internal fun VolumeSlider(value: Float, onChange: (Float) -> Unit, modifier: Mod
     }
 }
 
-internal enum class PlayerGlyph { Back, Fullscreen, Minimize, Play, Pause, Rewind, Forward, Next, Episodes, Sources, Audio, Captions, Volume, Speed, Fit, Download, Network, Info, Close, Lock }
+internal enum class PlayerGlyph { Back, Fullscreen, Minimize, Play, Pause, Rewind, Forward, Next, Episodes, Sources, Audio, Captions, Volume, Speed, Fit, Download, Network, Info, Chat, Close, Lock }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -240,6 +240,11 @@ internal fun PlayerAction(
                     }
                     PlayerGlyph.Network -> {
                         line(.19f,.81f,.19f,.62f); line(.40f,.81f,.40f,.48f); line(.61f,.81f,.61f,.32f); line(.82f,.81f,.82f,.17f)
+                    }
+                    PlayerGlyph.Chat -> {
+                        line(.16f, .18f, .84f, .18f); line(.84f, .18f, .84f, .68f)
+                        line(.84f, .68f, .50f, .68f); line(.50f, .68f, .30f, .84f)
+                        line(.30f, .84f, .30f, .68f); line(.30f, .68f, .16f, .68f); line(.16f, .68f, .16f, .18f)
                     }
                     PlayerGlyph.Info -> {
                         drawCircle(color, size.minDimension * .40f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.7.dp.toPx()))

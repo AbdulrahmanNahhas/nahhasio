@@ -23,6 +23,7 @@ import io.nahhasio.client.api.model.MediaJob
 import io.nahhasio.client.api.model.ProfileOverview
 import io.nahhasio.client.api.model.ProfileUpdate
 import io.nahhasio.client.api.model.PublicProfile
+import io.nahhasio.client.api.model.ServerInfo
 import io.nahhasio.client.api.model.User
 import io.nahhasio.client.api.model.FavoriteRequest
 import io.nahhasio.client.api.model.ProfileEntries
@@ -101,6 +102,9 @@ internal enum class ViewerError(val message: String) {
     SubtitleInvalid("تعذّر قراءة ملف الترجمة أو تطبيقه."),
     EditorConflict("تغيّر السجل أو أحد الأعمال المرتبطة. لم يُحفظ الطلب؛ أعد فتح المحرّر للمراجعة."),
     AccountConflict("تغيّرت بيانات الحساب. أعد فتح النموذج لتحميل النسخة الحالية."),
+    SettingsUnavailable("هذه الصفحة غير متاحة على إصدار الخادم المتصل."),
+    SettingsInvalid("راجع المدخلات أو إعدادات الخادم، ثم حاول مجددًا."),
+    SettingsConflict("تغيّرت إعدادات الخادم أو أصبحت للقراءة فقط. حدّث الصفحة قبل إعادة المحاولة."),
     PasswordRejected("لم تُقبل كلمة المرور الحالية أو الجديدة. تحقّق من المدخلات."),
     ProgressConflict("تغيّر تقدّم المشاهدة على جهاز آخر. لم يُستبدل تقدّم الخادم."),
     ProgressUnsaved("تعذّر حفظ تقدّم المشاهدة على الخادم."),
@@ -117,6 +121,8 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
     private var accessToken: String? = null
     private var artworkVariants = false
     private var torrentPlaybackAvailable: Boolean? = null
+    var serverInfo: io.nahhasio.client.api.model.ServerInfo? = null
+        private set
 
     private val renewalMutex = Mutex()
     private var remembered: RememberedSession? = null
@@ -165,7 +171,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         return renewSession(credential)
     }
 
-    private suspend fun verifyLibrary() {
+    suspend fun verifyLibrary(): ServerInfo {
         val expected = library.serverId ?: throw ViewerException(ViewerError.Identity)
         val result = transport { ServerProbe(client).check(library.origin, requestTorrentPlayback = true) }
         if (result == ProbeResult.Unavailable) throw ViewerException(ViewerError.Connection)
@@ -173,8 +179,10 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         if (result !is ProbeResult.Found || !expected.equals(result.server.serverId, ignoreCase = true)) {
             throw ViewerException(ViewerError.Identity)
         }
+        serverInfo = result.server
         artworkVariants = result.server.capabilities?.artworkVariants == true
         torrentPlaybackAvailable = result.server.capabilities?.torrentPlayback
+        return result.server
     }
 
     private suspend fun renewSession(credential: RememberedSession): ViewerIdentity {
@@ -420,6 +428,50 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         parameter("pageSize", 24)
     }) { decode<List<MediaJob>>(1024 * 1024) }
 
+    suspend fun settingsOverview() = adminSettings("server/overview")
+    suspend fun settingsOperations() = adminSettings("server/operations")
+    suspend fun settingsProviders() = adminSettings("server/settings")
+    suspend fun settingsTorrentAddons() = adminSettings("server/torrent-addons")
+    suspend fun renameSettingsServer(input: JsonObject) = adminSettings("server/settings", HttpMethod.Patch, input)
+    suspend fun requestMaintenance(input: JsonObject) = adminSettings("server/operations", HttpMethod.Post, input)
+
+    suspend fun settingsDirectory(accounts: Boolean, page: Int, search: String) =
+        request(HttpMethod.Get, "/api/v1/admin/settings/${if (accounts) "accounts" else "devices"}",
+            serverSettings = true, configure = {
+                parameter("page", page)
+                if (search.isNotBlank()) parameter("q", search)
+            }) { decode<JsonObject>(256 * 1024) }
+
+    suspend fun updateSettingsAccount(id: String, input: JsonObject): JsonObject {
+        require(isServerId(id))
+        return adminSettings("settings/accounts/$id", HttpMethod.Patch, input)
+    }
+
+    suspend fun revokeSettingsDevice(id: String, input: JsonObject): JsonObject {
+        require(isServerId(id))
+        return adminSettings("settings/devices/$id", HttpMethod.Patch, input)
+    }
+
+    suspend fun settingsInventory(table: SettingsInventory, page: Int) =
+        request(HttpMethod.Get, "/api/v1/admin/database/${table.path}", serverSettings = true, configure = {
+            parameter("page", page)
+            parameter("pageSize", 20)
+        }) { decode<JsonObject>(1024 * 1024) }
+
+    suspend fun updateProvider(input: JsonObject) = adminSettings("server/providers", HttpMethod.Put, input)
+    suspend fun testProvider(input: JsonObject) = adminSettings("server/providers/test", HttpMethod.Post, input)
+    suspend fun previewTorrentAddons(input: JsonObject) = adminSettings("server/torrent-addons/preview", HttpMethod.Post, input)
+    suspend fun saveTorrentAddons(input: JsonObject) = adminSettings("server/torrent-addons", HttpMethod.Put, input)
+
+    private suspend fun adminSettings(path: String, method: HttpMethod = HttpMethod.Get, input: JsonObject? = null) =
+        request(method, "/api/v1/admin/$path", serverSettings = true, configure = {
+            if (input != null) {
+                contentType(ContentType.Application.Json)
+                setBody(input.toString())
+                timeout { requestTimeoutMillis = 20_000 }
+            }
+        }) { decode<JsonObject>(1024 * 1024) }
+
     suspend fun publicProfile(id: String): PublicProfile {
         require(isServerId(id))
         return request(HttpMethod.Get, "/api/v1/profiles/$id") {
@@ -648,6 +700,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     suspend fun startTorrent(target: LinkedTarget, sourceId: String, download: Boolean = false): TorrentPlaybackLease {
         require(opaqueId(sourceId))
+        if (accessToken != null && torrentPlaybackAvailable == false) verifyLibrary()
         if (accessToken != null && torrentPlaybackAvailable == false) {
             throw ViewerException(ViewerError.TorrentPlaybackDisabled)
         }
@@ -773,6 +826,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         tracking: Boolean = false,
         contextualEditor: Boolean = false,
         accountWrite: Boolean = false,
+        serverSettings: Boolean = false,
         configure: HttpRequestBuilder.() -> Unit = {},
         consume: suspend HttpResponse.() -> T,
     ): T = transport {
@@ -810,6 +864,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                 } else null
                 throw ViewerException(reason ?: when (it.status.value) {
                     400 -> when {
+                        serverSettings -> ViewerError.SettingsInvalid
                         accountWrite && path == "/api/v1/me/password" -> ViewerError.PasswordRejected
                         authenticated -> ViewerError.InvalidResponse
                         else -> ViewerError.InvalidInput
@@ -817,6 +872,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     401 -> if (authenticated) ViewerError.Expired else ViewerError.InvalidCredentials
                     403 -> ViewerError.Forbidden
                     404 -> when {
+                        serverSettings -> ViewerError.SettingsUnavailable
                         torrent && path.endsWith("/torrent-download") -> ViewerError.TorrentPlaybackDisabled
                         torrent && path.startsWith("/api/v1/torrent-playback/") -> ViewerError.PlaybackExpired
                         authenticated -> ViewerError.NotFound
@@ -825,6 +881,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     422 -> if (torrent) ViewerError.NoSourceMapping else ViewerError.InvalidResponse
                     429 -> if (path.startsWith("/api/v1/subtitles/")) ViewerError.SubtitleUnavailable else ViewerError.RateLimited
                     409 -> when {
+                        serverSettings -> ViewerError.SettingsConflict
                         contextualEditor -> ViewerError.EditorConflict
                         accountWrite -> ViewerError.AccountConflict
                         tracking -> ViewerError.ProgressConflict

@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-torrent-playback = ["dep:media-transfer", "dep:tempfile"]
+torrent-playback = ["dep:media-transfer"]
 torrent-playback-fixtures = ["torrent-playback"]
 
 [dependencies]
@@ -34,7 +34,7 @@ rustix.workspace = true
 subtle.workspace = true
 unicode-normalization.workspace = true
 media-transfer = { path = "../../crates/media-transfer", features = ["http"], optional = true }
-tempfile = { version = "3", optional = true }
+tempfile = "3"
 
 [dev-dependencies]
 tower.workspace = true

@@ -21,7 +21,6 @@ internal enum class ViewerDestination(val label: String, val glyph: ViewerGlyph)
     ServerDownloads("تنزيلات خادم المنزل", ViewerGlyph.Download),
     Profile("ملفي الشخصي", ViewerGlyph.Account),
     Settings("الإعدادات", ViewerGlyph.Settings),
-    About("حول نحّاسيو والتحديثات", ViewerGlyph.Info),
     Watch("المشاهدة", ViewerGlyph.Play),
     Directory("صفحات المكتبة", ViewerGlyph.More),
 }
@@ -51,7 +50,6 @@ internal fun ViewerDestination.childDestinations() = when (this) {
     ViewerDestination.Library -> listOf(ViewerDestination.DeviceSaved, ViewerDestination.History, ViewerDestination.Collections, ViewerDestination.Downloads)
     ViewerDestination.Calendar -> listOf(ViewerDestination.Episodes)
     ViewerDestination.Episodes -> listOf(ViewerDestination.Calendar)
-    ViewerDestination.Settings -> listOf(ViewerDestination.About)
     ViewerDestination.Watch -> listOf(ViewerDestination.Browse, ViewerDestination.History)
     else -> emptyList()
 }
@@ -69,6 +67,9 @@ internal sealed interface ViewerRoute {
     val destination: ViewerDestination
 
     data class Page(override val destination: ViewerDestination) : ViewerRoute
+    data class Settings(val adminPage: ServerSettingsPage) : ViewerRoute {
+        override val destination = ViewerDestination.Settings
+    }
     @ConsistentCopyVisibility
     data class Detail private constructor(val kind: ViewerDetail, val id: String, val title: String?) : ViewerRoute {
         override val destination get() = kind.parent

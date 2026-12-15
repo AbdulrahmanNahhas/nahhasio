@@ -333,19 +333,31 @@ static mpv_node *entry_value(mpv_node_list *map, const char *key) {
 }
 
 JNIEXPORT void JNICALL Java_io_nahhasio_client_NativeProof_setCaptionStyle(
-    JNIEnv *env, jobject self, jlong handle, jint size, jint delay_ms, jboolean yellow, jboolean bold
+    JNIEnv *env, jobject self, jlong handle, jint size, jint delay_ms, jboolean bold, jint rgb, jint opacity,
+    jint background_rgb, jint background_opacity, jint position, jint outline
 ) {
     (void)env;
     (void)self;
-    if (!handle || size < 24 || size > 80 || delay_ms < -5000 || delay_ms > 5000) return;
+    if (!handle || size < 24 || size > 80 || delay_ms < -5000 || delay_ms > 5000 ||
+        opacity < 10 || opacity > 100 || background_opacity < 0 || background_opacity > 100 ||
+        position < 0 || position > 100 || outline < 0 || outline > 8) return;
     struct proof *proof = (struct proof *)(intptr_t)handle;
     double font_size = size, delay = delay_ms / 1000.0;
     int heavy = !!bold;
-    const char *color = yellow ? "#FFFF80" : "#FFFFFF";
+    double vertical_position = position, border_size = outline;
+    char foreground[10], background[10];
+    snprintf(foreground, sizeof(foreground), "#%02X%06X", (unsigned)(opacity * 255 / 100), (unsigned)rgb & 0xFFFFFF);
+    snprintf(background, sizeof(background), "#%02X%06X", (unsigned)(background_opacity * 255 / 100), (unsigned)background_rgb & 0xFFFFFF);
+    const char *color = foreground, *back_color = background_opacity > 0 ? background : "#AF000000";
+    const char *border_style = background_opacity > 0 ? "background-box" : "outline-and-shadow";
     mpv_set_property_async(proof->player, 0, "sub-font-size", MPV_FORMAT_DOUBLE, &font_size);
     mpv_set_property_async(proof->player, 0, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
     mpv_set_property_async(proof->player, 0, "sub-bold", MPV_FORMAT_FLAG, &heavy);
     mpv_set_property_async(proof->player, 0, "sub-color", MPV_FORMAT_STRING, &color);
+    mpv_set_property_async(proof->player, 0, "sub-back-color", MPV_FORMAT_STRING, &back_color);
+    mpv_set_property_async(proof->player, 0, "sub-border-style", MPV_FORMAT_STRING, &border_style);
+    mpv_set_property_async(proof->player, 0, "sub-pos", MPV_FORMAT_DOUBLE, &vertical_position);
+    mpv_set_property_async(proof->player, 0, "sub-outline-size", MPV_FORMAT_DOUBLE, &border_size);
 }
 
 JNIEXPORT jboolean JNICALL Java_io_nahhasio_client_NativeProof_addSubtitle(

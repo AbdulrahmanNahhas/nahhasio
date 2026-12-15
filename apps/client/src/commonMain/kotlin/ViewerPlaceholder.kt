@@ -67,7 +67,6 @@ private fun ViewerDestination.placeholderDescription() = when (this) {
     ViewerDestination.Downloads -> "إدارة تنزيلات الجهاز وتنزيلات خادم المنزل ليست متاحة بعد."
     ViewerDestination.DeviceDownloads -> "ستدير هنا الملفات المنزّلة إلى هذا الجهاز للمشاهدة دون اتصال."
     ViewerDestination.ServerDownloads -> "ستدير هنا التنزيلات التي ينفّذها خادم المنزل."
-    ViewerDestination.About -> "ستجد هنا معلومات الإصدار والتحديثات."
     ViewerDestination.Watch -> "التشغيل المباشر من هذه الصفحة غير متاح بعد. ابدأ المشاهدة من صفحة العمل أو الحلقة."
     ViewerDestination.Home, ViewerDestination.Browse, ViewerDestination.Search, ViewerDestination.Directory,
     ViewerDestination.Episodes, ViewerDestination.People, ViewerDestination.Studios, ViewerDestination.Planets,

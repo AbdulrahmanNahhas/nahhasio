@@ -37,6 +37,20 @@ if (providers.environmentVariable("NAHHASIO_COMPOSE_HOT").orNull == "1") {
 providers.environmentVariable("NAHHASIO_COMPOSE_BUILD_DIR").orNull?.let {
     layout.buildDirectory.set(file(it))
 }
+val clientVersion = providers.gradleProperty("nahhasioVersion")
+val generateClientVersion = tasks.register("generateClientVersion") {
+    inputs.property("version", clientVersion)
+    val output = layout.buildDirectory.dir("generated/nahhasio-version")
+    outputs.dir(output)
+    doLast {
+        val version = clientVersion.get()
+        require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+[0-9A-Za-z.+-]*").matches(version))
+        val source = output.get().file("ClientVersion.kt").asFile
+        source.parentFile.mkdirs()
+        source.writeText("package io.nahhasio.client\ninternal const val clientBuildVersion = \"$version\"\n")
+    }
+}
+
 val generatedContract = layout.buildDirectory.dir("generated/nahhasio-contract")
 val openApi = layout.projectDirectory.file("../../packages/api-contract/openapi.json")
 openApiGenerate {
@@ -104,6 +118,7 @@ kotlin {
     }
     sourceSets {
         commonMain {
+            kotlin.srcDir(generateClientVersion)
             kotlin.srcDir(tasks.named("openApiGenerate").map {
                 generatedContract.get().dir("src/commonMain/kotlin")
             })

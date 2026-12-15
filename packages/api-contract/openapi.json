@@ -2742,6 +2742,355 @@
         }
       }
     },
+    "/api/v1/admin/settings/accounts": {
+      "get": {
+        "operationId": "getSettingsAccounts",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsAccounts"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator required or target protected"
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/settings/accounts/{id}": {
+      "patch": {
+        "operationId": "changeSettingsAccount",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsAccessChanged"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator required or target protected"
+          },
+          "409": {
+            "description": "Stale revision or a policy is externally managed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsAccountChange"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/settings/devices": {
+      "get": {
+        "operationId": "getSettingsDevices",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDevices"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator required or target protected"
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/settings/devices/{id}": {
+      "patch": {
+        "operationId": "revokeSettingsDevice",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsAccessChanged"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator required or target protected"
+          },
+          "409": {
+            "description": "Stale revision or a policy is externally managed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsDeviceRevocation"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/server/providers": {
+      "put": {
+        "operationId": "updateProviderKey",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderKeyUpdate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/server/providers/test": {
+      "post": {
+        "operationId": "testProviderKey",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyTestResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderKeyTest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/server/torrent-addons": {
+      "get": {
+        "operationId": "getTorrentAddonSettings",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentAddonSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        }
+      },
+      "put": {
+        "operationId": "saveTorrentAddons",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentAddonSaveResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TorrentAddonUpdate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/server/torrent-addons/preview": {
+      "post": {
+        "operationId": "previewTorrentAddons",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TorrentAddonPreview"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TorrentAddonUpdate"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/subtitles/subdl/search": {
       "post": {
         "operationId": "searchSubdl",
@@ -16217,6 +16566,395 @@
           }
         }
       },
+      "SettingsPolicySummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "audience",
+          "age",
+          "sexualityRisk",
+          "behavioralRisk",
+          "theologyRisk",
+          "hasInclusionFilter"
+        ],
+        "properties": {
+          "audience": {
+            "type": "string"
+          },
+          "age": {
+            "type": "string"
+          },
+          "sexualityRisk": {
+            "type": "string"
+          },
+          "behavioralRisk": {
+            "type": "string"
+          },
+          "theologyRisk": {
+            "type": "string"
+          },
+          "hasInclusionFilter": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SettingsAccount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "avatarKey",
+          "kind",
+          "status",
+          "lastSeenAt",
+          "discoverable",
+          "access",
+          "policy",
+          "revision",
+          "editable"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "avatarKey": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "type": ["string", "null"]
+          },
+          "discoverable": {
+            "type": "boolean"
+          },
+          "access": {
+            "type": "string",
+            "enum": ["allowed", "blocked", "custom"]
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingsPolicySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SettingsDevice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "platform", "lastSeenAt", "revoked", "current", "revision"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "type": ["string", "null"]
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "current": {
+            "type": ["boolean", "null"]
+          },
+          "revision": {
+            "type": "string"
+          }
+        }
+      },
+      "SettingsAccounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rows", "total"],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingsAccount"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "SettingsDevices": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rows", "total"],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettingsDevice"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "SettingsAccountChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "name", "discoverable"],
+        "properties": {
+          "expectedRevision": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "discoverable": {
+            "type": "boolean"
+          },
+          "access": {
+            "type": "boolean"
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "signOut": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SettingsDeviceRevocation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "revoke"],
+        "properties": {
+          "expectedRevision": {
+            "type": "string"
+          },
+          "revoke": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SettingsAccessChanged": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ok"],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProviderKeyUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "provider", "action"],
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "provider": {
+            "type": "string",
+            "enum": ["tmdb", "fanart"]
+          },
+          "action": {
+            "type": "string",
+            "enum": ["set", "disable", "environment"]
+          },
+          "key": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 8,
+            "maxLength": 4096
+          }
+        }
+      },
+      "ProviderKeyTest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["provider"],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": ["tmdb", "fanart"]
+          }
+        }
+      },
+      "ProviderKeyTestResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["ok", "rejected", "unconfigured", "rate-limited", "unavailable"]
+          }
+        }
+      },
+      "TorrentAddonDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": ["string", "null"],
+            "writeOnly": true,
+            "description": "Omit or use null to retain the URL of the saved entry referenced by keep."
+          },
+          "config": {
+            "type": ["string", "null"],
+            "writeOnly": true,
+            "description": "Omit or use null to retain private configuration. Use an empty string to remove it."
+          },
+          "keep": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "description": "Zero-based index in the specified saved revision."
+          }
+        }
+      },
+      "TorrentAddonUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "addons"],
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "addons": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/TorrentAddonDraft"
+            }
+          }
+        }
+      },
+      "TorrentAddonSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "hasConfig"],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "hasConfig": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TorrentAddonSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "editable", "invalid", "source", "approvedHosts", "addons"],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "invalid": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "enum": ["server", "environment", "unconfigured"]
+          },
+          "approvedHosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "addons": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/TorrentAddonSummary"
+            }
+          }
+        }
+      },
+      "TorrentAddonSaveResult": {
+        "oneOf": [
+          { "$ref": "#/components/schemas/TorrentAddonSettings" },
+          { "$ref": "#/components/schemas/TorrentAddonErrors" }
+        ]
+      },
+      "TorrentAddonErrors": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["errors"],
+        "properties": {
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TorrentAddonPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["addons", "errors"],
+        "properties": {
+          "addons": {
+            "anyOf": [
+              {
+                "type": "array",
+                "maxItems": 2,
+                "items": {
+                  "$ref": "#/components/schemas/TorrentAddonSummary"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ProviderKeyStatus": {
         "type": "object",
         "additionalProperties": false,
@@ -16227,7 +16965,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["server", "environment", "disabled"]
+            "enum": ["server", "environment", "disabled", "unconfigured"]
           }
         }
       },

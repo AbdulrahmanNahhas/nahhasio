@@ -28,7 +28,9 @@ pub fn router(pool: PgPool) -> Router {
 
 pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
     let catalog = database::routes(pool.clone(), token);
-    let (torrent_routes, torrent_playback) = torrent::routes(pool.clone());
+    let addons = torrent::settings::Addons::from_environment();
+    let (torrent_routes, torrent_engine) = torrent::routes(pool.clone(), addons.clone());
+    let addon_settings = torrent::settings::routes(pool.clone(), addons.clone());
     let client = catalog::routes(pool.clone())
         .merge(torrent_routes)
         .route_layer(axum::middleware::from_fn_with_state(
@@ -40,7 +42,7 @@ pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
     Router::new()
         .route(
             "/api/v1/server/info",
-            get(move |State(pool), headers| server_info(pool, headers, torrent_playback)),
+            get(move |State(pool), headers| server_info(pool, headers, torrent_engine, addons)),
         )
         .route("/api/health/live", get(live))
         .route("/api/health/ready", get(ready))
@@ -49,6 +51,7 @@ pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
         .merge(client)
         .merge(auth)
         .merge(admin)
+        .merge(addon_settings)
         .merge(media::routes(pool.clone()))
         .merge(subtitles::routes(pool))
         .layer(
@@ -69,7 +72,8 @@ pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
 async fn server_info(
     pool: PgPool,
     headers: HeaderMap,
-    torrent_playback: bool,
+    torrent_engine: bool,
+    addons: torrent::settings::Addons,
 ) -> Result<Response, StatusCode> {
     let (id, name): (String, String) =
         sqlx::query_as("select id::text,name from server_instance where singleton")
@@ -93,7 +97,13 @@ async fn server_info(
                 .eq_ignore_ascii_case("include=torrent-playback")
         })
     {
-        capabilities["torrentPlayback"] = torrent_playback.into();
+        let configured = torrent_engine
+            && addons
+                .configuration()
+                .await
+                .as_deref()
+                .is_some_and(nahhasio_torrent_sources::has_configured_addon);
+        capabilities["torrentPlayback"] = configured.into();
     }
     Ok((
         [(header::VARY, "Prefer")],

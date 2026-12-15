@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import io.nahhasio.client.rememberDevicePreference
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 
 @Serializable
 internal enum class AppearanceTheme(val family: ThemeFamily, val dark: Boolean) {
@@ -30,12 +31,14 @@ internal enum class AppearanceTheme(val family: ThemeFamily, val dark: Boolean) 
 }
 
 internal val LocalSelectAppearance = staticCompositionLocalOf<(AppearanceTheme) -> Unit> { {} }
+internal val LocalReduceMotion = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
 @Composable
 internal fun NahhasioTheme(family: FontFamily, content: @Composable () -> Unit) {
     val (appearance, select) = rememberDevicePreference("appearance", AppearanceTheme.Phantom, AppearanceTheme.serializer())
-    CompositionLocalProvider(LocalSelectAppearance provides select) {
-        DesignTheme(appearance.settings(), family, content)
+    val (reduceMotion, changeMotion) = rememberDevicePreference("reduced-motion", false, Boolean.serializer())
+    CompositionLocalProvider(LocalSelectAppearance provides select, LocalReduceMotion provides changeMotion) {
+        DesignTheme(appearance.settings().copy(reducedMotion = reduceMotion), family, content)
     }
 }
 

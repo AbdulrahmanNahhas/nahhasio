@@ -26,7 +26,7 @@ internal fun SavedPosterCard(
     val poster by rememberSavedPoster(entry, state, model, decodeImage)
     val status = when {
         !entry.availableOffline -> "تحتاج النسخة إلى التحقّق"
-        (entry.pendingCount ?: 0) > 0 -> "بانتظار المزامنة"
+        (entry.pendingCount ?: 0) > 0 -> "تغييرات محلية غير متزامنة"
         else -> "البيانات والصورة محفوظتان"
     }
     WorkPosterCard(entry.title, status, poster, modifier, enabled = !state.busy,
@@ -129,7 +129,7 @@ private fun SavedWorkHeader(
                     overflow = TextOverflow.Ellipsis)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (saved.pending.isNotEmpty()) DesignBadge("⁦${saved.pending.size}⁩ تغييرات بانتظار المزامنة")
+                if (saved.pending.isNotEmpty()) DesignBadge("⁦${saved.pending.size}⁩ تغييرات محلية غير متزامنة")
                 if (!state.offlineOnly) WorkButton("فتح صفحة العمل", ViewerGlyph.Browse,
                     { model.openWork(saved.entry.id) }, enabled = !state.busy)
                 if (saved.pending.isNotEmpty()) {

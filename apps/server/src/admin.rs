@@ -1,4 +1,5 @@
 //! Session-authorized administration. The legacy local database token is not a client credential.
+mod access_settings;
 mod editor;
 mod full_editor;
 mod inspection;
@@ -28,9 +29,10 @@ pub fn routes(pool: PgPool) -> Router {
         .merge(editor::routes(pool.clone()))
         .merge(full_editor::routes(pool.clone()))
         .merge(inspection::routes(pool.clone()))
+        .merge(access_settings::routes(pool.clone()))
         .merge(server::routes(pool))
 }
-async fn no_store(request: axum::extract::Request, next: middleware::Next) -> Response {
+pub(crate) async fn no_store(request: axum::extract::Request, next: middleware::Next) -> Response {
     let mut response = next.run(request).await;
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -38,7 +40,7 @@ async fn no_store(request: axum::extract::Request, next: middleware::Next) -> Re
     );
     response
 }
-struct Error(StatusCode, &'static str);
+pub(crate) struct Error(pub(crate) StatusCode, pub(crate) &'static str);
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         (self.0, Json(json!({"message":self.1}))).into_response()
