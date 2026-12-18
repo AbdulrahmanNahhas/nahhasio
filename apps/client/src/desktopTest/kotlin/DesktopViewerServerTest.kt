@@ -29,6 +29,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DesktopViewerServerTest {
+    private val useSecondOrigin = nextFixture.getAndIncrement() % 2 == 1
+
+    private companion object {
+        val nextFixture = java.util.concurrent.atomic.AtomicInteger()
+    }
+
     @Test
     fun renewsRememberedSessionAndRetainsScopedOfflineChangesAcrossRestart() = runBlocking {
         val library = fixtureLibrary()
@@ -592,6 +598,10 @@ class DesktopViewerServerTest {
                         "user":{"id":"fixture","name":"Fixture","email":"fixture@example.test","role":"admin",
                         "accountId":"${library.serverId}","kind":"admin","avatarKey":"","bio":"","isAdmin":true,
                         "updatedAt":"2026-12-06T00:00:00Z"}}""")
+                    "/api/v1/works/${target.workId}/torrent-sources" -> {
+                        val body = if (capability == null) "" else """{"code":"target_not_found"}"""
+                        respond(body, HttpStatusCode.NotFound)
+                    }
                     "/api/v1/works/${target.workId}/torrent-playback" -> {
                         starts++
                         respond("""{"code":"source_unavailable"}""", HttpStatusCode.ServiceUnavailable)
@@ -601,6 +611,9 @@ class DesktopViewerServerTest {
             }))
             try {
                 api.login("fixture@example.test", "fixture-password")
+                val discovery = assertFailsWith<ViewerException> { api.torrentSources(target) }
+                assertEquals(if (capability == null) ViewerError.TorrentServerUnsupported else ViewerError.NotFound,
+                    discovery.reason)
                 val failure = assertFailsWith<ViewerException> { api.startTorrent(target, "a".repeat(48)) }
                 assertEquals(if (capability == false) ViewerError.TorrentPlaybackDisabled else ViewerError.TransferUnavailable,
                     failure.reason)
@@ -942,6 +955,8 @@ class DesktopViewerServerTest {
             awaitStatus { it.position > 12.2 && !it.paused }
             val sample = playerStatus(native)
             withContext(Dispatchers.Main) { viewer.reportPlayback(playback, sample.position, sample.duration) }
+            NativeProof.seek(native, sample.duration - 1)
+            awaitStatus { it.ended }
         }
         withContext(Dispatchers.Main) { viewer.back() }
         assertNull(viewer.state.value.playback)
@@ -1363,6 +1378,17 @@ class DesktopViewerServerTest {
             withContext(Dispatchers.Main) { viewer.openEpisode(linked.id) }
             assertEquals(false, viewer.state.value.work?.inlineEpisode)
             assertEquals(linked.id, viewer.state.value.work?.episode?.id)
+
+            withContext(Dispatchers.Main) { viewer.playWork(part.id, part.episodes.first().id, restart = true) }
+            assertNotNull(viewer.idle().playback)
+            withContext(Dispatchers.Main) { viewer.nextEpisode() }
+            val next = viewer.idle()
+            assertNotNull(next.playback)
+            assertEquals(linked.id, next.work?.episode?.id)
+            withContext(Dispatchers.Main) { viewer.backToSeries() }
+            assertNull(viewer.state.value.playback)
+            assertNull(viewer.state.value.work?.episode)
+            assertEquals(false, viewer.state.value.work?.showReleases)
         } finally {
             withContext(Dispatchers.Main) { viewer.logout() }
             viewer.idle()
@@ -1374,8 +1400,10 @@ class DesktopViewerServerTest {
     }
 
     private fun fixtureLibrary(): SavedLibrary {
-        val origin = System.getenv("NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN")
-        assumeTrue(origin != null)
+        val primaryOrigin = System.getenv("NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN")
+        assumeTrue(primaryOrigin != null)
+        val origin = if (useSecondOrigin) System.getenv("NAHHASIO_COMPOSE_VIEWER_SECOND_ORIGIN") ?: primaryOrigin
+            else primaryOrigin
         require(origin != null && origin.startsWith("http://127.0.0.1:") && serverOrigin(origin) == origin)
         return SavedLibrary(origin, "مكتبة الاختبار", "97900000-0000-4000-8000-000000000001")
     }

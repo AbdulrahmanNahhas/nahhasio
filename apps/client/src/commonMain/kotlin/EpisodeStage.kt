@@ -3,7 +3,6 @@ package io.nahhasio.client
 import io.nahhasio.client.ui.SurfaceKind
 import io.nahhasio.client.ui.Design
 import io.nahhasio.client.ui.ViewerDivider
-import io.nahhasio.client.ui.ViewerChip
 import io.nahhasio.client.ui.ViewerAction
 import io.nahhasio.client.ui.ViewerActionStyle
 import io.nahhasio.client.ui.ViewerGlyph
@@ -91,38 +90,6 @@ import io.nahhasio.client.api.model.WorkViewerState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
-
-internal enum class WorkEpisodeFilter(val label: String) {
-    All("الكل"), Watched("شُوهدت"), Unwatched("لم تُشاهد"),
-}
-
-@Composable
-internal fun EpisodeListFilters(
-    filter: WorkEpisodeFilter, shown: Int, total: Int, trackingAvailable: Boolean, choose: (WorkEpisodeFilter) -> Unit,
-) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val filters: @Composable () -> Unit = {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WorkEpisodeFilter.entries.forEach { option ->
-                    ViewerChip(selected = option == filter, onClick = { choose(option) }, label = { Text(option.label) },
-                        shape = RoundedCornerShape(10.dp), enabled = trackingAvailable || option == WorkEpisodeFilter.All)
-                }
-            }
-        }
-        val count: @Composable () -> Unit = {
-            Text("⁦$shown⁩ من ⁦$total⁩ حلقة", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium)
-        }
-        if (maxWidth >= 440.dp) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically) {
-            filters()
-            count()
-        } else Column {
-            filters()
-            Box(Modifier.align(Alignment.End)) { count() }
-        }
-    }
-}
 
 @Composable
 internal fun EpisodeStage(

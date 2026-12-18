@@ -54,6 +54,7 @@ internal fun ViewerShelf(
     inset: androidx.compose.ui.unit.Dp = layout.gutter,
     gap: androidx.compose.ui.unit.Dp = layout.posterGap,
     controls: @Composable RowScope.() -> Unit = {},
+    edgeClearance: androidx.compose.ui.unit.Dp = 0.dp,
     content: LazyListScope.() -> Unit,
 ) {
     val list = rememberLazyListState()
@@ -74,7 +75,8 @@ internal fun ViewerShelf(
         }
         LazyRow(
             state = list,
-            contentPadding = PaddingValues(start = inset, end = inset, top = 19.dp, bottom = 12.dp),
+            contentPadding = PaddingValues(start = maxOf(inset, edgeClearance), end = maxOf(inset, edgeClearance),
+                top = 19.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(gap),
             modifier = Modifier.fillMaxWidth().pointerInput(list, rtl, wheelStep) {
                 awaitPointerEventScope {

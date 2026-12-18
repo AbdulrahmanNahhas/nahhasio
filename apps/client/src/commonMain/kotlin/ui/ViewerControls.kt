@@ -139,7 +139,8 @@ internal fun BrowseToolbarButton(
 ) {
     val source = remember { MutableInteractionSource() }
     val hover by source.collectIsHoveredAsState()
-    val focus by source.collectIsFocusedAsState()
+    val hasFocus by source.collectIsFocusedAsState()
+    val focus = hasFocus && LocalViewerKeyboardNavigation.current
     val design = Design.current
     val p = design.colors
     val bg by animateColorAsState(if (hover || focus || expanded) p.raised else p.panel)

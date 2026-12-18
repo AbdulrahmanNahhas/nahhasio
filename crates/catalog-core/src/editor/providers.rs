@@ -64,6 +64,12 @@ async fn tmdb(path: &str, params: &[(&str, String)]) -> Result<Value> {
         .send()
         .await
         .map_err(|_| invalid("TMDB request failed"))?;
+    if matches!(
+        response.status(),
+        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+    ) {
+        return Err(invalid("TMDB credential rejected"));
+    }
     json(response).await
 }
 fn safe_image_path(path: &str) -> bool {

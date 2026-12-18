@@ -46,6 +46,10 @@
     deno
     podman
     flatpak-builder
+    appstream
+    ostree
+    zstd
+    gnupg
     python3
     noto-fonts-color-emoji
     libtorrent-rasterbar

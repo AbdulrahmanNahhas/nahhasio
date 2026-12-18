@@ -123,6 +123,7 @@ internal data class PlayerStatus(
     val buffered: Double = 0.0,
     val buffering: Boolean = false,
     val waitingForPeers: Boolean = false,
+    val ended: Boolean = false,
 )
 
 internal data class PlayerTrack(

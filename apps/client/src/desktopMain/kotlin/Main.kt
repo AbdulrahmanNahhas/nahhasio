@@ -136,7 +136,7 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
             windowConnection = connection
         }
         val preferences = remember { FileDevicePreferences(desktopLibraryDirectory().resolve("preferences-v1")) }
-        DeviceAppTheme(rememberDesktopTypography(), state, preferences) {
+        DeviceAppTheme(rememberDesktopTypography(), state, preferences, desktopScale = true) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize()) {
                     val localPlayback = local
@@ -233,10 +233,11 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                                             if (art != null) CatalogArtwork(art, 1280, modifier, viewer, ::decodeDesktopImage)
                                         },
                                         nextEpisode = next?.let { viewer::nextEpisode },
+                                        backToSeries = state.work?.episode?.let { viewer::backToSeries },
                                         nextEpisodeLabel = watchLabel(
                                             if (next != null && next.first != state.work?.installmentId) WatchIntent.NewSeason else WatchIntent.NextEpisode,
                                             next?.second?.number, hasFile = true,
-                                        ),
+                                        ) + (next?.second?.title?.takeIf(String::isNotBlank)?.let { " · ⁨$it⁩" } ?: ""),
                                     )
                                 }
                             } else null,
@@ -261,6 +262,7 @@ private fun PlayerWithFullscreen(
     sources: PlayerSources? = null,
     nextEpisode: (() -> Unit)? = null,
     nextEpisodeLabel: String = "الحلقة التالية",
+    backToSeries: (() -> Unit)? = null,
     episodes: PlayerEpisodes? = null,
     progressNotice: String? = null,
     workLogo: ImageBitmap? = null,
@@ -274,7 +276,7 @@ private fun PlayerWithFullscreen(
         playback, close, initialPosition, reportPosition, title, detail,
         fullscreen = window.placement == WindowPlacement.Fullscreen,
         sourceLabel = sourceLabel, sources = sources, nextEpisode = nextEpisode, nextEpisodeLabel = nextEpisodeLabel,
-        episodes = episodes, progressNotice = progressNotice,
+        episodes = episodes, progressNotice = progressNotice, backToSeries = backToSeries,
         workLogo = workLogo, episodeContext = episodeContext, summary = summary, openingArtwork = openingArtwork,
     ) {
         window.placement = when {

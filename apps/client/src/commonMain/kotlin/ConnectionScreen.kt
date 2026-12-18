@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -35,6 +37,8 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import io.nahhasio.client.ui.ActionSize
 import io.nahhasio.client.ui.ActionTone
+import io.nahhasio.client.ui.AppearanceTheme
+import io.nahhasio.client.ui.LocalSelectAppearance
 import io.nahhasio.client.ui.Design
 import io.nahhasio.client.ui.DesignAction
 import io.nahhasio.client.ui.DesignPanel
@@ -42,6 +46,7 @@ import io.nahhasio.client.ui.ViewerConfirmation
 import io.nahhasio.client.ui.ViewerField
 import io.nahhasio.client.ui.ViewerFieldStyle
 import io.nahhasio.client.ui.ViewerGlyph
+import io.nahhasio.client.ui.ViewerIcon
 
 @Composable
 internal fun ConnectionScreen(
@@ -56,11 +61,12 @@ internal fun ConnectionScreen(
         val viewportHeight = maxHeight
         LibraryAccessBackdrop(Modifier.matchParentSize())
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = viewportHeight).padding(20.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = viewportHeight)
+                .padding(start = 20.dp, end = 20.dp, top = 60.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            DesignPanel(Modifier.widthIn(max = 510.dp).fillMaxWidth()) {
+            DesignPanel(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                 if (onReturnToLogin != null) {
                     DesignAction(
                         "العودة إلى تسجيل الدخول",
@@ -72,7 +78,6 @@ internal fun ConnectionScreen(
                         enabled = !state.showAddForm || !state.busy,
                     )
                 }
-                Text("اتصال المكتبة", color = p.accent, style = MaterialTheme.typography.labelLarge)
                 Text(
                     when {
                         onReturnToLogin != null -> "تغيير الخادم"
@@ -119,7 +124,28 @@ internal fun ConnectionScreen(
                 }
             }
         }
+        LibraryAccessThemeButton(Modifier.align(Alignment.TopStart).padding(12.dp))
     }
+}
+
+@Composable
+internal fun LibraryAccessThemeButton(modifier: Modifier = Modifier) {
+    val current = AppearanceTheme.current(Design.current.settings)
+    val selectTheme = LocalSelectAppearance.current
+    val next = when (current) {
+        AppearanceTheme.Phantom -> AppearanceTheme.Light
+        AppearanceTheme.Light -> AppearanceTheme.Dark
+        AppearanceTheme.Dark -> AppearanceTheme.Phantom
+    }
+    DesignAction(
+        when (next) {
+            AppearanceTheme.Phantom -> "التبديل إلى سمة فانتوم"
+            AppearanceTheme.Light -> "التبديل إلى السمة الفاتحة"
+            AppearanceTheme.Dark -> "التبديل إلى السمة الداكنة"
+        },
+        { selectTheme(next) }, modifier, tone = ActionTone.Outline, size = ActionSize.Small,
+        icon = ViewerGlyph.Artwork, iconOnly = true,
+    )
 }
 
 @Composable
@@ -137,7 +163,16 @@ private fun LibraryPicker(
         DesignPanel(Modifier.fillMaxWidth()) {
             Text("⁨${library.name}⁩", color = p.ink, style = MaterialTheme.typography.titleMedium)
             Text("⁦${library.origin}⁩", color = p.muted, style = MaterialTheme.typography.bodySmall)
-            result?.let { ConnectionResult(it) }
+            if (result is ProbeResult.Found) {
+                Row(Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ViewerIcon(ViewerGlyph.Check, p.ink, Modifier.size(16.dp))
+                    Text("الخادم جاهز · ⁦v${result.server.version}⁩", color = p.muted,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            } else if (result != null) {
+                ConnectionResult(result)
+            }
             if (selected && result is ProbeResult.Found) {
                 if (library.serverId != null) {
                     DesignAction(

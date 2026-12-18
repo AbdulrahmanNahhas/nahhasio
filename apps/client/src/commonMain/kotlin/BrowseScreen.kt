@@ -91,8 +91,8 @@ internal fun Browse(
             }
         }
     }
-    LaunchedEffect(current.options.view, current.options.filters.privacy, current.options.filters.facets.isNotEmpty(), showFilters) {
-        if (!showFilters && current.options.filters.facets.isNotEmpty() && filterLabels.isEmpty()) {
+    LaunchedEffect(current.options.view, current.options.filters.privacy, current.options.filters.facets.isNotEmpty(), current.options.group, showFilters) {
+        if (!showFilters && (current.options.filters.facets.isNotEmpty() || current.options.group.facet != null) && filterLabels.isEmpty()) {
             try {
                 fetchFilters(current.options.copy(filters = BrowseFilters(privacy = current.options.filters.privacy), publicOnly = false))
             } catch (_: ViewerException) {
@@ -192,12 +192,14 @@ internal fun Browse(
             }
         }
         val sections = entries.groupBy { it.groupKey.orEmpty() }
+        val groupLabels = current.options.group.facet?.let { filterLabels[it] }?.options.orEmpty()
+            .associate { it.value to it.label }
         val totals = page?.groups.orEmpty().associate { it.key to it.count }
         for ((key, groupEntries) in sections) {
             if (current.options.group != BrowseGroup.None) item(key = "group:$key", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.padding(top = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(current.options.group.title(key), Modifier.semantics { heading() },
+                    Text(current.options.group.title(key, groupLabels[key]), Modifier.semantics { heading() },
                         style = MaterialTheme.typography.titleLarge)
                     totals[key]?.let { Text("⁦$it⁩", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
@@ -226,22 +228,11 @@ internal fun Browse(
                 }
             }
         }
-        if (page != null && (page.page > 1 || page.page.toLong() * browsePageSize < page.total)) {
-            item(key = "browse-pages", span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ViewerAction(style = ViewerActionStyle.Text,
-                        onClick = { model.browse(current.query, page.page - 1) },
-                        enabled = !state.busy && page.page > 1,
-                    ) { Text("السابق") }
-                    Text("صفحة ⁦${page.page}⁩")
-                    ViewerAction(style = ViewerActionStyle.Text,
-                        onClick = { model.browse(current.query, page.page + 1) },
-                        enabled = !state.busy && page.page.toLong() * browsePageSize < page.total,
-                    ) { Text("التالي") }
+        if (page != null && page.page.toLong() * page.pageSize < page.total) {
+            item(key = "browse-load-more", span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    ViewerAction(style = ViewerActionStyle.Text, onClick = model::loadMoreBrowse,
+                        enabled = !state.busy) { Text(if (state.busy) "جارٍ التحميل…" else "تحميل المزيد") }
                 }
             }
         }

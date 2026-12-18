@@ -26,11 +26,13 @@ internal enum class BrowsePrivacy(val value: String, val label: String) {
     Public("public", "العامة فقط"), All("all", "العامة والخاصة"), Private("private", "الخاصة فقط"),
 }
 
-internal enum class BrowseGroup(val value: String?, val label: String) {
+internal enum class BrowseGroup(val value: String?, val label: String, val facet: String? = null) {
     None(null, "بلا تجميع"), Year("year", "سنة الإصدار"), Format("format", "الصيغة"),
-    Audience("audience", "الجمهور"), Status("status", "حالة الإصدار"), Watch("watchState", "حالة المشاهدة");
+    Audience("audience", "الجمهور"), Status("status", "حالة الإصدار"), Watch("watchState", "حالة المشاهدة"),
+    Country("country", "بلد الإنتاج", "countries"), Studio("studio", "الاستوديو الرئيسي", "studios"),
+    Planet("planet", "الكوكب", "planets");
 
-    fun title(key: String) = when (this) {
+    fun title(key: String, catalogLabel: String? = null) = when (this) {
         Year -> key.toIntOrNull()?.toString()
         Format -> when (key) { "animated" -> "رسوم متحركة"; "live-action" -> "تمثيل حي"; else -> null }
         Audience -> when (key) {
@@ -42,6 +44,7 @@ internal enum class BrowseGroup(val value: String?, val label: String) {
         }
         Status -> statusLabel(key)
         Watch -> BrowseWatch.entries.firstOrNull { it.value == key }?.label
+        Country, Studio, Planet -> catalogLabel ?: key.takeUnless { it == "__none__" || isServerId(it) }
         None -> null
     } ?: "غير معروف"
 }

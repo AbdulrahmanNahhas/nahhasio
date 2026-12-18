@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 VERSION = 1
-HOST_TOOLS_VERSION = "0.2.0"
+HOST_TOOLS_VERSION = "0.5.0"
 OFFICIAL_FEED = "https://github.com/AbdulrahmanNahhas/nahhasio/releases/download/nahhasio-"
 _tools_spec = importlib.util.spec_from_file_location("nahhasio_host_tools", Path(__file__).resolve().with_name("host_tools.py"))
 if _tools_spec is None or _tools_spec.loader is None:

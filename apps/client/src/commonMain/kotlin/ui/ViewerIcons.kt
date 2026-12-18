@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 
 internal enum class ViewerGlyph { Home, Browse, Search, Account, Back, Chevron, Mail, Server, Lock, Check, Calendar, Orbit, Episodes, Music, Studio, Award, People, Download,
     Poster, Banner, Type, Table, Reset, Close, Settings, More, Layers, Plus, Play, Pause, Forward, Info, Star, Bookmark, Eye,
-    Heart, External, Link, Chat, Sort, FilledPlay, Tick, Swords, Book, Warning, Note, Clock, Upload, Artwork, FilledBookmark, FilledStar }
+    Heart, External, Link, Chat, Sort, FilledPlay, Tick, Swords, Book, Warning, Note, Clock, Upload, Artwork, FilledBookmark, FilledStar, Logout }
 
 @Composable
 internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = Modifier.size(20.dp)) {
@@ -42,6 +42,10 @@ internal fun ViewerIcon(glyph: ViewerGlyph, color: Color, modifier: Modifier = M
             ViewerGlyph.Account -> {
                 circle(12, 8, 3.5f)
                 drawArc(color, 180f, 180f, false, p(4, 14), Size(16 * unit, 13 * unit), style = Stroke(stroke))
+            }
+            ViewerGlyph.Logout -> {
+                line(11, 4, 5, 4); line(5, 4, 5, 20); line(5, 20, 11, 20)
+                line(10, 12, 21, 12); line(21, 12, 17, 8); line(21, 12, 17, 16)
             }
             ViewerGlyph.Back -> { line(4, 12, 20, 12); line(20, 12, 14, 6); line(20, 12, 14, 18) }
             ViewerGlyph.Chevron -> { line(8, 10, 12, 14); line(12, 14, 16, 10) }

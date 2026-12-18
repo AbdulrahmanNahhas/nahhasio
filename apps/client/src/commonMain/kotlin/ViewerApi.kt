@@ -71,10 +71,12 @@ internal enum class ViewerError(val message: String) {
     Forbidden("لا يملك حسابك صلاحية الوصول هنا."),
     RateLimited("كثرت محاولات تسجيل الدخول. انتظر قليلًا ثم أعد المحاولة."),
     NotFound("لم يعد هذا العمل متاحًا في المكتبة."),
+    ServerJobNotFound("لم تظهر العملية في سجل العمليات الأخيرة. يمكنك المحاولة مجددًا."),
     PlanetNotFound("لم يعد هذا الكوكب متاحًا في المكتبة."),
     NoLinkedFile("لا يوجد ملف متاح لهذا الإصدار في مكتبة المنزل."),
     NoTorrentSource("لم يجد المزوّد مصدر تورنت متاحًا لهذا الإصدار."),
     TorrentUnavailable("مصادر التورنت غير متاحة من خادم المنزل الآن. تحقّق من إعداد المزوّدين أو جرّب ملفًا من المنزل."),
+    TorrentServerUnsupported("إصدار خادم المنزل لا يدعم مصادر التورنت. حدّث الخادم أو شغّل ملفًا من مكتبة المنزل."),
     TorrentPlaybackDisabled("خادم المنزل يعرض مصادر التورنت، لكن تشغيلها غير مفعّل عليه. جرّب ملفًا من المنزل."),
     SourceChanged("لم يعد هذا المصدر صالحًا. أعد البحث عن المصادر."),
     NoSourceMapping("لا يحمل هذا الإصدار معرّفًا صالحًا للبحث. جرّب التشغيل من المنزل."),
@@ -90,6 +92,11 @@ internal enum class ViewerError(val message: String) {
     TransferUnavailable("تعذّر فتح فيديو التورنت. جرّب مصدرًا آخر."),
     InvalidInput("تحقّق من البريد الإلكتروني وكلمة المرور."),
     InvalidResponse("أعاد الخادم بيانات غير متوافقة مع هذا الإصدار."),
+    ArtworkProviderNotConfigured("مفتاح TMDB غير مفعّل على الخادم. تحقّق من إعدادات المزوّدين."),
+    ArtworkProviderRejected("رفض TMDB بيانات الاعتماد. تحقّق من مفتاح TMDB في إعدادات الخادم."),
+    ArtworkProviderUnavailable("تعذّر جلب الصور من TMDB. اختبر اتصال المزوّد من إعدادات الخادم ثم أعد المحاولة."),
+    ArtworkEpisodeGroupAmbiguous("لدى TMDB أكثر من مجموعة لترقيم حلقات هذا العمل، وتعذّر تحديد المجموعة المطابقة تلقائيًا."),
+    ArtworkLookupRejected("رفض الخادم طلب صور الحلقات. تحقّق من معرّف TMDB وترقيم الموسم والحلقات."),
     LogoutFailed("انتهت الجلسة على هذا الجهاز، وتعذّر تأكيد إنهائها على الخادم."),
     SecureStoreUnavailable("تعذّر الوصول إلى مخزن بيانات الاعتماد. يمكنك تسجيل الدخول دون تذكّر الجلسة."),
     RememberedExpired("هذه الجلسة المحفوظة لم تعد صالحة. سجّل الدخول مرة أخرى."),
@@ -424,9 +431,49 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         return request(HttpMethod.Get, "/api/v1/profiles/$id/overview") { decode<ProfileOverview>(64 * 1024) }
     }
 
-    suspend fun serverMediaJobs() = request(HttpMethod.Get, "/api/v1/admin/media/jobs", configure = {
-        parameter("pageSize", 24)
-    }) { decode<List<MediaJob>>(1024 * 1024) }
+    suspend fun serverMediaJobs(page: Int = 1, pageSize: Int = 24) =
+        request(HttpMethod.Get, "/api/v1/admin/media/jobs", configure = {
+            parameter("page", page)
+            parameter("pageSize", pageSize)
+        }) { decode<List<MediaJob>>(1024 * 1024) }
+
+    suspend fun findServerMediaJob(id: String): MediaJob? {
+        require(isServerId(id))
+        val pageSize = 24
+        for (page in 1..5) {
+            val jobs = serverMediaJobs(page, pageSize)
+            jobs.firstOrNull { it.id == id }?.let { return it }
+            if (jobs.size < pageSize) return null
+        }
+        return null
+    }
+
+    suspend fun serverMediaFiles(ids: Set<String>): ServerFileLookup {
+        require(ids.all(::isServerId))
+        val found = mutableMapOf<String, ServerFileRegistration>()
+        val pageSize = 100
+        // The inventory has no file-ID filter. Bound the scan and distinguish a partial lookup.
+        for (page in 1..20) {
+            val result = request(HttpMethod.Get, "/api/v1/admin/media", configure = {
+                parameter("page", page)
+                parameter("pageSize", pageSize)
+            }) { decode<ServerFileInventoryPage>(2 * 1024 * 1024) }
+            if (result.page != page || result.pageSize != pageSize || result.items.size > pageSize || result.total < 0) {
+                throw ViewerException(ViewerError.InvalidResponse)
+            }
+            result.items.filter { it.id in ids }.forEach { found[it.id] = it }
+            if (found.size == ids.size || page * pageSize >= result.total) return ServerFileLookup(found, complete = true)
+        }
+        return ServerFileLookup(found, complete = false)
+    }
+
+    suspend fun queueServerFileAction(file: ServerFileRegistration, action: ServerFileAction): String {
+        require(isServerId(file.id) && !file.revision.isNullOrBlank())
+        return createMediaJob("/api/v1/admin/media/${file.id}", buildJsonObject {
+            put("action", action.value)
+            put("expectedRevision", file.revision)
+        })
+    }
 
     suspend fun settingsOverview() = adminSettings("server/overview")
     suspend fun settingsOperations() = adminSettings("server/operations")
@@ -791,11 +838,13 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
     }
 
     suspend fun artworkEditor(operation: StudioOperation, data: JsonObject): kotlinx.serialization.json.JsonElement =
-        request(HttpMethod.Post, "/api/v1/admin/editor", contextualEditor = operation.isContextual, configure = {
-            timeout { requestTimeoutMillis = 50_000 }
-            contentType(ContentType.Application.Json)
-            setBody(buildJsonObject { put("operation", operation.wire); put("data", data) }.toString())
-        }) {
+        request(HttpMethod.Post, "/api/v1/admin/editor", contextualEditor = operation.isContextual,
+            episodeArtworkLookup = operation == StudioOperation.Season || operation == StudioOperation.EpisodeImages,
+            configure = {
+                timeout { requestTimeoutMillis = 50_000 }
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("operation", operation.wire); put("data", data) }.toString())
+            }) {
             decode<JsonObject>(32 * 1024 * 1024)["result"] ?: throw ViewerException(ViewerError.InvalidResponse)
         }
 
@@ -825,6 +874,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         torrent: Boolean = false,
         tracking: Boolean = false,
         contextualEditor: Boolean = false,
+        episodeArtworkLookup: Boolean = false,
         accountWrite: Boolean = false,
         serverSettings: Boolean = false,
         configure: HttpRequestBuilder.() -> Unit = {},
@@ -866,6 +916,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     400 -> when {
                         serverSettings -> ViewerError.SettingsInvalid
                         accountWrite && path == "/api/v1/me/password" -> ViewerError.PasswordRejected
+                        episodeArtworkLookup -> it.episodeArtworkError()
                         authenticated -> ViewerError.InvalidResponse
                         else -> ViewerError.InvalidInput
                     }
@@ -873,6 +924,8 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     403 -> ViewerError.Forbidden
                     404 -> when {
                         serverSettings -> ViewerError.SettingsUnavailable
+                        torrent && path.endsWith("/torrent-sources") && torrentPlaybackAvailable == null ->
+                            if (it.errorField("code") == "target_not_found") ViewerError.NotFound else ViewerError.TorrentServerUnsupported
                         torrent && path.endsWith("/torrent-download") -> ViewerError.TorrentPlaybackDisabled
                         torrent && path.startsWith("/api/v1/torrent-playback/") -> ViewerError.PlaybackExpired
                         authenticated -> ViewerError.NotFound
@@ -905,6 +958,25 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         return bytes
     }
 
+    private suspend fun HttpResponse.errorField(key: String): String? = try {
+        val payload = json.parseToJsonElement(boundedBytes(8 * 1024).decodeToString()) as? JsonObject
+        (payload?.get(key) as? JsonPrimitive)?.content
+    } catch (_: SerializationException) {
+        null
+    } catch (_: ViewerException) {
+        null
+    }
+
+    private suspend fun HttpResponse.episodeArtworkError(): ViewerError =
+        when (errorField("message")) {
+            "مفتاح TMDB غير مفعّل." -> ViewerError.ArtworkProviderNotConfigured
+            "TMDB credential rejected" -> ViewerError.ArtworkProviderRejected
+            "Multiple TMDB episode groups; select a group explicitly" -> ViewerError.ArtworkEpisodeGroupAmbiguous
+            "TMDB request failed", "Provider request failed", "Provider response failed", "Provider response too large",
+            "Provider client unavailable", "Provider configuration unavailable" -> ViewerError.ArtworkProviderUnavailable
+            else -> ViewerError.ArtworkLookupRejected
+        }
+
     private suspend inline fun <reified T> HttpResponse.decode(maximum: Int): T =
         json.decodeFromString(boundedBytes(maximum).decodeToString(throwOnInvalidSequence = true))
 
@@ -923,6 +995,6 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
 private fun opaqueId(value: String): Boolean = value.length == 48 && value.all { it in '0'..'9' || it in 'a'..'f' }
 
-internal const val browsePageSize = 24
+internal const val browsePageSize = 30
 
 private fun HttpRequestBuilder.contextualCatalog() = header("Prefer", "include=contextual-catalog")

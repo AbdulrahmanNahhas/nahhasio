@@ -23,11 +23,12 @@ import kotlinx.coroutines.CancellationException
 internal fun PersonalWorkCard(
     entry: ProfileEntry, section: PersonalSection, model: ViewerViewModel, decode: (ByteArray) -> ImageBitmap?,
     enabled: Boolean, modifier: Modifier = Modifier, manage: (() -> Unit)? = null,
+    allowRemoveFavorite: Boolean = true,
 ) {
     val workId = entry.workId ?: return
     val poster by rememberCatalogBitmapId(entry.artworkId?.takeIf(::isServerId), 320, model, decode)
     val open = { model.openWork(workId) }
-    val remove = if (section == PersonalSection.Favorites) ({ model.removePersonalFavorite(workId) }) else null
+    val remove = if (section == PersonalSection.Favorites && allowRemoveFavorite) ({ model.removePersonalFavorite(workId) }) else null
     val caption = entry.detail ?: when (section) {
         PersonalSection.Watching -> "قيد المشاهدة"
         PersonalSection.Favorites -> ""

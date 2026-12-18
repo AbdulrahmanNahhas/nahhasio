@@ -60,21 +60,24 @@ internal fun FloatingViewerBar(
     viewer: String, accountOpen: Boolean, toggleAccount: () -> Unit, dismissAccount: () -> Unit, logout: () -> Unit,
     haze: HazeState? = null,
     keyboardNavigation: Boolean = false,
+    queuedDownloads: Int = 0,
 ) {
     val homeSlot = 0
     val browseSlot = 1
     val searchSlot = 2
     val librarySlot = 3
-    val accountSlot = 4
-    val slotCount = 5
+    val downloadsSlot = 4
+    val accountSlot = 5
+    val slotCount = 6
     val selectedSlot = if (accountOpen) accountSlot else when (selected) {
         ViewerDestination.Home -> homeSlot
         ViewerDestination.Browse -> browseSlot
         ViewerDestination.Search -> searchSlot
         ViewerDestination.Library, ViewerDestination.DeviceSaved,
         ViewerDestination.History, ViewerDestination.Collections -> librarySlot
-        ViewerDestination.Profile, ViewerDestination.Settings, ViewerDestination.Calendar,
-        ViewerDestination.Downloads, ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads, ViewerDestination.Directory -> accountSlot
+        ViewerDestination.Downloads, ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads -> downloadsSlot
+        ViewerDestination.Profile, ViewerDestination.Settings, ViewerDestination.Watch,
+        ViewerDestination.Calendar, ViewerDestination.Episodes, ViewerDestination.Trailers -> accountSlot
         else -> -1
     }
     val enabledDestinations = remember { listOf(homeSlot, browseSlot, searchSlot) }
@@ -153,6 +156,8 @@ internal fun FloatingViewerBar(
                     showFocus = keyboardNavigation, highlighted = shownSlot == searchSlot)
                 BarDestination(ViewerDestination.Library.label, ViewerGlyph.Layers, selectedSlot == librarySlot,
                     { openPage(ViewerDestination.Library) }, Modifier.weight(1f), showFocus = keyboardNavigation)
+                BarDestination(ViewerDestination.Downloads.label, ViewerGlyph.Download, selectedSlot == downloadsSlot,
+                    { openPage(ViewerDestination.Downloads) }, Modifier.weight(1f), showFocus = keyboardNavigation, badge = queuedDownloads)
                 Box(Modifier.weight(1f)) {
                     BarDestination("الحساب", ViewerGlyph.Account, selectedSlot == accountSlot, toggleAccount, Modifier.fillMaxWidth(),
                         showFocus = keyboardNavigation)
@@ -166,7 +171,7 @@ internal fun FloatingViewerBar(
 @Composable
 private fun BarDestination(
     label: String, glyph: ViewerGlyph, active: Boolean, action: (() -> Unit)?, modifier: Modifier,
-    showFocus: Boolean, highlighted: Boolean = active,
+    showFocus: Boolean, highlighted: Boolean = active, badge: Int = 0,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -186,10 +191,11 @@ private fun BarDestination(
         .then(if (action != null) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
         .clickable(interactionSource = interaction, indication = null, enabled = action != null,
             role = Role.Tab) { action?.invoke() }
-        .semantics { selected = active; contentDescription = label },
+        .semantics { selected = active; contentDescription = navDestinationDescription(label, badge) },
         contentAlignment = Alignment.Center) {
         val avatar = LocalNavigationAvatar.current
         if (glyph == ViewerGlyph.Account && avatar != null) avatar(Modifier.size(30.dp))
         else ViewerIcon(glyph, color, Modifier.size(24.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value })
+        if (badge > 0) NavigationCountBadge(badge, Modifier.align(Alignment.Center).offset(x = (-12).dp, y = (-12).dp))
     }
 }

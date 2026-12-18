@@ -7,14 +7,29 @@ import kotlin.test.assertNull
 
 class ViewerRoutesTest {
     @Test
-    fun compactDirectoryCanReachEveryRootDestination() {
-        val visited = mutableSetOf<ViewerDestination>()
-        fun visit(page: ViewerDestination) {
-            if (visited.add(page)) page.childDestinations().forEach(::visit)
-        }
-        visit(ViewerDestination.Directory)
-        // DeviceDownloads is normalized to Downloads by the model.
-        assertEquals(ViewerDestination.entries.toSet() - ViewerDestination.DeviceDownloads, visited)
+    fun downloadsAndWatchAreIndependentOfPersonalLibrary() {
+        assertEquals(listOf(ViewerDestination.DeviceSaved, ViewerDestination.History, ViewerDestination.Collections),
+            ViewerDestination.Library.childDestinations())
+        assertEquals(listOf(ViewerDestination.ServerDownloads), ViewerDestination.Downloads.childDestinations())
+        assertEquals(listOf(ViewerDestination.Watch, ViewerDestination.Settings), viewerAccountDestinations)
+        assertEquals(viewerWatchDestinations, ViewerDestination.Watch.childDestinations())
+    }
+
+    @Test
+    fun searchHistoryDeduplicatesAndKeepsTheMostRecentTerms() {
+        val history = (1..8).map { "search $it" }
+        assertEquals(listOf("SEARCH 4") + history.filterNot { it == "search 4" },
+            rememberSearchQuery(history, " SEARCH 4 "))
+        assertEquals(listOf("رحلة القمر") + history.take(7), rememberSearchQuery(history, "رحلة القمر"))
+        assertEquals(history, rememberSearchQuery(history, " "))
+    }
+
+    @Test
+    fun queueCountExcludesCompletedItemsAndPausedTransfers() {
+        val transfer = DeviceDownloadStatus("work", "season", "episode", batchPosition = 3, batchSize = 8)
+        assertEquals(6, transfer.queuedCount)
+        assertEquals(0, transfer.copy(running = false).queuedCount)
+        assertEquals(1, transfer.copy(batchPosition = null, batchSize = null).queuedCount)
     }
 
     @Test

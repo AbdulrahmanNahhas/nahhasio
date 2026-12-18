@@ -119,15 +119,34 @@ internal class ArtworkStudioService(
             .filter { it.string("kind") == "season" }.indexOfFirst { it.string("id") == part.string("id") }
             .takeIf { it >= 0 }?.plus(1)
 
+    private fun episodeNumber(row: JsonObject): Int? = row.string("number")?.toDoubleOrNull()?.let { number ->
+        number.toInt().takeIf { it > 0 && it.toDouble() == number }
+    }
+
+    private fun episodeOffset(snapshot: StudioSnapshot, part: JsonObject): Int {
+        val seasons = snapshot.parts.filter { it.string("kind") == "season" }
+        val index = seasons.indexOfFirst { it.string("id") == part.string("id") }
+        val previous = seasons.getOrNull(index - 1) ?: return 0
+        val numbers = part.children("episodes").mapNotNull(::episodeNumber).sorted()
+        val first = numbers.firstOrNull() ?: return 0
+        if (first < 2 || numbers.size != part.children("episodes").size ||
+            numbers.zipWithNext().any { (a, b) -> b != a + 1 } ||
+            previous.children("episodes").mapNotNull(::episodeNumber).maxOrNull() != first - 1
+        ) return 0
+        return first - 1
+    }
+
     suspend fun find(snapshot: StudioSnapshot, slot: StudioSlot): StudioCandidates {
         if (slot.role == StudioRole.Still) {
+            val part = snapshot.part(slot.part) ?: error("No season")
+            val number = episodeNumber(snapshot.owner(slot)) ?: error("رقم الحلقة لا يدعم البحث التلقائي.")
             val result = call(StudioOperation.EpisodeImages, buildJsonObject {
                 seasonInput(snapshot, slot, this)
-                put("episode", snapshot.owner(slot).string("number")?.toDoubleOrNull()?.let { n ->
-                    n.toInt().takeIf { it > 0 && it.toDouble() == n }
-                } ?: error("رقم الحلقة لا يدعم البحث التلقائي."))
-            }) as? JsonArray ?: throw ViewerException(ViewerError.InvalidResponse)
-            return StudioCandidates(result.filterIsInstance<JsonObject>().mapNotNull { candidate(it, true) })
+                put("episode", number - episodeOffset(snapshot, part))
+            })
+            if (result == JsonNull) return StudioCandidates(emptyList())
+            val rows = result as? JsonArray ?: throw ViewerException(ViewerError.InvalidResponse)
+            return StudioCandidates(rows.filterIsInstance<JsonObject>().mapNotNull { candidate(it, true) })
         }
         val part = snapshot.part(slot.part)
         val movie = part?.string("kind") == "movie" || (part == null && snapshot.parts.none { it.string("kind") == "season" })
@@ -153,13 +172,16 @@ internal class ArtworkStudioService(
     }
 
     suspend fun batch(snapshot: StudioSnapshot, partId: String): Map<Int, StudioCandidate> {
-        val result = call(StudioOperation.Season, buildJsonObject { seasonInput(snapshot, StudioSlot(StudioRole.Still, partId), this) })
-            as? JsonArray ?: throw ViewerException(ViewerError.InvalidResponse)
+        val part = snapshot.part(partId) ?: error("No season")
+        val offset = episodeOffset(snapshot, part)
+        val response = call(StudioOperation.Season, buildJsonObject { seasonInput(snapshot, StudioSlot(StudioRole.Still, partId), this) })
+        if (response == JsonNull) return emptyMap()
+        val result = response as? JsonArray ?: throw ViewerException(ViewerError.InvalidResponse)
         return result.filterIsInstance<JsonObject>().mapNotNull { row ->
             val number = row.string("number")?.toIntOrNull() ?: return@mapNotNull null
             val url = row.string("stillUrl") ?: return@mapNotNull null
             val original = url.replace("/t/p/w300/", "/t/p/original/").replace("/t/p/w780/", "/t/p/original/")
-            number to StudioCandidate(original, original.replace("/t/p/original/", "/t/p/w300/"),
+            (number + offset) to StudioCandidate(original, original.replace("/t/p/original/", "/t/p/w300/"),
                 "TMDB", null, null, null, row.string("sourceLabel"))
         }.toMap()
     }

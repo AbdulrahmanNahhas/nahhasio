@@ -9,8 +9,13 @@ if [[ $# -gt 1 || -n "$mode" && "$mode" != --server-only && "$mode" != --public-
 fi
 root="$(mktemp -d "${TMPDIR:-/tmp}/nahhasio-compose-viewer.XXXXXXXX")"
 server_pid=""
+second_server_pid=""
 addon_pid=""
 cleanup() {
+  if [[ -n "$second_server_pid" ]]; then
+    kill "$second_server_pid" 2>/dev/null || true
+    wait "$second_server_pid" 2>/dev/null || true
+  fi
   if [[ -n "$addon_pid" ]]; then
     kill "$addon_pid" 2>/dev/null || true
     wait "$addon_pid" 2>/dev/null || true
@@ -26,17 +31,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
+bin_dir="${CARGO_TARGET_DIR:-target}/debug"
 if [[ "$mode" == --public-peer ]]; then
   cargo build --locked -p nahhasio-cli -p nahhasio-server --features nahhasio-server/torrent-playback
 else
   cargo build --locked -p nahhasio-cli -p nahhasio-server -p media-transfer \
     --features nahhasio-server/torrent-playback-fixtures,media-transfer/test-fixtures
 fi
+# Other Cargo commands using the same target directory can replace the binary
+# with a different feature set. Use this build for every fixture server restart.
+cp "$bin_dir/nahhasio-server" "$root/nahhasio-server"
 initdb -D "$root/db" -U nahhasio_fixture --auth=trust --no-instructions >"$root/init.log"
 pg_ctl -D "$root/db" -l "$root/postgres.log" -o "-k $root -h '' -p 25487" -w start >/dev/null
 createdb -h "$root" -p 25487 -U nahhasio_fixture nahhasio_compose_fixture
 export DATABASE_URL="postgresql://nahhasio_fixture@localhost:25487/nahhasio_compose_fixture?host=$root"
-bin_dir="${CARGO_TARGET_DIR:-target}/debug"
 "$bin_dir/nahhasio" migrate apply --write >/dev/null
 python3 bin/development-fixtures.py "$root" --automated-test
 psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f "$root/seed.sql"
@@ -176,31 +184,46 @@ done
 if [[ "$mode" != --public-peer ]]; then
   peer_env=(NAHHASIO_TORRENT_FIXTURE_PEER="$(cat "$root/addon-peer")")
 fi
-env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" NAHHASIO_BIND="127.0.0.1:$port" \
-  RUST_LOG="info,tower_http=debug" \
-  NAHHASIO_SERVER_TORRENT_ADDONS="$(cat "$root/addons.json")" \
-  NAHHASIO_TORRENT_CACHE_ROOT="$root/torrent-cache" \
-  "${peer_env[@]}" \
-  NAHHASIO_CONFIG_ROOT="$root/config" NAHHASIO_MEDIA_ROOT="$root/artwork" \
-  NAHHASIO_LIBRARY_ROOT="$root/library" \
-  NAHHASIO_ARTWORK_CACHE_ROOT="$root/artwork-cache" \
-  "$bin_dir/nahhasio-server" >"$root/server.log" 2>&1 &
+run_server() {
+  exec env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" NAHHASIO_BIND="127.0.0.1:$1" \
+    RUST_LOG="info,tower_http=debug" \
+    NAHHASIO_SERVER_TORRENT_ADDONS="$(cat "$root/addons.json")" \
+    NAHHASIO_TORRENT_CACHE_ROOT="$root/$2" \
+    "${peer_env[@]}" \
+    NAHHASIO_CONFIG_ROOT="$root/config" NAHHASIO_MEDIA_ROOT="$root/artwork" \
+    NAHHASIO_LIBRARY_ROOT="$root/library" \
+    NAHHASIO_ARTWORK_CACHE_ROOT="$root/artwork-cache" \
+    "$root/nahhasio-server"
+}
+
+wait_for_server() {
+  local url=$1 pid=$2 log=$3
+  for _ in {1..50}; do
+    if curl --silent --fail "$url/api/v1/server/info" >/dev/null; then return; fi
+    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    sleep 0.2
+  done
+  echo "Disposable catalog server did not start" >&2
+  cat "$log" >&2
+  return 1
+}
+
+run_server "$port" torrent-cache >"$root/server.log" 2>&1 &
 server_pid=$!
 origin="http://127.0.0.1:$port"
-for _ in {1..50}; do
-  if curl --silent --fail "$origin/api/v1/server/info" >/dev/null; then
-    if [[ "$mode" == --public-peer ]]; then
-      env -u LC_ALL LC_NUMERIC=C NAHHASIO_PUBLIC_PEER_TEST_ORIGIN="$origin" \
-        NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
-        NAHHASIO_COMPOSE_BUILD_DIR="$root/compose-build" \
-        gradle -p apps/client --project-cache-dir "$root/gradle-project-cache" desktopTest --info \
-          --tests io.nahhasio.client.PublicPeerPlaybackTest \
-          --tests io.nahhasio.client.DesktopMediaSourceTest
-      exit
-    fi
-    python3 bin/test-torrent-sources.py check "$root" "$origin"
-    NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" node packages/api-contract/tests/viewer-server.fixture.mts
-    python3 - "$root/server.log" <<'PY'
+wait_for_server "$origin" "$server_pid" "$root/server.log"
+if [[ "$mode" == --public-peer ]]; then
+  env -u LC_ALL LC_NUMERIC=C NAHHASIO_PUBLIC_PEER_TEST_ORIGIN="$origin" \
+    NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
+    NAHHASIO_COMPOSE_BUILD_DIR="$root/compose-build" \
+    gradle -p apps/client --project-cache-dir "$root/gradle-project-cache" desktopTest --info \
+      --tests io.nahhasio.client.PublicPeerPlaybackTest \
+      --tests io.nahhasio.client.DesktopMediaSourceTest
+  exit
+fi
+python3 bin/test-torrent-sources.py check "$root" "$origin"
+NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" node packages/api-contract/tests/viewer-server.fixture.mts
+python3 - "$root/server.log" <<'PY'
 import re
 import sys
 from pathlib import Path
@@ -210,19 +233,25 @@ for route in ("/api/v1/works/{id}/media", "/api/v1/admin/media"):
     assert f'route="{route}"' in log, f"Missing template trace for {route}"
 assert "viewer-contract-query-marker" not in log, "Trace included a raw query"
 PY
-    if [[ "$mode" == --server-only ]]; then exit; fi
-    env -u LC_ALL LC_NUMERIC=C NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
-      NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
-      NAHHASIO_COMPOSE_BUILD_DIR="$root/compose-build" \
-      gradle -p apps/client --project-cache-dir "$root/gradle-project-cache" desktopTest \
-        --tests io.nahhasio.client.DesktopViewerServerTest \
-        --tests io.nahhasio.client.DesktopMediaSourceTest \
-        --tests io.nahhasio.client.PlaybackProgressHandoffTest
-    exit
-  fi
-  if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
-  sleep 0.2
-done
-echo "Disposable catalog server did not start" >&2
-cat "$root/server.log" >&2
-exit 1
+if [[ "$mode" == --server-only ]]; then exit; fi
+
+# Start fresh rate-limit windows for desktop tests. Each process has its own
+# transfer cache; the sequential tests still exercise the same fixture catalog.
+kill "$server_pid"
+wait "$server_pid" || true
+run_server "$port" torrent-cache-desktop >"$root/desktop-server.log" 2>&1 &
+server_pid=$!
+wait_for_server "$origin" "$server_pid" "$root/desktop-server.log"
+second_port="$(local_port)"
+run_server "$second_port" torrent-cache-desktop-second >"$root/desktop-server-second.log" 2>&1 &
+second_server_pid=$!
+second_origin="http://127.0.0.1:$second_port"
+wait_for_server "$second_origin" "$second_server_pid" "$root/desktop-server-second.log"
+env -u LC_ALL LC_NUMERIC=C NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
+  NAHHASIO_COMPOSE_VIEWER_SECOND_ORIGIN="$second_origin" \
+  NAHHASIO_COMPOSE_PROOF_LIBRARY="$root/libnahhasio-compose-player.so" \
+  NAHHASIO_COMPOSE_BUILD_DIR="$root/compose-build" \
+  gradle -p apps/client --project-cache-dir "$root/gradle-project-cache" desktopTest \
+    --tests io.nahhasio.client.DesktopViewerServerTest \
+    --tests io.nahhasio.client.DesktopMediaSourceTest \
+    --tests io.nahhasio.client.PlaybackProgressHandoffTest

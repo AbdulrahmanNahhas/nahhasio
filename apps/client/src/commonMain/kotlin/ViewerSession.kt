@@ -1,5 +1,7 @@
 package io.nahhasio.client
 
+import androidx.compose.ui.graphics.ImageBitmap
+
 /** Stable storage identity. Never key personal data by an origin, name or token. */
 internal data class ViewerAccountScope(val serverId: String, val accountId: String) {
     init {
@@ -13,6 +15,7 @@ internal class ViewerSession(library: SavedLibrary, identity: ViewerIdentity, va
         identity.accountId?.let { ViewerAccountScope(server.lowercase(), it.lowercase()) }
     }
     val tracking = ViewerTrackingRepository(api)
+    val planetCovers = LinkedHashMap<Pair<String, String?>, ImageBitmap>()
 }
 
 /** Account identity for writes comes from the authenticated transport, never from a UI argument. */

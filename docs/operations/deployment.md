@@ -23,11 +23,11 @@ independent interface/backend/native jobs; its hosted result must be checked aft
 
 ### Release version inputs
 
-The root `Cargo.toml` owns the Rust release version for the server, Linux client, operator CLI, and
-client core. Keep the root and UI `package.json` versions and `HOST_TOOLS_VERSION` in
-`packaging/operations/operations.py` aligned. Refresh `Cargo.lock` for a version bump. Flatpak
-source preparation takes the AppStream version from the Cargo workspace. The release preflight
-requires a numbered version and the `alpha` Flatpak branch. Older RC receipts remain historical.
+The root `Cargo.toml` owns the Rust release version. Keep `package.json`, Compose's
+`nahhasioVersion` in `apps/client/gradle.properties`, the production AppStream metadata, and
+`HOST_TOOLS_VERSION` in `packaging/operations/operations.py` aligned. Refresh `Cargo.lock` for a
+version bump. The manually dispatched release workflow prepares a numbered, signed draft on the
+`alpha` Flatpak branch. Older RC receipts remain historical.
 Use a reviewable draft for release validation instead of another RC feed. A version bump alone
 does not authorize publication or installation.
 
@@ -146,10 +146,10 @@ does not recover a failed disk; an optional independent copy can be added later.
 
 ## 3. Signed releases and updates
 
-These procedures describe the existing Fedora/OCI installation and published signed GTK Flatpaks.
-They remain useful for recovery while native NixOS hosting is developed. The active source no
-longer includes the GTK build or publishing workflow. See [Flatpak recovery](../../packaging/flatpak/README.md)
-and [product ownership](../project/overview.md#product-ownership).
+The Fedora/OCI installation and signed Flatpak feed remain the delivery path for the Compose Linux
+release. Published GTK artifacts remain useful for rollback. See
+[Flatpak packaging](../../packaging/flatpak/README.md) and
+[product ownership](../project/overview.md#product-ownership).
 
 Server maintenance still uses exact schema/API compatibility, verified artifacts, backup before
 replacement and readiness rollback. Compose packaging is independent of the installed host.

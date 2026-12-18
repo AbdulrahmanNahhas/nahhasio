@@ -11,7 +11,7 @@ import io.nahhasio.client.ui.ActionTone
 import io.nahhasio.client.ui.ActionSize
 import io.nahhasio.client.ui.DesignPanel
 import io.nahhasio.client.ui.DesignAction
-import io.nahhasio.client.ui.SurfaceKind
+import io.nahhasio.client.ui.DesignCheck
 import io.nahhasio.client.ui.ViewerAction
 import io.nahhasio.client.ui.ViewerActionStyle
 import io.nahhasio.client.ui.LocalDetailGlass
@@ -20,15 +20,13 @@ import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
 import io.nahhasio.client.ui.ViewerPill
 import io.nahhasio.client.ui.viewerLine
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -50,7 +48,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -143,11 +140,23 @@ private fun ViewerContents(
 ) {
     val grid = rememberLazyGridState()
     val searchGrid = rememberLazyGridState()
+    val searchHistoryKey = settingsKey(state.library, state.viewerAccountId)?.let { "recent-searches-$it" }
+    val (recentSearches, saveRecentSearches) = rememberDevicePreference(searchHistoryKey,
+        emptyList(), ListSerializer(String.serializer()))
+    val completedQuery = state.search.selection.query.takeIf {
+        searchHistoryKey != null && state.destination == ViewerDestination.Search && state.work == null && state.search.loaded
+    }
+    LaunchedEffect(searchHistoryKey, completedQuery) {
+        if (!completedQuery.isNullOrBlank()) {
+            val updated = rememberSearchQuery(recentSearches, completedQuery)
+            if (updated != recentSearches) saveRecentSearches(updated)
+        }
+    }
     val collectionsGrid = rememberLazyGridState()
     val historyGrid = rememberLazyGridState()
     val libraryGrid = rememberLazyGridState()
     val profileGrid = rememberLazyGridState()
-    val directoryGrid = rememberLazyGridState()
+    val watchGrid = rememberLazyGridState()
     val deviceSavedGrid = rememberLazyGridState()
     val serverDownloadsGrid = rememberLazyGridState()
     val deviceDownloadsGrid = rememberLazyGridState()
@@ -197,7 +206,7 @@ private fun ViewerContents(
         model.navigate(ViewerDestination.Search)
         searchRequest++
     }
-    LaunchedEffect(state.browse.page?.page, state.browse.query, state.browse.options) {
+    LaunchedEffect(state.browse.query, state.browse.options) {
         grid.requestScrollToItem(0)
     }
     if (state.playback != null && player != null) {
@@ -292,7 +301,7 @@ private fun ViewerContents(
                     if (state.destination == ViewerDestination.Search && state.work == null) {
                         SearchPage(state, model, layout, searchGrid, decodeImage,
                             searchRequest != handledSearch, { handledSearch = searchRequest },
-                            searchReturnFocus, { searchReturnFocus = it })
+                            searchReturnFocus, { searchReturnFocus = it }, recentSearches, saveRecentSearches)
                     } else if (state.destination == ViewerDestination.DeviceSaved && state.work == null) {
                         DeviceSavedPage(state, model, layout, deviceSavedGrid, decodeImage)
                     } else if (state.personalSection != null && state.work == null) {
@@ -301,8 +310,8 @@ private fun ViewerContents(
                             else -> collectionsGrid
                         }
                         PersonalLibrary(state, model, layout, personalGrid, decodeImage)
-                    } else if (state.work == null && state.destination == ViewerDestination.Directory) {
-                        ViewerDirectory(state, model, layout, directoryGrid)
+                    } else if (state.work == null && state.destination == ViewerDestination.Watch) {
+                        LibraryPage(state, model, layout, watchGrid, decodeImage, canPlay = player != null)
                     } else if (state.work == null && state.destination in setOf(ViewerDestination.Downloads, ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads)) {
                         DownloadWorkspace(state, model, layout,
                             if (state.destination == ViewerDestination.ServerDownloads) serverDownloadsGrid else deviceDownloadsGrid, decodeImage)
@@ -334,7 +343,7 @@ private fun ViewerContents(
                     AccountAvatar(state.ownProfile?.avatarKey, model, decodeImage, it)
                 }
                 CompositionLocalProvider(LocalNavigationAvatar provides avatar) {
-                    ViewerNavigation(state, model, bottom, keyboardNavigation, haze)
+                    ViewerNavigation(state, model, bottom, keyboardNavigation, haze, search)
                 }
             }
         }
@@ -450,6 +459,9 @@ private fun SignIn(
     var password by remember(library.origin) { mutableStateOf("") }
     var showPassword by remember(library.origin) { mutableStateOf(false) }
     var rememberSession by remember(library.origin) { mutableStateOf(false) }
+    val hasRememberedSession by produceState(false, library, state.busy) {
+        if (!state.busy && model.canRememberSession) value = model.hasRememberedSession(library)
+    }
     val canSubmit = !state.busy && email.isNotBlank() && password.isNotEmpty()
     val submit = {
         if (canSubmit) {
@@ -461,10 +473,15 @@ private fun SignIn(
     val design = Design.current
     val p = design.colors
     val form: @Composable ColumnScope.() -> Unit = {
-        Text("حساب المكتبة", color = if (design.phantom) p.accent else p.muted, style = MaterialTheme.typography.labelLarge)
-        Text("تسجيل الدخول", Modifier.semantics { heading() }, color = p.ink, style = MaterialTheme.typography.headlineLarge)
-        Text("تابع أفلامك وحلقاتك من حيث توقّفت.", color = p.muted, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (brand != null) Image(brand, null, Modifier.size(36.dp))
+            Column {
+                Text("نحّاسيو", color = p.muted, style = MaterialTheme.typography.labelLarge)
+                Text("تسجيل الدخول", Modifier.semantics { heading() }, color = p.ink,
+                    style = MaterialTheme.typography.headlineLarge)
+            }
+        }
+        Text("تابع المشاهدة من حيث توقّفت.", color = p.muted, style = MaterialTheme.typography.bodyMedium)
         ViewerField(
             email, { email = it.take(254) }, Modifier.fillMaxWidth(),
             label = "البريد الإلكتروني", enabled = !state.busy,
@@ -489,10 +506,7 @@ private fun SignIn(
             keyboardActions = KeyboardActions(onGo = { submit() }),
         )
         if (model.canRememberSession) {
-            DesignAction("تذكّر الجلسة على هذا الجهاز", { rememberSession = !rememberSession }, tone = ActionTone.Ghost,
-                icon = ViewerGlyph.Lock, selected = rememberSession, enabled = !state.busy)
-            DesignAction("دخول بالجلسة المحفوظة", model::resumeRemembered, tone = ActionTone.Ghost,
-                icon = ViewerGlyph.Account, enabled = !state.busy)
+            DesignCheck("تذكّر الحساب على هذا الجهاز", rememberSession, { rememberSession = it }, enabled = !state.busy)
         }
         state.error?.let {
             Text(it.message, Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -503,6 +517,10 @@ private fun SignIn(
             Modifier.fillMaxWidth(), size = ActionSize.Large,
             enabled = canSubmit, loading = state.busy, icon = ViewerGlyph.Forward,
         )
+        if (hasRememberedSession) {
+            DesignAction("متابعة بالحساب المحفوظ", model::resumeRemembered, Modifier.fillMaxWidth(),
+                tone = ActionTone.Outline, icon = ViewerGlyph.Account, enabled = !state.busy)
+        }
         ViewerDivider(color = p.line)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ViewerIcon(ViewerGlyph.Server, p.muted)
@@ -519,26 +537,15 @@ private fun SignIn(
 
     BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).imePadding()) {
         val viewportHeight = maxHeight
-        val wide = maxWidth >= 820.dp
         LibraryAccessBackdrop(Modifier.matchParentSize())
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = viewportHeight)
-                .padding(horizontal = if (wide) 40.dp else 20.dp, vertical = if (layout.short) 18.dp else 34.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 60.dp, bottom = if (layout.short) 18.dp else 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            if (wide) {
-                Row(Modifier.widthIn(max = 1040.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    SignInIdentity(brand, Modifier.weight(1.05f), compact = false)
-                    DesignPanel(Modifier.weight(.95f), content = form)
-                }
-            } else {
-                Column(Modifier.widthIn(max = 470.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SignInIdentity(brand, Modifier.fillMaxWidth(), compact = true)
-                    DesignPanel(Modifier.fillMaxWidth(), content = form)
-                }
-            }
+            DesignPanel(Modifier.widthIn(max = 520.dp).fillMaxWidth(), content = form)
         }
+        LibraryAccessThemeButton(Modifier.align(Alignment.TopStart).padding(12.dp))
     }
 }
 
@@ -569,76 +576,6 @@ internal fun LibraryAccessBackdrop(modifier: Modifier) {
         }
     }
 }
-
-@Composable
-private fun SignInIdentity(brand: ImageBitmap?, modifier: Modifier, compact: Boolean) {
-    val design = Design.current
-    val p = design.colors
-    val shape = design.shape(SurfaceKind.Banner)
-    val paper = if (design.phantom) p.ink else p.raised
-    val foreground = if (design.phantom) p.canvas else p.ink
-    val drift = remember { Animatable(0f) }
-    LaunchedEffect(design.phantom, design.motion.enter, compact) {
-        if (design.phantom && design.motion.enter > 0) {
-            drift.snapTo(-1f)
-            drift.animateTo(0f, tween(design.motion.enter, easing = design.motion.curve))
-        } else drift.snapTo(0f)
-    }
-    Box(modifier.graphicsLayer { translationX = drift.value * design.motion.travel.dp.toPx() }) {
-        if (design.phantom) {
-            Box(Modifier.matchParentSize().offset((-7).dp, 7.dp).background(p.accent, design.shape(SurfaceKind.Banner, 1)))
-        }
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = if (compact) 88.dp else 510.dp)
-                .clip(shape).background(paper).border(1.dp, p.line, shape),
-        ) {
-            if (design.phantom) Canvas(Modifier.matchParentSize()) {
-                val w = size.width
-                val h = size.height
-                drawPath(Path().apply {
-                    moveTo(0f, h * .13f)
-                    lineTo(w * .42f, h * .5f)
-                    lineTo(w * .17f, h)
-                    lineTo(0f, h)
-                    close()
-                }, p.accent)
-                val step = if (compact) 8.dp.toPx() else 11.dp.toPx()
-                for (column in 1..13) for (row in 0..28) {
-                    val x = column * step
-                    val y = h * .36f + row * step
-                    if (x + (y - h * .36f) * .2f < w * .23f && y < h * .89f) {
-                        drawCircle(p.canvas.copy(alpha = .5f), step * .14f, Offset(x, y))
-                    }
-                }
-            }
-            Column(
-                Modifier.align(if (compact) Alignment.CenterStart else Alignment.TopStart)
-                    .padding(horizontal = if (compact) 18.dp else 32.dp, vertical = if (compact) 12.dp else 38.dp),
-                verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 24.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (brand != null) {
-                        Image(brand, null, Modifier.size(if (compact) 24.dp else 34.dp),
-                            colorFilter = if (design.phantom) ColorFilter.tint(foreground) else null)
-                    }
-                    Text("نحّاسيو", color = foreground, style = MaterialTheme.typography.titleLarge)
-                }
-                if (!compact) {
-                    Spacer(Modifier.height(28.dp))
-                    Text("حكايات\nتجمعنا.", color = foreground, style = MaterialTheme.typography.displayMedium)
-                    Text("مكتبة العائلة", color = foreground, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "اكتشف أعمالًا جديدة، واحتفظ بمفضّلاتك، وعُد إلى الحلقة التي توقّفت عندها.",
-                        Modifier.widthIn(max = 270.dp),
-                        color = foreground.copy(alpha = .85f),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
-            }
-        }
-    }
-}
-
 
 @Composable
 internal fun WorkBack(back: () -> Unit, label: String = "العودة إلى المكتبة", modifier: Modifier = Modifier) {

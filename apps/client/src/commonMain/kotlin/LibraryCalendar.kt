@@ -12,6 +12,7 @@ import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
 import io.nahhasio.client.ui.ViewerChoice
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerTabs
 import io.nahhasio.client.ui.WorkIconButton
 import io.nahhasio.client.ui.viewerButtonMotion
 import io.nahhasio.client.ui.viewerLine
@@ -33,7 +34,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -95,7 +95,8 @@ internal fun LibraryCalendar(
                 }
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = if (layout.narrow) Arrangement.Start else Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    CalendarTabs(selection.view, layout.narrow) { model.changeCalendar(selection.copy(view = it)) }
+                    ViewerTabs(CalendarView.entries, selection.view, CalendarView::label, CalendarView::glyph,
+                        compact = layout.narrow) { model.changeCalendar(selection.copy(view = it)) }
                     if (selection.view != CalendarView.Upcoming && selection.year != null) {
                         val year = selection.year
                         PeriodPicker("السنة", year, (calendar.years + year + listOfNotNull(calendar.asOf?.year)).distinct().sortedDescending(),
@@ -163,40 +164,6 @@ internal fun LibraryCalendar(
                         { if (calendar.undated == null) model.refreshCalendar() else model.moreCalendar(undated = true) },
                         { model.moreCalendar(undated = true) })
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CalendarTabs(active: CalendarView, compact: Boolean, change: (CalendarView) -> Unit) {
-    val design = Design.current
-    val tabShape = if (design.phantom) design.shape(SurfaceKind.Control, 1) else CircleShape
-    Row(Modifier.then(if (compact) Modifier.fillMaxWidth() else Modifier).selectableGroup()
-        .then(if (design.phantom) Modifier else Modifier.background(design.colors.panel, CircleShape).padding(4.dp)),
-        horizontalArrangement = Arrangement.spacedBy(if (design.phantom) 5.dp else 3.dp)) {
-        CalendarView.entries.forEach { view ->
-            val source = remember { MutableInteractionSource() }
-            val hovered by source.collectIsHoveredAsState()
-            val focused by source.collectIsFocusedAsState()
-            val selected = view == active
-            val colors = MaterialTheme.colorScheme
-            val color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
-            val tint by animateColorAsState(when {
-                selected -> colors.primaryContainer
-                hovered || focused -> MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)
-                design.phantom -> colors.surface
-                else -> Color.Transparent
-            })
-            Row(Modifier.then(if (compact) Modifier.weight(1f) else Modifier).height(36.dp)
-                .viewerButtonMotion(source).clip(tabShape).background(tint)
-                .pointerHoverIcon(PointerIcon.Hand).hoverable(source)
-                .selectable(selected, interactionSource = source, indication = null, role = Role.Tab) { change(view) }
-                .padding(horizontal = if (compact) 2.dp else 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (!compact) ViewerIcon(view.glyph, color, Modifier.size(15.dp))
-                Text(view.label, color = color, maxLines = 1, style = MaterialTheme.typography.labelLarge)
             }
         }
     }

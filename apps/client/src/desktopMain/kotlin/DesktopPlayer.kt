@@ -1,6 +1,28 @@
 package io.nahhasio.client
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
+import io.nahhasio.client.ui.ActionTone
+import io.nahhasio.client.ui.DesignAction
+import io.nahhasio.client.ui.DesignPanel
+import io.nahhasio.client.ui.ViewerGlyph
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -183,6 +205,7 @@ internal fun DesktopPlayer(
     sources: PlayerSources? = null,
     nextEpisode: (() -> Unit)? = null,
     nextEpisodeLabel: String = "الحلقة التالية",
+    backToSeries: (() -> Unit)? = null,
     episodes: PlayerEpisodes? = null,
     progressNotice: String? = null,
     workLogo: ImageBitmap? = null,
@@ -252,6 +275,7 @@ internal fun DesktopPlayer(
                     var pendingResume = initialPosition > 0
                     var resumePosition = 0.0
                     var lastReported = Double.NaN
+                    var reportedEnd = false
                     var trackSampleAt = System.nanoTime()
                     while (isActive) {
                         val size = desktopSoftwareFrameSize(viewport)
@@ -297,7 +321,11 @@ internal fun DesktopPlayer(
                             if (resumePosition > 0) NativeProof.seek(native, resumePosition)
                             pendingResume = false
                         }
-                        if (!pendingResume && sample.duration > 0 && sample.position >= resumePosition - 0.5) {
+                        if (sample.ended && !reportedEnd && sample.duration > 0) {
+                            reportPosition(sample.duration, sample.duration)
+                            reportedEnd = true
+                        } else if (!sample.ended && !pendingResume && sample.duration > 0 && sample.position >= resumePosition - 0.5) {
+                            reportedEnd = false
                             resumePosition = 0.0
                             if (lastReported.isNaN() || kotlin.math.abs(lastReported - sample.position) >= 1.0) {
                                 lastReported = sample.position
@@ -316,6 +344,10 @@ internal fun DesktopPlayer(
         } catch (failure: Exception) {
             error = (failure as? ViewerException)?.reason ?: ViewerError.DecoderFailed
         }
+    }
+    if (status.ended && error == null && backToSeries != null) {
+        PlaybackEndScreen(bitmap, nextEpisode, nextEpisodeLabel, backToSeries, toggleFullscreen)
+        return
     }
     PlayerChrome(
         title, detail, sourceLabel, status, tracks, ready, reconnecting, fullscreen, error,
@@ -351,6 +383,39 @@ internal fun DesktopPlayer(
     }
 }
 
+@Composable
+private fun PlaybackEndScreen(
+    frame: ImageBitmap?, nextEpisode: (() -> Unit)?, nextLabel: String, backToSeries: () -> Unit, toggleFullscreen: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        when (event.key) {
+            Key.Escape -> backToSeries()
+            Key.F11 -> toggleFullscreen()
+            else -> return@onPreviewKeyEvent false
+        }
+        true
+    }, contentAlignment = Alignment.Center) {
+        frame?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .7f)))
+        DesignPanel(Modifier.padding(16.dp).widthIn(max = 440.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("انتهت الحلقة", style = MaterialTheme.typography.headlineSmall)
+                if (nextEpisode != null) Text(nextLabel, style = MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (nextEpisode != null) DesignAction("شغّل التالية", nextEpisode, Modifier.focusRequester(focus),
+                        icon = ViewerGlyph.Play)
+                    DesignAction("العودة إلى المسلسل", backToSeries,
+                        modifier = if (nextEpisode == null) Modifier.focusRequester(focus) else Modifier,
+                        tone = ActionTone.Secondary, icon = ViewerGlyph.Back)
+                }
+            }
+        }
+    }
+    LaunchedEffect(nextEpisode != null) { focus.requestFocus() }
+}
+
 internal fun playerTracks(handle: Long): List<PlayerTrack> = NativeProof.tracks(handle).orEmpty().mapNotNull { track ->
     val parts = track?.split(":", limit = 6) ?: return@mapNotNull null
     val id = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
@@ -359,7 +424,8 @@ internal fun playerTracks(handle: Long): List<PlayerTrack> = NativeProof.tracks(
 }
 
 internal fun playerStatus(handle: Long): PlayerStatus = NativeProof.status(handle).let {
-    PlayerStatus(it[0].toFiniteTime(), it[1].toFiniteTime(), it[2] != 0.0, it[3].toFiniteTime(), it[4] != 0.0)
+    PlayerStatus(it[0].toFiniteTime(), it[1].toFiniteTime(), it[2] != 0.0, it[3].toFiniteTime(), it[4] != 0.0,
+        ended = it.getOrElse(5) { 0.0 } != 0.0)
 }
 
 private fun Double.toFiniteTime(): Double = if (isFinite() && this >= 0) this else 0.0

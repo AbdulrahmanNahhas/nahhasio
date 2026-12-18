@@ -36,7 +36,22 @@ internal data class DeviceDownloadStatus(
     val sourceId: String? = null, val title: String? = null, val downloadKey: String? = null,
     val linked: Boolean = true,
     val batchPosition: Int? = null, val batchSize: Int? = null,
-)
+) {
+    val queuedCount get() = if (running) ((batchSize ?: 1) - (batchPosition ?: 1) + 1).coerceAtLeast(0) else 0
+}
+
+internal fun ViewerError.downloadMessage(): String = when (this) {
+    ViewerError.Connection -> "انقطع الاتصال بخادم المنزل. تحقّق من الشبكة ثم أعد المحاولة."
+    ViewerError.NoLinkedFile, ViewerError.NoTorrentSource -> "لا يوجد مصدر تنزيل متاح لهذا الفيديو. اختر مصدرًا آخر إن توفر."
+    ViewerError.SourceChanged -> "لم يعد المصدر المحدّد متاحًا. افتح صفحة العمل واختر مصدرًا آخر."
+    ViewerError.DownloadFailed -> "فشل نقل الملف أو حفظه على هذا الجهاز. تحقّق من مساحة التخزين ثم أعد المحاولة."
+    else -> message
+}
+
+internal val ViewerError.canRetryDownload: Boolean
+    get() = this !in setOf(ViewerError.NoLinkedFile, ViewerError.NoTorrentSource, ViewerError.SourceChanged,
+        ViewerError.DownloadUnverified, ViewerError.Forbidden, ViewerError.TorrentServerUnsupported,
+        ViewerError.TorrentPlaybackDisabled, ViewerError.NoSourceMapping)
 
 internal data class PartialDeviceDownload(val record: DeviceDownload, val bytes: Long)
 

@@ -522,12 +522,7 @@ private fun CardArt(face: CardFace, modifier: Modifier = Modifier, emphasized: B
             }
         }
         face.score?.let { score ->
-            val tone = catalogScoreTone(score)
-            CardCornerTag(Modifier.align(Alignment.TopStart).then(topTag)
-                .semantics { contentDescription = "التقييم $score من 100" }, accent = tone) {
-                ViewerIcon(ViewerGlyph.Star, tone, Modifier.size(12.dp))
-                Text("$score", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-            }
+            WorkScoreBadge(score, 36.dp, Modifier.align(Alignment.TopStart).then(topTag))
         }
         if (face.privateWork) CardCornerTag(Modifier.align(Alignment.TopEnd).then(topTag)) {
             Text("خاص", color = Color.White, style = MaterialTheme.typography.labelSmall)

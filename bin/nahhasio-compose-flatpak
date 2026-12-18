@@ -2,8 +2,13 @@
 # Export a local test build to a fresh directory. Does not install or publish it.
 set -euo pipefail
 
+release=false
+if [[ ${1:-} == --release ]]; then
+    release=true
+    shift
+fi
 if [[ $# != 1 || -e $1 || -L $1 ]]; then
-    echo "Usage: devenv --profile compose shell -- bash bin/nahhasio-compose-flatpak NEW_BUILD_DIRECTORY" >&2
+    echo "Usage: devenv --profile compose shell -- bash bin/nahhasio-compose-flatpak [--release] NEW_BUILD_DIRECTORY" >&2
     exit 2
 fi
 
@@ -11,7 +16,7 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 mkdir -m 700 -- "$1"
 workspace=$(cd -- "$1" && pwd)
 export NAHHASIO_COMPOSE_BUILD_DIR="$workspace/gradle"
-gradle -p "$root/apps/client" --project-cache-dir "$workspace/gradle-cache" stageFlatpakClasspath
+"$root/apps/client/gradlew" -p "$root/apps/client" --project-cache-dir "$workspace/gradle-cache" stageFlatpakClasspath
 
 flatpak="$root/packaging/flatpak"
 sources="$workspace/compose-source"
@@ -24,6 +29,31 @@ cp -- "$flatpak/io.nahhasio.ComposeTest.json" "$workspace/"
 cp -r -- "$flatpak/media" "$workspace/"
 
 cd -- "$workspace"
-flatpak-builder --disable-rofiles-fuse --disable-updates --repo=repo build io.nahhasio.ComposeTest.json
-flatpak build-bundle repo Nahhasio-ComposeTest.flatpak io.nahhasio.ComposeTest test
-printf 'Artifact: %s/Nahhasio-ComposeTest.flatpak\n' "$workspace"
+manifest=io.nahhasio.ComposeTest.json
+if "$release"; then
+    cp -- "$flatpak/compose/io.nahhasio.Linux.desktop" "$flatpak/compose/io.nahhasio.Linux.metainfo.xml" "$sources/"
+    python3 - <<'PY'
+import json
+from pathlib import Path
+
+test_id = "io.nahhasio.ComposeTest"
+release_id = "io.nahhasio.Linux"
+manifest = json.loads(Path(f"{test_id}.json").read_text())
+manifest.update({"app-id": release_id, "default-branch": "alpha"})
+app = next(module for module in manifest["modules"]
+           if isinstance(module, dict) and module["name"] == "nahhasio-compose")
+app["build-commands"] = [command.replace(test_id, release_id) for command in app["build-commands"]]
+app["build-commands"].append(
+    f"install -Dm644 {release_id}.metainfo.xml /app/share/metainfo/{release_id}.metainfo.xml"
+)
+Path(f"{release_id}.json").write_text(json.dumps(manifest, indent=2) + "\n")
+PY
+    manifest=io.nahhasio.Linux.json
+fi
+flatpak-builder --disable-rofiles-fuse --disable-updates --repo=repo build "$manifest"
+if "$release"; then
+    printf 'Unsigned repository: %s/repo\n' "$workspace"
+else
+    flatpak build-bundle repo Nahhasio-ComposeTest.flatpak io.nahhasio.ComposeTest test
+    printf 'Artifact: %s/Nahhasio-ComposeTest.flatpak\n' "$workspace"
+fi

@@ -1,12 +1,15 @@
 package io.nahhasio.client
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontFamily
 import io.nahhasio.client.ui.NahhasioTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -40,19 +43,37 @@ internal interface DevicePreferencesStore {
 }
 
 internal val LocalDevicePreferences = staticCompositionLocalOf<DevicePreferencesStore?> { null }
+internal val desktopUiScales = listOf(100, 125, 150, 175, 200)
+internal val LocalUiScale = staticCompositionLocalOf<Pair<Int, (Int) -> Unit>?> { null }
+
 internal val LocalPlaybackPreferences = staticCompositionLocalOf<Pair<PlaybackPreferences, (PlaybackPreferences) -> Unit>> {
     PlaybackPreferences() to {}
 }
 
 @Composable
 internal fun DeviceAppTheme(
-    family: FontFamily, state: ViewerState, store: DevicePreferencesStore, content: @Composable () -> Unit,
+    family: FontFamily, state: ViewerState, store: DevicePreferencesStore,
+    desktopScale: Boolean = false, content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(LocalDevicePreferences provides store) {
         val scope = settingsKey(state.library, state.viewerAccountId) ?: "local"
         val (value, change) = rememberDevicePreference("playback-$scope", PlaybackPreferences(), PlaybackPreferences.serializer())
         CompositionLocalProvider(LocalPlaybackPreferences provides (value.validated() to change)) {
-            NahhasioTheme(family, content)
+            if (desktopScale) {
+                val (savedScale, setScale) = rememberDevicePreference("ui-scale", 0, Int.serializer())
+                val scale = savedScale.takeIf { it in desktopUiScales } ?: 0
+                val density = LocalDensity.current
+                // Automatic follows the desktop density; window size only changes layout.
+                val effectiveScale = if (scale == 0) 100 else scale
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density * (effectiveScale / 100f), density.fontScale),
+                    LocalUiScale provides (scale to setScale),
+                ) {
+                    NahhasioTheme(family, content)
+                }
+            } else {
+                NahhasioTheme(family, content)
+            }
         }
     }
 }

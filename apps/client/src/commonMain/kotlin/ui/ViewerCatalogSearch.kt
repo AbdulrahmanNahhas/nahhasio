@@ -3,6 +3,7 @@ package io.nahhasio.client.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,22 +38,30 @@ internal fun ViewerCatalogSearch(
 ) {
     val design = Design.current
     val p = design.colors
-    val shape = design.shape(SurfaceKind.Control)
+    val shape = if (prominent) CircleShape else design.shape(SurfaceKind.Control)
+    val textStyle = if (prominent) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
     var focused by remember { mutableStateOf(false) }
     BasicTextField(
         query, edit, modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint },
-        singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+        singleLine = true, textStyle = textStyle.copy(color = p.ink),
         cursorBrush = SolidColor(p.accent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { submit() }),
         decorationBox = { input ->
-            Row(Modifier.fillMaxWidth().height(if (prominent) 58.dp else ViewerSurfaceTokens.touchTarget).clip(shape).background(if (focused) p.raised else p.canvas)
-                .border(if (focused) 2.dp else 1.dp, if (focused) p.accent else p.line, shape).padding(horizontal = 12.dp),
+            val fill = when {
+                focused -> p.raised
+                prominent -> p.panel
+                else -> p.canvas
+            }
+            Row(Modifier.fillMaxWidth().height(if (prominent) 64.dp else ViewerSurfaceTokens.touchTarget)
+                .clip(shape).background(fill)
+                .border(if (focused && !prominent) 2.dp else 1.dp, if (focused) p.accent else p.line, shape)
+                .padding(horizontal = if (prominent) 20.dp else 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ViewerIcon(ViewerGlyph.Search, if (focused) p.accent else p.muted, Modifier.size(17.dp))
                 Box(Modifier.weight(1f)) {
                     if (query.isBlank()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     input()
                 }
                 if (query.isNotEmpty()) IconButton(

@@ -11,7 +11,7 @@
 #include <string.h>
 
 enum { MAX_SW_EDGE = 1920, MAX_SW_PIXELS = 1920 * 1080 };
-enum { PROP_POSITION = 1, PROP_DURATION, PROP_PAUSE, PROP_BUFFERED, PROP_BUFFERING };
+enum { PROP_POSITION = 1, PROP_DURATION, PROP_PAUSE, PROP_BUFFERED, PROP_BUFFERING, PROP_EOF };
 enum { SUBTITLE_COMMAND = 100, MAX_SUBTITLE_BYTES = 2 * 1024 * 1024 };
 
 struct proof {
@@ -31,6 +31,7 @@ struct proof {
     double buffered;
     int paused;
     int buffering;
+    int eof;
     int subtitle_result;
 };
 
@@ -137,6 +138,8 @@ static int start(struct proof *proof) {
         status = mpv_observe_property(proof->player, PROP_BUFFERED, "demuxer-cache-time", MPV_FORMAT_DOUBLE);
     if (status >= 0)
         status = mpv_observe_property(proof->player, PROP_BUFFERING, "paused-for-cache", MPV_FORMAT_FLAG);
+    if (status >= 0)
+        status = mpv_observe_property(proof->player, PROP_EOF, "eof-reached", MPV_FORMAT_FLAG);
     mpv_render_param render[] = {
         {MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_SW},
         {MPV_RENDER_PARAM_INVALID, NULL},
@@ -193,6 +196,8 @@ static int update_player(JNIEnv *env, struct proof *proof) {
                 proof->buffered = value && property->format == MPV_FORMAT_DOUBLE ? *(const double *)value : 0;
             if (event->reply_userdata == PROP_BUFFERING)
                 proof->buffering = value && property->format == MPV_FORMAT_FLAG && *(const int *)value;
+            if (event->reply_userdata == PROP_EOF)
+                proof->eof = value && property->format == MPV_FORMAT_FLAG && *(const int *)value;
         }
         if (event->event_id != MPV_EVENT_END_FILE) continue;
         const mpv_event_end_file *end = event->data;
@@ -282,9 +287,10 @@ JNIEXPORT jdoubleArray JNICALL Java_io_nahhasio_client_NativeProof_status(
 ) {
     (void)self;
     const struct proof *proof = (struct proof *)(intptr_t)handle;
-    const jdouble values[] = {proof->position, proof->duration, proof->paused, proof->buffered, proof->buffering};
-    jdoubleArray status = (*env)->NewDoubleArray(env, 5);
-    if (status) (*env)->SetDoubleArrayRegion(env, status, 0, 5, values);
+    const jdouble values[] = {proof->position, proof->duration, proof->paused, proof->buffered, proof->buffering, proof->eof};
+    const jsize count = sizeof(values) / sizeof(values[0]);
+    jdoubleArray status = (*env)->NewDoubleArray(env, count);
+    if (status) (*env)->SetDoubleArrayRegion(env, status, 0, count, values);
     return status;
 }
 

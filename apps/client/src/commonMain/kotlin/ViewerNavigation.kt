@@ -1,12 +1,20 @@
 package io.nahhasio.client
 
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import io.nahhasio.client.ui.ViewerDivider
 import androidx.compose.ui.graphics.lerp
 import io.nahhasio.client.ui.Design
 import io.nahhasio.client.ui.SurfaceKind
 
-import io.nahhasio.client.ui.ViewerDialog
 import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
@@ -61,6 +69,20 @@ import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 
 internal val viewerRailWidth = 80.dp
+
+internal fun navDestinationDescription(label: String, badge: Int): String =
+    if (badge > 0) "$label، ⁦$badge⁩ قيد التنزيل أو الانتظار" else label
+
+@Composable
+internal fun NavigationCountBadge(count: Int, modifier: Modifier) {
+    val colors = Design.current.colors
+    Box(modifier.defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+        .background(colors.accent, CircleShape).padding(horizontal = 3.dp).clearAndSetSemantics {},
+        contentAlignment = Alignment.Center) {
+        Text(if (count > 99) "⁦99+⁩" else count.toString(), color = colors.onAccent,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp))
+    }
+}
 internal val LocalNavigationAvatar = compositionLocalOf<(@Composable (Modifier) -> Unit)?> { null }
 
 @Composable
@@ -70,6 +92,7 @@ internal fun ViewerNavigation(
     bottom: Boolean,
     keyboardNavigation: Boolean,
     haze: HazeState? = null,
+    search: () -> Unit,
 ) {
     val design = Design.current
     var account by remember { mutableStateOf(false) }
@@ -77,15 +100,15 @@ internal fun ViewerNavigation(
     val hovered by railInteraction.collectIsHoveredAsState()
     var keyboardWithin by remember { mutableStateOf(false) }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
-    val expanded = !bottom && windowFocused && (hovered || (keyboardNavigation && keyboardWithin) || account)
+    val expanded = !bottom && windowFocused && (hovered || (keyboardNavigation && keyboardWithin))
     val railWidth by animateDpAsState(if (expanded) 242.dp else viewerRailWidth,
         tween(if (expanded) design.motion.selection else design.motion.exit, easing = design.motion.curve))
     val labels by animateFloatAsState(if (expanded) 1f else 0f, tween(design.motion.feedback))
     val railColor by animateColorAsState(if (expanded) design.colors.panel else Color.Transparent)
     val selected = state.destination.takeIf { state.work == null }
+    val queuedDownloads = state.transfer?.queuedCount ?: 0
     val home = { model.navigate(ViewerDestination.Home) }
     val browse = { model.navigate(ViewerDestination.Browse) }
-    val search = { model.navigate(ViewerDestination.Search) }
     val openPage: (ViewerDestination) -> Unit = { account = false; model.navigate(it) }
     val accountButton: @Composable () -> Unit = {
         val viewer = state.viewerName.orEmpty()
@@ -98,7 +121,7 @@ internal fun ViewerNavigation(
     }
     if (bottom) {
         FloatingViewerBar(
-            selected = selected,
+            selected = selected, queuedDownloads = queuedDownloads,
             home = home, browse = browse, search = search, openPage = openPage,
             viewer = state.viewerName.orEmpty(), accountOpen = account,
             toggleAccount = { account = !account }, dismissAccount = { account = false },
@@ -119,14 +142,19 @@ internal fun ViewerNavigation(
                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         for (page in viewerRailDestinations) {
                             val active = page == selected || (page == ViewerDestination.Library &&
-                                selected in listOf(ViewerDestination.History, ViewerDestination.Collections))
-                            NavButton(page.label, page.glyph, active, { openPage(page) }, rail = true, labels = labels)
+                                selected in ViewerDestination.Library.childDestinations())
+                            val action = when {
+                                page.upcoming -> null
+                                page == ViewerDestination.Search -> search
+                                else -> { { openPage(page) } }
+                            }
+                            NavButton(page.label, page.glyph, active, action, rail = true, labels = labels)
                         }
                     }
                     val downloads = ViewerDestination.Downloads
                     NavButton(downloads.label, downloads.glyph,
                         selected in listOf(downloads, ViewerDestination.DeviceDownloads, ViewerDestination.ServerDownloads),
-                        { openPage(downloads) }, rail = true, labels = labels)
+                        { openPage(downloads) }, rail = true, labels = labels, badge = queuedDownloads)
                     accountButton()
                 }
                 VerticalDivider(color = viewerLine.copy(alpha = viewerLine.alpha * labels))
@@ -147,33 +175,29 @@ internal fun ViewerAccountMenu(
     val menu: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clip(design.buttonShape()).clickable(role = Role.Button,
-                    onClickLabel = "فتح الملف الشخصي") { openPage(ViewerDestination.Profile) }.padding(9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AccountAvatar(Modifier.size(40.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("⁨${viewer.ifBlank { "الحساب" }}⁩", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleMedium)
-                        Text("ملفي الشخصي", color = p.muted, style = MaterialTheme.typography.labelMedium)
-                    }
-                    ViewerIcon(ViewerGlyph.Forward, p.muted, Modifier.size(16.dp))
-                }
-                if (!compact) IconButton(dismiss, Modifier.semantics { contentDescription = "إغلاق الحساب" }) {
-                    ViewerIcon(ViewerGlyph.Close, p.muted)
+            val profile = remember { MutableInteractionSource() }
+            val profileHovered by profile.collectIsHoveredAsState()
+            val profileFocused by profile.collectIsFocusedAsState()
+            Row(Modifier.fillMaxWidth().clip(design.buttonShape())
+                .background(if (profileHovered || (profileFocused && LocalViewerKeyboardNavigation.current)) p.raised else Color.Transparent)
+                .pointerHoverIcon(PointerIcon.Hand).hoverable(profile)
+                .clickable(interactionSource = profile, indication = null, role = Role.Button,
+                    onClickLabel = "فتح الملف الشخصي") { openPage(ViewerDestination.Profile) }
+                .padding(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AccountAvatar(Modifier.size(40.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("⁨${viewer.ifBlank { "الحساب" }}⁩", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium)
+                    Text("ملفي الشخصي", color = p.muted, style = MaterialTheme.typography.labelMedium)
                 }
             }
             ViewerDivider(Modifier.padding(vertical = 5.dp), color = p.line.copy(alpha = .46f))
-            if (compact) {
-                val calendar = ViewerDestination.Calendar
-                AccountAction(calendar.label, calendar.glyph, { openPage(calendar) })
-            }
             for (page in viewerAccountDestinations) {
-                if (page != ViewerDestination.Profile) AccountAction(page.label, page.glyph, { openPage(page) })
+                AccountAction(page.label, page.glyph, { openPage(page) })
             }
             ViewerDivider(Modifier.padding(vertical = 5.dp), color = p.line.copy(alpha = .46f))
-            AccountAction("تسجيل الخروج", ViewerGlyph.Forward, logout, destructive = true)
+            AccountAction("تسجيل الخروج", ViewerGlyph.Logout, logout, destructive = true)
         }
     }
     if (compact) {
@@ -181,8 +205,22 @@ internal fun ViewerAccountMenu(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), containerColor = p.panel, contentColor = p.ink,
             tonalElevation = 0.dp) { menu() }
     } else {
-        ViewerDialog(onDismissRequest = dismiss) {
-            Surface(Modifier.widthIn(max = 330.dp).fillMaxWidth(.90f), shape = design.shape(SurfaceKind.Overlay),
+        val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+        val position = remember(gap) {
+            object : PopupPositionProvider {
+                override fun calculatePosition(
+                    anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
+                ): IntOffset {
+                    val x = if (layoutDirection == LayoutDirection.Rtl) anchorBounds.left - popupContentSize.width - gap
+                    else anchorBounds.right + gap
+                    val y = anchorBounds.bottom - popupContentSize.height
+                    return IntOffset(x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+                        y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
+                }
+            }
+        }
+        Popup(position, onDismissRequest = dismiss, properties = PopupProperties(focusable = true)) {
+            Surface(Modifier.width(296.dp), shape = design.shape(SurfaceKind.Overlay),
                 color = p.panel, contentColor = p.ink) { menu() }
         }
     }
@@ -194,7 +232,8 @@ private fun AccountAction(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val hasFocus by interaction.collectIsFocusedAsState()
+    val focused = hasFocus && LocalViewerKeyboardNavigation.current
     val design = Design.current
     val p = design.colors
     val color = if (destructive) p.error else p.ink
@@ -210,7 +249,6 @@ private fun AccountAction(
         horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
         ViewerIcon(glyph, color, Modifier.size(19.dp))
         Text(label, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyMedium)
-        if (!destructive) ViewerIcon(ViewerGlyph.Forward, p.muted, Modifier.size(15.dp))
     }
 }
 
@@ -227,7 +265,7 @@ private fun AccountAvatar(modifier: Modifier) {
 @Composable
 private fun NavButton(
     label: String, glyph: ViewerGlyph, active: Boolean, action: (() -> Unit)? = null,
-    rail: Boolean = false, labels: Float = 0f, avatar: Boolean = false,
+    rail: Boolean = false, labels: Float = 0f, avatar: Boolean = false, badge: Int = 0,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -265,7 +303,7 @@ private fun NavButton(
                 .clickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = action != null) {
                     action?.invoke()
                 }
-                .semantics { contentDescription = label; selected = active },
+                .semantics { contentDescription = navDestinationDescription(label, badge); selected = active },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -273,6 +311,7 @@ private fun NavButton(
                     avatar -> AccountAvatar(Modifier.size(38.dp))
                     else -> ViewerIcon(glyph, iconColor, Modifier.size(24.dp).alpha(if (action == null) .44f else 1f))
                 }
+                if (badge > 0) NavigationCountBadge(badge, Modifier.align(Alignment.TopEnd).padding(top = 2.dp))
             }
             if (rail && labels > 0f) {
                 Box(Modifier.weight(1f).clipToBounds()) {

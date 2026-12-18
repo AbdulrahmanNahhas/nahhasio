@@ -68,26 +68,28 @@ internal data class DiscussionDraft(
 }
 
 @Composable
-internal fun WorkDiscussionPanel(
+internal fun WorkDiscussionSheet(
     workId: String, title: String, state: ViewerState, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
-    modifier: Modifier = Modifier, dismiss: () -> Unit,
+    dismiss: () -> Unit,
 ) {
     val p = Design.current.colors
-    Surface(modifier, color = p.panel, contentColor = p.ink) {
-        Column {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("نقاش العائلة", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                    Text("⁨$title⁩", color = p.muted, style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+    ViewerDialog(dismiss) {
+        ViewerDialogFrame(Modifier.padding(12.dp).sizeIn(maxWidth = 540.dp, maxHeight = 660.dp).fillMaxSize()) {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("نقاش العائلة", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                        Text("⁨$title⁩", color = p.muted, style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(dismiss, Modifier.semantics { contentDescription = "إغلاق النقاش" }) {
+                        ViewerIcon(ViewerGlyph.Close, p.muted)
+                    }
                 }
-                IconButton(dismiss, Modifier.semantics { contentDescription = "إغلاق النقاش" }) {
-                    ViewerIcon(ViewerGlyph.Close, p.muted)
-                }
+                ViewerDivider(color = p.line.copy(alpha = .55f))
+                WorkDiscussion(workId, state, model, decodeImage, Modifier.weight(1f), showHeading = false)
             }
-            ViewerDivider(color = p.line.copy(alpha = .55f))
-            WorkDiscussion(workId, state, model, decodeImage, Modifier.weight(1f), showHeading = false)
         }
     }
 }

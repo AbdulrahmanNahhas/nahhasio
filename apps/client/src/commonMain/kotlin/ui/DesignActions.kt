@@ -47,13 +47,21 @@ internal fun DesignAction(
     val isEnabled = enabled && !loading
     val hovered by source.collectIsHoveredAsState()
     val pressed by source.collectIsPressedAsState()
-    val focused by source.collectIsFocusedAsState()
+    val hasFocus by source.collectIsFocusedAsState()
+    val focused = hasFocus && LocalViewerKeyboardNavigation.current
     val highlight = selected == true || (theme.phantom && (hovered || focused) && isEnabled)
+    val artworkIcon = overArtwork && iconOnly && tone == ActionTone.Outline
+    val artworkFeedback = artworkIcon && isEnabled && (hovered || focused)
+    val quietSelection = artworkIcon && selected == true && !artworkFeedback
     val fill by animateColorAsState(
         when {
+            artworkIcon && !isEnabled -> p.panel.copy(alpha = .52f)
             !isEnabled -> p.raised
+            quietSelection -> p.panel.copy(alpha = .74f)
             highlight || tone == ActionTone.Primary -> p.accent
             tone == ActionTone.Danger -> p.error
+            artworkFeedback -> p.ink
+            artworkIcon -> p.panel.copy(alpha = .74f)
             overArtwork && tone == ActionTone.Outline -> p.panel.copy(alpha = if (hovered || focused) .95f else .82f)
             tone == ActionTone.Secondary || hovered -> p.raised
             else -> Color.Transparent
@@ -61,8 +69,10 @@ internal fun DesignAction(
     )
     val ink = when {
         !isEnabled -> p.muted
+        quietSelection -> p.accent
         highlight || tone == ActionTone.Primary -> p.onAccent
         tone == ActionTone.Danger -> if (p.error.luminance() > .179f) Color.Black else Color.White
+        artworkFeedback -> p.canvas
         else -> p.ink
     }
     val scale by animateFloatAsState(when {
@@ -92,7 +102,14 @@ internal fun DesignAction(
             modifier = Modifier.matchActionWidth(iconOnly).heightIn(min = size.height.dp)
                 .clip(shape).background(fill)
                 .then(if (focused || tone == ActionTone.Outline) Modifier.border(
-                    if (focused) 2.dp else 1.dp, if (focused) p.ink else p.line, shape,
+                    if (focused) 2.dp else 1.dp,
+                    when {
+                        artworkIcon && focused -> p.accent
+                        focused -> p.ink
+                        quietSelection && isEnabled -> p.accent.copy(alpha = .55f)
+                        artworkIcon -> p.ink.copy(alpha = .32f)
+                        else -> p.line
+                    }, shape,
                 ) else Modifier)
                 .then(if (isEnabled) Modifier.hoverable(source).pointerHoverIcon(PointerIcon.Hand, true) else Modifier)
                 .semantics {

@@ -59,7 +59,19 @@ import io.nahhasio.client.api.model.Vocabulary
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private val workGlass = Color(0xDB17191B)
+@Composable
+internal fun workCardColor(phantomColor: Color = Design.current.colors.panel): Color {
+    val design = Design.current
+    return if (design.phantom) phantomColor else design.colors.panel.copy(alpha = .87f)
+}
+
+@Composable
+internal fun workCardBorder(phantomColor: Color = Design.current.colors.line): BorderStroke {
+    val design = Design.current
+    return BorderStroke(1.dp, if (design.phantom) phantomColor else design.colors.line.copy(alpha = .62f))
+}
+
+private val phantomWorkGlass = Color(0xDB17191B)
 
 @Composable
 internal fun WorkCommunity(detail: WorkDetail, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, layout: ViewerLayout, gutter: Dp) {
@@ -76,11 +88,22 @@ internal fun WorkCommunity(detail: WorkDetail, model: ViewerViewModel, decodeIma
         if (page != null && page.items.isNotEmpty()) {
             ViewerDivider()
             val matches = page.matches.orEmpty().associateBy { it.workId }
-            ViewerShelf("أعمال قد تعجبك", layout, inset = 0.dp, gap = 16.dp) {
+            ViewerShelf("أعمال قد تعجبك", layout, inset = 0.dp, gap = 16.dp, edgeClearance = 12.dp) {
                 items(page.items.filter { it.id != detail.id }.distinctBy { it.id }.take(12), key = { it.id }) { work ->
-                    Column(Modifier.width(172.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.width(if (layout.narrow) 180.dp else 188.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CatalogCard(work, model, decodeImage, BrowseDisplay(), Modifier.fillMaxWidth()) { model.openWork(work.id) }
-                        matches[work.id]?.let { match -> WorkTags(listOf("${match.percentage}%")) }
+                        matches[work.id]?.let { match ->
+                            val p = Design.current.colors
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                LinearProgressIndicator(
+                                    progress = { (match.percentage / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.width(36.dp).height(3.dp), color = p.ink.copy(alpha = .72f),
+                                    trackColor = p.ink.copy(alpha = .16f), drawStopIndicator = {},
+                                )
+                                Text("⁦${match.percentage}%⁩", color = p.muted, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                     }
                 }
             }
@@ -140,8 +163,8 @@ internal fun WorkViewingCard(
     val watched = summary?.watchedReleasedUnits ?: 0
     val done = workFullyWatched(viewing)
     val design = Design.current
-    Surface(modifier, shape = design.shape(SurfaceKind.Card, 1), color = design.colors.panel,
-        border = BorderStroke(1.dp, design.colors.line.copy(alpha = .62f))) {
+    Surface(modifier, shape = design.shape(SurfaceKind.Card, 1), color = workCardColor(),
+        border = workCardBorder(design.colors.line.copy(alpha = .62f))) {
         val mark: @Composable () -> Unit = {
             if (total > 0) WorkIconButton(if (done) "إلغاء تعيين العمل كمُشاهد" else "تعيين العمل كمُشاهد",
                 ViewerGlyph.Tick, { requestWatch(WorkWatchChange(detail.displayTitle(), !done)) },
@@ -233,13 +256,13 @@ internal fun WorkOverview(
                 WorkGuide(detail, null, openGuide)
                 for (planet in detail.planets) {
                     val route = ViewerRoute.Detail.of(ViewerDetail.Planet, planet.id, planet.nameAr) ?: continue
-                    val cover by rememberCatalogBitmapId(planet.artworkId, 640, model, decodeImage)
+                    val cover = planetBitmap(planet.slug, planet.artworkId, model, decodeImage)
                     PlanetCard(planet.nameAr, planet.icon, planet.primaryColor, planet.secondaryColor, cover, planetId = planet.id) {
                         model.navigate(route)
                     }
                 }
                 if (!moviesOnly && (releases != null || detail.contributions.isNotEmpty())) {
-                    Surface(shape = Design.current.shape(SurfaceKind.Card, 1), color = workGlass, border = BorderStroke(1.dp, viewerLine)) {
+                    Surface(shape = Design.current.shape(SurfaceKind.Card, 1), color = workCardColor(phantomWorkGlass), border = workCardBorder(viewerLine)) {
                         Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("أقسام العمل", Modifier.padding(horizontal = 9.dp, vertical = 7.dp), style = MaterialTheme.typography.titleMedium)
                             if (releases != null) WorkSectionLink("الأجزاء والإصدارات", ViewerGlyph.Layers) {
@@ -320,7 +343,7 @@ private fun CompactWorkOverview(
         if (detail.planets.isNotEmpty()) ViewerShelf("الكواكب", layout, inset = 0.dp) {
             items(detail.planets, key = { it.id }) { planet ->
                 val route = ViewerRoute.Detail.of(ViewerDetail.Planet, planet.id, planet.nameAr)
-                val cover by rememberCatalogBitmapId(planet.artworkId, 640, model, decodeImage)
+                val cover = planetBitmap(planet.slug, planet.artworkId, model, decodeImage)
                 PlanetCard(planet.nameAr, planet.icon, planet.primaryColor, planet.secondaryColor, cover,
                     Modifier.width(220.dp), planetId = planet.id) { route?.let(model::navigate) }
             }
@@ -398,7 +421,7 @@ private fun FilmOverview(
     val terms = vocabularyChips(WorkFacet.Tones, detail.tones) + vocabularyChips(WorkFacet.Tags, detail.tags)
     val directors = detail.contributions.filter { it.kind == "person" && it.role == "director" && it.name.isNotBlank() }.distinctBy { it.id }
     val synopsis = detail.summary.trim().ifBlank { film.summary.trim() }
-    Surface(shape = RoundedCornerShape(24.dp), color = workGlass, border = BorderStroke(1.dp, viewerLine)) {
+    Surface(shape = RoundedCornerShape(24.dp), color = workCardColor(phantomWorkGlass), border = workCardBorder(viewerLine)) {
         Row(Modifier.fillMaxWidth().padding(if (layout.narrow) 16.dp else 22.dp),
             horizontalArrangement = Arrangement.spacedBy(19.dp)) {
             if (posterId != null && !layout.narrow) {
@@ -464,7 +487,7 @@ private fun WorkCredits(detail: WorkDetail, model: ViewerViewModel, decodeImage:
     if (credits.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (!layout.narrow) ViewerDivider()
-        ViewerShelf("الاستوديوهات والأشخاص", layout, inset = 0.dp, gap = 17.dp) {
+        ViewerShelf("الاستوديوهات والأشخاص", layout, inset = 0.dp, gap = 17.dp, edgeClearance = 12.dp) {
             items(credits, key = { "${it.first().kind}:${it.first().id}" }) { roles ->
                 val entity = roles.first()
                 val studio = entity.kind == "organization"

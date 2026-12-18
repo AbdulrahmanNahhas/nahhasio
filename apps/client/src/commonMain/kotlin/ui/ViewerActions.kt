@@ -66,7 +66,7 @@ internal fun WorkSectionLink(
     val focus by source.collectIsFocusedAsState()
     val design = Design.current
     val p = design.colors
-    val highlighted = enabled && (hover || focus)
+    val highlighted = enabled && (hover || (focus && LocalViewerKeyboardNavigation.current))
     val background by animateColorAsState(when {
         highlighted && design.phantom -> p.accent.copy(alpha = .18f)
         highlighted -> p.raised

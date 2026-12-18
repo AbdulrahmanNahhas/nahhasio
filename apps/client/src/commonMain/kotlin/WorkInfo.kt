@@ -62,8 +62,8 @@ private val guideWarning = Color(0xFFEAC565)
 private val guideDanger = Color(0xFFFF666B)
 
 @Composable
-internal fun WorkScoreBadge(score: Int, size: Dp = 25.dp) {
-    Surface(Modifier.semantics { contentDescription = "التقييم $score من 100" },
+internal fun WorkScoreBadge(score: Int, size: Dp = 25.dp, modifier: Modifier = Modifier) {
+    Surface(modifier.semantics { contentDescription = "التقييم $score من 100" },
         shape = CircleShape, color = catalogScoreTone(score), contentColor = Color(0xFF140E06),
         border = BorderStroke(1.dp, Color.Black.copy(alpha = .15f))) {
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
@@ -76,7 +76,7 @@ internal fun WorkScoreBadge(score: Int, size: Dp = 25.dp) {
 internal fun WorkGuide(detail: WorkDetail, episode: Episode?, open: () -> Unit) {
     val design = Design.current
     Surface(Modifier.fillMaxWidth(), shape = design.shape(SurfaceKind.Card, 1),
-        color = design.colors.panel, border = BorderStroke(1.dp, design.colors.line.copy(alpha = .52f))) {
+        color = workCardColor(), border = workCardBorder(design.colors.line.copy(alpha = .52f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             GuideHeader(detail, episode)
             GuideRisks(detail, episode, full = false)

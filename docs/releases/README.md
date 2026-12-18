@@ -4,6 +4,7 @@
 
 | Version                     | Channel | What the repository records                                                                                                                      |
 | --------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [0.5.0](0.5.0.md)           | Alpha   | Compose viewer and staged Fedora server upgrade.                                                                                                 |
 | [0.2.0](0.2.0.md)           | Alpha   | Numbered-channel transition and in-app updates. See the [installed checkpoint](../operations/family-server.md#numbered-020-upgrade--2026-11-28). |
 | [0.2.0-rc.1](0.2.0-rc.1.md) | RC      | Signed RC cutover recorded on the family PC; playback, restore, and reboot acceptance are separate                                               |
 | [0.1.3](0.1.3.md)           | Alpha   | Calendar, desktop presentation, and remembered-account changes                                                                                   |

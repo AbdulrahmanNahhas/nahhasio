@@ -11,6 +11,10 @@ devenv --profile compose shell -- bash bin/nahhasio-compose-flatpak .tmp/compose
 Use a fresh build directory. This produces an unsigned `io.nahhasio.ComposeTest` bundle without
 installing or publishing it. Decoder modules are pinned in [media/](media/).
 
+The release workflow uses the same builder with `--release` to export the unsigned
+`io.nahhasio.Linux//alpha` repository. The signing job signs the repository separately and creates
+a draft. Only the publication workflow promotes it and the matching server manifest.
+
 ## Permissions and persistent data
 
 Published GTK clients use `~/.var/app/io.nahhasio.Linux` and the separate Videos/nahhasio
@@ -24,8 +28,8 @@ Compose discovers sources with server configuration. See the
 
 ## Signed release repository
 
-The instructions below apply to previously published releases. Keep the independently trusted
-Ed25519 release key and verify the signed manifest during recovery.
+Keep the independently trusted Ed25519 release key and verify the signed manifest during
+installation and recovery.
 
 ## Install and update
 

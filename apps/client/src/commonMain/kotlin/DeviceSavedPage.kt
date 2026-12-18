@@ -53,9 +53,10 @@ internal fun DeviceSavedPage(
     DiscoveryGrid(layout, grid, columns) {
         fullWidth("saved-heading") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (state.canGoBack) WorkBack(model::back)
+                if (state.canGoBack && (saved != null || state.offlineOnly)) WorkBack(model::back)
                 if (saved == null) {
-                    ViewerPageHeading("الأعمال المحفوظة", "بيانات الأعمال وصورها التي احتفظت بها للتصفّح دون اتصال.", ViewerGlyph.Bookmark)
+                    ViewerPageHeading(ViewerDestination.DeviceSaved.label, "بيانات الأعمال وصورها التي احتفظت بها للتصفّح دون اتصال.",
+                        ViewerDestination.DeviceSaved.glyph)
                     if (!state.offlineOnly) LibraryNavigation(ViewerDestination.DeviceSaved, model)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {

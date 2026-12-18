@@ -46,7 +46,7 @@ internal fun ViewerChip(
         enabled = enabled, shape = if (Design.current.phantom) Design.current.buttonShape() else shape,
         colors = colors, leadingIcon = leadingIcon, interactionSource = input,
         border = when {
-            focused -> BorderStroke(2.dp, palette.primary)
+            focused && LocalViewerKeyboardNavigation.current -> BorderStroke(2.dp, palette.primary)
             style == ViewerChipStyle.Calendar -> null
             else -> FilterChipDefaults.filterChipBorder(enabled, selected)
         },

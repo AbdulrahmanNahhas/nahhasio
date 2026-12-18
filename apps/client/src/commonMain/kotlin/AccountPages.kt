@@ -95,6 +95,18 @@ internal fun SettingsAppearance() {
             }, compact = true)
         }
         ViewerDivider(color = design.colors.line)
+        LocalUiScale.current?.let { (scale, setScale) ->
+            AccountSectionTitle("حجم الواجهة", ViewerGlyph.Artwork)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DesignAction("تلقائي", { setScale(0) }, tone = ActionTone.Outline,
+                    size = ActionSize.Small, selected = scale == 0)
+                desktopUiScales.forEach { option ->
+                    DesignAction("⁦$option%⁩", { setScale(option) }, tone = ActionTone.Outline,
+                        size = ActionSize.Small, selected = scale == option)
+                }
+            }
+            ViewerDivider(color = design.colors.line)
+        }
         DesignCheck("تقليل الحركة", design.settings.reducedMotion, changeMotion, switch = true)
         SettingsHint("يخفّف حركات الواجهة ويوقف التنقّل التلقائي بين الأعمال المميّزة.")
     }

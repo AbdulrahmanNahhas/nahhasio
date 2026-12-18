@@ -15,13 +15,12 @@ import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
 import io.nahhasio.client.ui.ViewerChoice
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
-import io.nahhasio.client.ui.ViewerDialog
-import io.nahhasio.client.ui.ViewerPill
 import io.nahhasio.client.ui.DesignAnchored
 import io.nahhasio.client.ui.ViewerSurfaceTokens
 import io.nahhasio.client.ui.WorkButton
 import io.nahhasio.client.ui.WorkIconButton
 import io.nahhasio.client.ui.WorkMenuItem
+import io.nahhasio.client.ui.viewerGlass
 import io.nahhasio.client.ui.viewerLine
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -49,11 +48,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalDensity
@@ -103,11 +97,8 @@ internal fun WorkPage(
         if (keyboard && pageList.firstVisibleItemIndex == 0) discussionFocus.requestFocus()
         Unit
     }
-    val discussionPanel: @Composable (Modifier) -> Unit = { modifier ->
-        WorkDiscussionPanel(detail.id, title, state, model, decodeImage, modifier, closeDiscussion)
-    }
-    if (discussionOpen && layout.narrow) {
-        ViewerDialog(closeDiscussion) { discussionPanel(Modifier.fillMaxSize()) }
+    if (discussionOpen) {
+        WorkDiscussionSheet(detail.id, title, state, model, decodeImage, closeDiscussion)
     }
     var pendingWatch by remember(route.id, part?.id, episode?.id, fullList) { mutableStateOf<WorkWatchChange?>(null) }
     val requestWatch: (WorkWatchChange) -> Unit = { change ->
@@ -124,17 +115,22 @@ internal fun WorkPage(
     val episodeCount = part?.episodes.orEmpty().size
     val inlineReleases = !fullList && episode == null && part != null && film == null
     val orderedEpisodes = remember(part) { part?.episodes.orEmpty().sortedBy { it.position } }
-    val releaseEpisodes = remember(orderedEpisodes, reverse, fullList, episodeFilter, route.viewing, part?.id) {
+    val filteredEpisodes = remember(orderedEpisodes, reverse, fullList, episodeFilter, route.viewing, part?.id) {
         val ordered = if (reverse) orderedEpisodes.asReversed() else orderedEpisodes
-        if (!fullList) ordered.take(9)
-        else if (episodeFilter == WorkEpisodeFilter.All) ordered
+        if (!fullList || episodeFilter == WorkEpisodeFilter.All || route.viewing == null) ordered
         else {
-            val matching = route.viewing?.units.orEmpty().filter {
+            val matching = route.viewing.units.filter {
                 it.installmentId == part?.id && it.isReleased && it.isPlayed == (episodeFilter == WorkEpisodeFilter.Watched)
             }.mapNotNull { it.episodeId }.toSet()
             ordered.filter { it.id in matching }
         }
     }
+    val releaseEpisodes = if (fullList) filteredEpisodes else filteredEpisodes.take(9)
+    val emptyFilter = episodeCount > 0 && filteredEpisodes.isEmpty()
+    val filters: (@Composable () -> Unit)? = if (fullList && episodeCount > 0 && route.viewing != null) ({
+        ViewerChoice("حالة مشاهدة الحلقات", episodeFilter, WorkEpisodeFilter.entries, WorkEpisodeFilter::label,
+            Modifier.width(150.dp), choose = { episodeFilter = it })
+    }) else null
     state.seasonDownload?.let { SeasonDownloadDialog(it, state, model) }
     state.workInfo?.let { info ->
         WorkInfoDialog(detail, part, episode, info, model, decodeImage) { model.showWorkInfo(null) }
@@ -153,19 +149,9 @@ internal fun WorkPage(
     val openSources = if (canPlay && choice != null && !choice.downloaded && choice.linked && detail.playbackPolicy?.value != "files-only") {
         { model.selectWorkPlaybackSources(choice.installmentId, choice.episode?.id) }
     } else null
-    val dockDiscussion = discussionOpen && layout.width >= 980.dp
-    val sidebarWidth = if (layout.width >= 1100.dp) 388.dp else 340.dp
-    val mainLayout = if (dockDiscussion) layout.copy(width = layout.width - sidebarWidth - 1.dp) else layout
-    val detailGlass = if (mainLayout.compactNavigation) rememberHazeState() else null
-    androidx.compose.runtime.CompositionLocalProvider(LocalDetailGlass provides detailGlass) {
-    Row(Modifier.fillMaxSize().onPreviewKeyEvent {
-        if (discussionOpen && it.key == Key.Escape && it.type == KeyEventType.KeyDown) {
-            closeDiscussion()
-            true
-        } else false
-    }) {
-    Box(Modifier.weight(1f).fillMaxHeight()) {
-    val layout = mainLayout
+    val detailGlass = if (layout.compactNavigation || (showWorkHero && !Design.current.phantom)) rememberHazeState() else null
+    CompositionLocalProvider(LocalDetailGlass provides detailGlass) {
+    Box(Modifier.fillMaxSize()) {
     val gutter = layout.gutter
     if (!fullList) WorkBackdrop(episode?.still ?: detail.banner, model, decodeImage,
         if (detailGlass != null && (fullList || episode != null)) Modifier.hazeSource(detailGlass) else Modifier,
@@ -187,6 +173,7 @@ internal fun WorkPage(
                         Text("⁨$title⁩", style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
+                    if (choice != null && episodeCount > 0) WorkPlayButton(choice, model, state.busy, compact = true)
                 }
             } else if (episode != null && part != null) {
                 EpisodeStage(detail, part, episode, orderedEpisodes, route.viewing, choice,
@@ -205,14 +192,6 @@ internal fun WorkPage(
                     discussionFocus = discussionFocus, openDiscussion = { discussionOpen = true })
             }
         }
-        if (episode == null && part?.kind == Installment.Kind.season && part.episodes.isNotEmpty() && model.canDownloadToDevice) {
-            item(key = "season-download") {
-                Box(Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 6.dp)) {
-                    WorkButton("خطّة تنزيل الموسم", ViewerGlyph.Download, { model.openSeasonDownload(detail, part) },
-                        enabled = !state.busy)
-                }
-            }
-        }
         state.error?.let { error ->
             item(key = "work-error") { Status(error.message, error = true) }
         }
@@ -226,20 +205,18 @@ internal fun WorkPage(
                     openReleaseInfo = { model.showWorkInfo(WorkInfoSheet.Release) },
                     openDownload = openDownload, savedEntry = savedEntry, downloaded = filmFile,
                     releases = if (inlineReleases && layout.narrow && episodeCount > 0) ({
-                        if (detail.installments.size > 1) {
-                            ViewerChoice("حدد الإصدار", part, detail.installments, Installment::displayTitle,
-                                Modifier.fillMaxWidth(), leading = ViewerGlyph.Layers, choose = { model.selectWorkRelease(it.id) })
+                        WorkReleaseSection(detail, part, route.viewing, null, canPlay, state.busy, false, reverse,
+                            { reverse = !reverse }, model, decodeImage, requestWatch, overviewCard = false) {
+                            model.showWorkInfo(WorkInfoSheet.Release)
                         }
-                        ViewerShelf(part.displayTitle(), layout, open = model::showWorkReleases, inset = 0.dp) {
+                        if (releaseEpisodes.isNotEmpty()) ViewerShelf(part.displayTitle(), layout, open = model::showWorkReleases, inset = 0.dp) {
                             items(releaseEpisodes, key = { it.id }) { entry ->
                                 WorkEpisodeTile(entry, detail, part, route.viewing, model, decodeImage, canPlay, state.busy,
                                     requestWatch, Modifier.width((layout.width * .76f).coerceIn(200.dp, 340.dp)),
                                     hideWatchedBadge = false)
                             }
                         }
-                        ViewerAction(onClick = model::showWorkReleases, style = ViewerActionStyle.Text, useThemeShape = false) {
-                            Text("كل الحلقات · ⁦$episodeCount⁩")
-                        }
+                        WorkAllEpisodes(episodeCount, model::showWorkReleases)
                     }) else if (inlineReleases) ({
                         WorkReleaseSection(detail, part, route.viewing,
                             if (canPlay) detail.nextWatchChoice(route.viewing, downloads, listOf(part)) else null, canPlay, state.busy, false, reverse,
@@ -250,7 +227,7 @@ internal fun WorkPage(
                         }
                         if (episodeCount > 0) {
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                WorkButton("كل الحلقات · ⁦$episodeCount⁩", ViewerGlyph.Episodes, model::showWorkReleases)
+                                WorkAllEpisodes(episodeCount, model::showWorkReleases)
                             }
                         }
                     }) else null)
@@ -261,11 +238,8 @@ internal fun WorkPage(
                 Column(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     WorkReleaseSection(detail, part, route.viewing, choice, canPlay, state.busy, fullList, reverse,
                         { reverse = !reverse }, model, decodeImage, requestWatch,
-                        filters = if (episodeCount > 0) ({
-                            EpisodeListFilters(episodeFilter, releaseEpisodes.size, episodeCount, route.viewing != null) { episodeFilter = it }
-                        }) else null) { model.showWorkInfo(WorkInfoSheet.Release) }
-                    if (episodeCount > 0 && releaseEpisodes.isEmpty()) Text("لا توجد حلقات تطابق هذا المرشّح.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        filters = filters) { model.showWorkInfo(WorkInfoSheet.Release) }
+                    if (emptyFilter) EmptyEpisodeFilter()
                 }
             }
             val columns = ((layout.width - gutter * 2 + 16.dp) / 300.dp).toInt().coerceIn(1, 4)
@@ -293,14 +267,6 @@ internal fun WorkPage(
                     Modifier.padding(horizontal = gutter, vertical = 4.dp), title = title)
             }
         }
-    }
-    if (discussionOpen && !dockDiscussion && !layout.narrow) {
-        discussionPanel(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(sidebarWidth))
-    }
-    }
-    if (dockDiscussion) {
-        VerticalDivider(color = Design.current.colors.line.copy(alpha = .55f))
-        discussionPanel(Modifier.fillMaxHeight().width(sidebarWidth))
     }
     }
     }
@@ -422,20 +388,46 @@ private fun workExternalLinks(work: WorkDetail): List<WorkExternalLink> = buildL
     }
 }.distinctBy { it.url }
 
+private enum class WorkEpisodeFilter(val label: String) {
+    All("كل الحلقات"), Watched("شُوهدت"), Unwatched("لم تُشاهد"),
+}
+
+@Composable
+private fun EmptyEpisodeFilter() {
+    Text("لا توجد حلقات تطابق هذا المرشّح.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun WorkAllEpisodes(count: Int, open: () -> Unit) {
+    DesignAction("عرض كل الحلقات (⁦$count⁩)", open, tone = ActionTone.Secondary,
+        size = ActionSize.Small, icon = ViewerGlyph.Episodes)
+}
+
+@Composable
+private fun WorkEpisodeSort(part: Installment, reverse: Boolean, sort: () -> Unit) {
+    if (part.episodes.size > 1) DesignAction(
+        if (reverse) "الأحدث أولًا" else "الأقدم أولًا", sort, tone = ActionTone.Secondary, size = ActionSize.Small, icon = ViewerGlyph.Sort,
+    )
+}
+
+@Composable
+private fun WorkSeasonDownload(detail: WorkDetail, part: Installment, model: ViewerViewModel, busy: Boolean) {
+    if (part.kind == Installment.Kind.season && part.episodes.isNotEmpty() && model.canDownloadToDevice) {
+        DesignAction("تنزيل الموسم", { model.openSeasonDownload(detail, part) }, tone = ActionTone.Secondary,
+            size = ActionSize.Small, icon = ViewerGlyph.Download, enabled = !busy)
+    }
+}
+
 @Composable
 private fun WorkReleaseSection(
     detail: WorkDetail, part: Installment, viewing: WorkViewerState?, choice: WorkPlaybackChoice?,
     canPlay: Boolean, busy: Boolean, fullList: Boolean, reverse: Boolean, sort: () -> Unit,
     model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, requestWatch: (WorkWatchChange) -> Unit,
-    filters: (@Composable () -> Unit)? = null, onInfo: () -> Unit,
+    filters: (@Composable () -> Unit)? = null, overviewCard: Boolean = true, onInfo: () -> Unit,
 ) {
     val units = viewing?.units?.filter { it.installmentId == part.id && it.isReleased }
     val watched = units?.count { it.isPlayed } ?: 0
     val complete = !units.isNullOrEmpty() && watched == units.size
-    val title: @Composable () -> Unit = {
-            Text(if (part.kind == Installment.Kind.season) "الحلقات" else "الإصدار",
-                Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-    }
     val releasePicker: @Composable () -> Unit = {
         if (detail.installments.size > 1) {
             ViewerChoice("حدد الإصدار", part, detail.installments, Installment::displayTitle,
@@ -444,69 +436,46 @@ private fun WorkReleaseSection(
             ReleaseFact(part.displayTitle(), ViewerGlyph.Layers, MaterialTheme.colorScheme.onSurface)
         }
     }
-    val commands: @Composable () -> Unit = {
-        if (fullList && part.episodes.isNotEmpty() && choice != null) {
-            WorkPlayButton(choice, model, busy)
-        }
-        if (fullList && part.episodes.isNotEmpty()) DesignAction("تفاصيل الإصدار", onInfo,
-            tone = ActionTone.Secondary, size = ActionSize.Medium, icon = ViewerGlyph.Info, iconOnly = true)
-        DesignAction(if (complete) "إلغاء مشاهدة الإصدار" else "تعيين الإصدار كمُشاهد",
-            { requestWatch(WorkWatchChange(part.displayTitle(), !complete, part.id)) },
-            tone = ActionTone.Secondary, enabled = !busy && !units.isNullOrEmpty(), selected = complete,
-            icon = ViewerGlyph.Tick, iconOnly = true)
-        if (part.episodes.size > 1) DesignAction(
-            if (reverse) "الأحدث أولًا" else "الأقدم أولًا", sort, tone = ActionTone.Secondary, icon = ViewerGlyph.Sort,
-        )
-        if (part.episodes.isEmpty() && model.canDownloadToDevice && detail.playbackChoice(part.id, null) != null) {
-            DesignAction("تنزيل الفيديو", { model.downloadVideo(detail.id, part.id, null) }, tone = ActionTone.Secondary,
-                icon = ViewerGlyph.Download)
+    val toolbar: @Composable (Modifier) -> Unit = { modifier ->
+        FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            FlowRow(Modifier.padding(end = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                if (!fullList) {
+                    Text(if (part.kind == Installment.Kind.season) "الحلقات" else "الإصدار",
+                        Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                }
+                releasePicker()
+                filters?.invoke()
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                if (fullList || !overviewCard) ViewerTooltip("تفاصيل الإصدار") {
+                    WorkIconButton("تفاصيل الإصدار", ViewerGlyph.Info, onInfo, Modifier.size(36.dp))
+                }
+                val markLabel = if (complete) "إلغاء مشاهدة الإصدار" else "تعيين الإصدار كمُشاهد"
+                ViewerTooltip(markLabel, enabled = !busy && !units.isNullOrEmpty()) {
+                    DesignAction(markLabel, { requestWatch(WorkWatchChange(part.displayTitle(), !complete, part.id)) },
+                        tone = ActionTone.Secondary, size = ActionSize.Small, enabled = !busy && !units.isNullOrEmpty(),
+                        selected = complete, icon = ViewerGlyph.Tick, iconOnly = true)
+                }
+                WorkEpisodeSort(part, reverse, sort)
+                WorkSeasonDownload(detail, part, model, busy)
+                if (part.episodes.isEmpty() && model.canDownloadToDevice && detail.playbackChoice(part.id, null) != null) {
+                    DesignAction("تنزيل الفيديو", { model.downloadVideo(detail.id, part.id, null) }, tone = ActionTone.Secondary,
+                        size = ActionSize.Small, icon = ViewerGlyph.Download, enabled = !busy)
+                }
+            }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (fullList) {
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, viewerLine)) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val split = maxWidth >= 500.dp
-                        if (split) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Box { releasePicker() }
-                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    commands()
-                                }
-                            }
-                        } else FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                            releasePicker()
-                            commands()
-                        }
-                    }
-                    if (filters != null) {
-                        ViewerDivider()
-                        filters()
-                    }
-                }
+            Surface(Modifier.fillMaxWidth(), shape = Design.current.shape(SurfaceKind.Card, 1),
+                color = Design.current.colors.panel, border = workCardBorder(viewerLine)) {
+                toolbar(Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
             }
-        } else BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val controls: @Composable () -> Unit = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    releasePicker()
-                    commands()
-                }
-            }
-            if (maxWidth >= 520.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                title()
-                controls()
-            } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                title()
-                controls()
-            }
-        }
-        if (!fullList || part.episodes.isEmpty()) {
+        } else toolbar(Modifier)
+        if ((!fullList && overviewCard) || part.episodes.isEmpty()) {
             WorkReleaseCard(part, detail, model, decodeImage, choice, canPlay, busy, fullList, onInfo,
                 watched = watched, released = units?.size)
         }
@@ -569,7 +538,7 @@ private fun WorkEpisodeTile(
             }
         }, modifier, enabled = !busy, workCard = true,
         showWatchedBadge = !hideWatchedBadge,
-        onPlay = play, playLabel = selection?.label,
+        onPlay = play, playLabel = selection?.label, revealPlayOnHover = true,
         onDetails = details.takeIf { play != null },
         toggleWatched = toggle.takeIf { unit?.isReleased == true && !busy },
         open = details,
@@ -602,6 +571,8 @@ private fun WorkMasthead(
     val wide = layout.wide && !layout.short
     val heroArt by rememberCatalogBitmap(artwork, 1280, model, decodeImage)
     val glass = LocalDetailGlass.current
+    val phantom = Design.current.phantom
+    val heroGlass = glass.takeIf { heroArt != null }
     Box(Modifier.fillMaxWidth().heightIn(min = height).clipToBounds()) {
         heroArt?.let { bitmap ->
             Box(Modifier.matchParentSize().then(if (glass != null) Modifier.hazeSource(glass) else Modifier)
@@ -623,12 +594,17 @@ private fun WorkMasthead(
             }
         }
         val backModifier = Modifier.align(Alignment.TopStart).padding(horizontal = gutter, vertical = 16.dp)
-        if (glass != null) WorkBack(model::back, "رجوع", backModifier)
-        else WorkButton("العودة إلى المكتبة", ViewerGlyph.Back, model::back, backModifier, filled = true)
+        if (phantom) {
+            if (glass != null) WorkBack(model::back, "رجوع", backModifier)
+            else WorkButton("العودة إلى المكتبة", ViewerGlyph.Back, model::back, backModifier, filled = true)
+        } else DesignAction("رجوع", model::back, backModifier.viewerGlass(heroGlass, CircleShape, outlined = false),
+            tone = ActionTone.Ghost, icon = ViewerGlyph.Back)
         if (canEdit && openArtworkStudio != null) {
-            WorkButton("استوديو الصور", ViewerGlyph.Artwork,
-                { openArtworkStudio(detail.id) },
-                Modifier.align(Alignment.TopEnd).padding(horizontal = gutter, vertical = 16.dp), enabled = !busy, filled = true)
+            val studioModifier = Modifier.align(Alignment.TopEnd).padding(horizontal = gutter, vertical = 16.dp)
+            if (phantom) WorkButton("استوديو الصور", ViewerGlyph.Artwork, { openArtworkStudio(detail.id) },
+                studioModifier, enabled = !busy, filled = true)
+            else DesignAction("استوديو الصور", { openArtworkStudio(detail.id) },
+                studioModifier.viewerGlass(heroGlass, CircleShape, outlined = false), tone = ActionTone.Ghost, enabled = !busy, icon = ViewerGlyph.Artwork)
         }
         val main: @Composable (Modifier) -> Unit = { modifier ->
             Column(modifier,
@@ -664,10 +640,8 @@ private fun WorkMasthead(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically) {
                     if (choice != null) WorkPlayButton(choice, model, busy, Modifier.height(workHeroActionHeight))
-                    ViewerPill(openDiscussion, Modifier.height(workHeroActionHeight).focusRequester(discussionFocus)) {
-                        ViewerIcon(ViewerGlyph.Chat, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(18.dp))
-                        Text("نقاش العائلة", style = MaterialTheme.typography.labelLarge)
-                    }
+                    WorkButton("نقاش العائلة", ViewerGlyph.Chat, openDiscussion,
+                        Modifier.height(workHeroActionHeight).focusRequester(discussionFocus), filled = true)
                     if (model.canSaveOffline) {
                         val label = if (deviceCopySaved) "إلغاء حفظ العمل" else "حفظ للاطّلاع دون اتصال"
                         val icon = if (deviceCopySaved) ViewerGlyph.FilledBookmark else ViewerGlyph.Bookmark
@@ -861,8 +835,8 @@ private fun WorkReleaseCard(
     val languages = languageChips(workLanguageCodes(detail, part))
     val status = if (upcoming) "قريبًا" else statusLabel(part.status.value) ?: statusLabel(part.releaseState.value)
     val summary = part.summary.trim().takeIf { it.isNotEmpty() && (fullList || it != detail.summary.trim()) }
-    Surface(Modifier.fillMaxWidth(), shape = design.shape(SurfaceKind.Card, 1), color = p.panel,
-        border = BorderStroke(1.dp, p.line.copy(alpha = .58f))) {
+    Surface(Modifier.fillMaxWidth(), shape = design.shape(SurfaceKind.Card, 1), color = workCardColor(),
+        border = workCardBorder(p.line.copy(alpha = .58f))) {
         Column {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
                 val wide = maxWidth >= 540.dp
@@ -908,10 +882,6 @@ private fun WorkReleaseCard(
                                 itemVerticalAlignment = Alignment.CenterVertically) {
                                 part.releaseDate?.let { ReleaseFact("⁦${it.replace('-', '/')}⁩", ViewerGlyph.Calendar, muted) }
                                 part.runtimeMinutes?.let { ReleaseFact("⁦$it⁩ دقيقة", ViewerGlyph.Clock, muted) }
-                                if (season && released != null && released > 0) {
-                                    ReleaseFact("شوهد ⁦$watched⁩ من ⁦$released⁩ حلقة", ViewerGlyph.Tick.takeIf { complete },
-                                        if (complete) accent else muted)
-                                }
                                 if (part.episodes.isNotEmpty() && part.episodes.size != released) {
                                     ReleaseFact("⁦${part.episodes.size}⁩ حلقة", ViewerGlyph.Episodes, muted)
                                 }
@@ -938,8 +908,10 @@ private fun WorkReleaseCard(
             }
             if (season && released != null && released > 0) {
                 LinearProgressIndicator(progress = { (watched.toFloat() / released).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(4.dp), color = accent,
-                    trackColor = Color.White.copy(alpha = .08f), gapSize = 0.dp, drawStopIndicator = {})
+                    modifier = Modifier.fillMaxWidth().height(4.dp).semantics {
+                        stateDescription = "شوهدت ⁦$watched⁩ من ⁦$released⁩ حلقة"
+                    },
+                    color = accent, trackColor = p.ink.copy(alpha = .14f), gapSize = 0.dp, drawStopIndicator = {})
             }
         }
     }
@@ -956,12 +928,14 @@ private fun ReleaseFact(text: String, glyph: ViewerGlyph?, color: Color) {
 @Composable
 internal fun WorkPlayButton(
     choice: WorkPlaybackChoice, model: ViewerViewModel, busy: Boolean, modifier: Modifier = Modifier,
-    compactHero: Boolean = false,
+    compactHero: Boolean = false, compact: Boolean = false,
 ) {
     val label = choice.label
     val glyph = if (choice.restart) ViewerGlyph.Reset else ViewerGlyph.FilledPlay
     val play = { model.playWork(choice.installmentId, choice.episode?.id, restart = choice.restart) }
-    if (compactHero && Design.current.phantom) {
+    if (compact) {
+        DesignAction(label, play, modifier, size = ActionSize.Small, enabled = !busy, icon = glyph)
+    } else if (compactHero && Design.current.phantom) {
         DesignAction(label, play, modifier, enabled = !busy, size = ActionSize.Large, icon = glyph, overArtwork = true)
     } else if (compactHero) {
         val p = Design.current.colors

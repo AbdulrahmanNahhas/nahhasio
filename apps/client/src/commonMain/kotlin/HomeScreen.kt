@@ -1,5 +1,10 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.Design
+import io.nahhasio.client.ui.FramedArtwork
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+
 import io.nahhasio.client.ui.ViewerSegments
 import io.nahhasio.client.ui.ViewerAction
 import io.nahhasio.client.ui.ViewerActionStyle
@@ -102,7 +107,8 @@ internal fun Home(
         if (continuing.isNotEmpty()) item(key = "home-continue") {
             ViewerShelf("تابع مشاهدتك", layout, open = { model.navigate(ViewerDestination.History) }) {
                 items(continuing, key = { it.item.work.id }) {
-                    HomeEpisode(it.item, it.resume, episodeWidth, state.busy, model, decodeImage, canPlay, next = !it.resume)
+                    HomeEpisode(it.item, it.resume, Modifier.width(episodeWidth), state.busy, model, decodeImage, canPlay,
+                        next = !it.resume, revealPlayOnHover = true)
                 }
             }
         }
@@ -120,7 +126,8 @@ internal fun Home(
                 if (following.isNotEmpty() && recent.isNotEmpty()) HomeScopePicker("متابعتي", "كل المكتبة", showAll) { showAll = it }
             }) {
                 items(entries.distinctBy { it.episodeId ?: it.installmentId }, key = { it.episodeId ?: it.installmentId }) {
-                    HomeEpisode(it, !it.isPlayed && it.positionSeconds > 0, episodeWidth, state.busy, model, decodeImage, canPlay)
+                    HomeEpisode(it, !it.isPlayed && it.positionSeconds > 0, Modifier.width(episodeWidth), state.busy, model, decodeImage,
+                        canPlay, revealPlayOnHover = true)
                 }
             }
         }
@@ -135,11 +142,25 @@ internal fun Home(
             ViewerShelf("قريبًا", layout, open = model::openUpcomingCalendar) {
                 items(upcoming.distinctBy { it.id }, key = { it.id }) { part ->
                     val title = part.workTitleAr?.takeIf(String::isNotBlank) ?: part.workTitle
-                    val open = { model.openWork(part.workId, part.id) }
-                    EpisodeCard(EpisodeCardDetails(title, part.title, homeDate(part.releaseDate), part.banner ?: part.poster,
-                        badge = "قريبًا", banner = part.banner), model, decodeImage,
-                        listOf(CardLiftAction("عرض الإصدار", ViewerGlyph.Browse, open)), Modifier.width(episodeWidth),
-                        enabled = !state.busy, open = open)
+                    val isPoster = part.poster != null
+                    val image by rememberCatalogBitmap(part.poster ?: part.banner, 320, model, decodeImage)
+                    val design = Design.current
+                    Surface(onClick = { model.openWork(part.workId, part.id) }, enabled = !state.busy,
+                        modifier = Modifier.width(episodeWidth), shape = design.buttonShape(), color = design.colors.panel) {
+                        Row(Modifier.padding(12.dp).heightIn(min = 104.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            image?.let { bitmap ->
+                                FramedArtwork(bitmap, Modifier.width(if (isPoster) 68.dp else 92.dp)
+                                    .aspectRatio(if (isPoster) 2f / 3f else 16f / 9f).clip(RoundedCornerShape(8.dp)), fit = isPoster)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(homeDate(part.releaseDate), style = MaterialTheme.typography.labelMedium, color = design.colors.muted)
+                                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (part.title != title) Text(part.title, style = MaterialTheme.typography.bodySmall,
+                                    color = design.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -197,8 +218,9 @@ private fun HomePoster(
 
 @Composable
 internal fun HomeEpisode(
-    item: HomeViewingItem, resume: Boolean, width: Dp, busy: Boolean,
+    item: HomeViewingItem, resume: Boolean, modifier: Modifier, busy: Boolean,
     model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean = true, next: Boolean = false,
+    revealPlayOnHover: Boolean = false,
 ) {
     val state by model.state.collectAsState()
     val label = item.watchLabel(state, next)
@@ -224,8 +246,8 @@ internal fun HomeEpisode(
                 model.setHomeWatched(item)
             })
             artworkAction?.let { add(it) }
-        }, Modifier.width(width), enabled = !busy, onPlay = play.takeIf { playable }, playLabel = label,
-        open = details)
+        }, modifier, enabled = !busy, onPlay = play.takeIf { playable }, playLabel = label,
+        revealPlayOnHover = revealPlayOnHover, open = details)
 }
 
 private fun homeDate(date: String?): String =

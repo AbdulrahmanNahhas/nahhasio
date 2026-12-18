@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      android:
+        description: Assemble the experimental Android client
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,10 +37,17 @@ jobs:
           echo '238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5  apps/client/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
           export JAVA_HOME="$JAVA_HOME_21_X64"
           apps/client/gradlew -p apps/client --no-daemon desktopTest
+  android:
+    name: Android debug assembly
+    if: github.event_name == 'workflow_dispatch' && inputs.android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Assemble the opt-in Android host
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+          "${ANDROID_HOME:?Android SDK is unavailable}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0"
           apps/client/gradlew -p apps/client --no-daemon -Pnahhasio.android=true :androidApp:assembleDebug
 
   interface:
@@ -128,7 +140,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends flatpak ostree gnupg openssl zstd
       - name: Signatures, archives and private source exclusions
-        run: python3 -m unittest discover -s packaging/release -p 'test_*.py' -v
+        run: |
+          python3 -m unittest discover -s packaging/release -p 'test_*.py' -v
+          bash packaging/release/test-flatpak-signing.sh
   torrent:
     name: Native server torrent playback
     runs-on: ubuntu-24.04

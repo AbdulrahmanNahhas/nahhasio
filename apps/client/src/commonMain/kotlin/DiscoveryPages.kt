@@ -1,5 +1,11 @@
 package io.nahhasio.client
 
+import io.nahhasio.client.ui.ViewerTabs
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+
 import io.nahhasio.client.ui.ViewerDivider
 import io.nahhasio.client.ui.ViewerAction
 import io.nahhasio.client.ui.ViewerActionStyle
@@ -78,9 +84,9 @@ private fun EntityDirectoryPage(
             }
         }
         fullWidth("filters") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DiscoveryToolbar(filters = {
                 ViewerChoice("الدور", options.role, roles.keys.toList(), { roles[it] ?: it.orEmpty() },
-                    Modifier.width(layout.discoveryFilterWidth(166.dp))) { change(options.copy(role = it)) }
+                    Modifier.width(layout.discoveryFilterWidth(if (studio) 190.dp else 166.dp))) { change(options.copy(role = it)) }
                 if (languages.isNotEmpty()) {
                     ViewerChoice("لغة المساهمة", options.language, listOf(null) + languages,
                         { it?.let(::workLanguage) ?: "جميع لغات المساهمة" }, Modifier.width(layout.discoveryFilterWidth(180.dp))) {
@@ -95,6 +101,7 @@ private fun EntityDirectoryPage(
                             EntityArtworkFilter.Without -> "بدون شعار"
                         }
                     }, Modifier.width(layout.discoveryFilterWidth(146.dp))) { change(options.copy(artwork = it)) }
+            }, controls = {
                 ViewerChoice("ترتيب النتائج", options.sortByName, listOf(false, true),
                     { if (it) "الاسم أبجديًا" else "الأكثر أعمالًا" }, Modifier.width(layout.discoveryFilterWidth(148.dp))) {
                     change(options.copy(sortByName = it))
@@ -106,14 +113,16 @@ private fun EntityDirectoryPage(
                         { if (it) "لافتة" else "مربّع" }, Modifier.width(112.dp)) { change(options.copy(alternateShape = it)) }
                 }
                 if (state.viewerIsAdmin) {
-                    HiddenWorksChoice(options.includeHidden) { change(options.copy(includeHidden = it)) }
+                    ViewerTabs(listOf(false, true), options.includeHidden, { if (it) "تشمل المخفية" else "الظاهرة" }) {
+                        change(options.copy(includeHidden = it))
+                    }
                 }
                 if (options.query.isNotBlank() || options.role != directory.defaultRole || options.language != null ||
                     options.artwork != EntityArtworkFilter.All
                 ) ViewerAction(style = ViewerActionStyle.Text, onClick = {
                     change(options.copy(query = "", role = directory.defaultRole, language = null, artwork = EntityArtworkFilter.All))
                 }) { Text("مسح التصفية") }
-            }
+            })
         }
         val visible = matches.take(options.limit)
         items(visible, key = { it.value }) { entity ->
@@ -147,7 +156,6 @@ private fun PlanetsPage(
     state: ViewerState, model: ViewerViewModel, layout: ViewerLayout, grid: LazyGridState, decodeImage: (ByteArray) -> ImageBitmap?,
 ) {
     val planets = state.planets
-    LaunchedEffect(model) { model.refreshPlanetArtworkIfNeeded() }
     val matches = remember(planets, state.planetQuery) { planets.orEmpty().matchingPlanets(state.planetQuery) }
     val columns = when {
         layout.width < 345.dp -> 1
@@ -175,8 +183,19 @@ private fun PlanetsPage(
 }
 
 @Composable
-internal fun planetBitmap(planet: CatalogPlanet, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?): ImageBitmap? {
-    return rememberCatalogBitmapId(planet.artworkId, 640, model, decodeImage).value
+internal fun planetBitmap(
+    planet: CatalogPlanet, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+): ImageBitmap? = planetBitmap(planet.slug, planet.artworkId, model, decodeImage, allowFallback = planet.count > 0)
+
+@Composable
+internal fun planetBitmap(
+    slug: String, artworkId: String?, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+    allowFallback: Boolean = true,
+): ImageBitmap? = key(slug, artworkId, model) {
+    val image by produceState(model.cachedPlanetCover(slug, artworkId), allowFallback) {
+        value = model.loadPlanetCover(slug, artworkId, allowFallback, decodeImage)
+    }
+    image
 }
 
 @Composable
@@ -289,6 +308,7 @@ private fun EpisodeDirectoryPage(
     val page = state.episodes
     val query = page.query
     val results = page.results
+    val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
     val columns = when {
         layout.width < 540.dp -> 1
         layout.width < 800.dp -> 2
@@ -301,24 +321,34 @@ private fun EpisodeDirectoryPage(
                 query.text, "اسم العمل أو الحلقة أو الفيلم…") { model.updateEpisodes(query.copy(text = it)) }
         }
         fullWidth("filters") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ViewerChoice("حالة المشاهدة", query.watch, episodeWatchOptions, BrowseWatch::label,
-                    Modifier.width(layout.discoveryFilterWidth(164.dp))) {
-                    model.updateEpisodes(query.copy(watch = it))
-                }
-                ViewerChoice("نوع الإصدار", query.kind, EpisodeKind.entries, EpisodeKind::label,
-                    Modifier.width(layout.discoveryFilterWidth(158.dp))) {
-                    model.updateEpisodes(query.copy(kind = it))
-                }
+            DiscoveryToolbar(filters = {
+                ViewerTabs(episodeWatchOptions, query.watch, { option ->
+                    when (option) {
+                        BrowseWatch.All -> "الكل"
+                        BrowseWatch.Unwatched -> "غير مشاهد"
+                        else -> "مشاهد"
+                    }
+                }) { model.updateEpisodes(query.copy(watch = it)) }
+                ViewerTabs(EpisodeKind.entries, query.kind, { if (it == EpisodeKind.All) "الكل" else it.label },
+                    glyph = { kind ->
+                        when (kind) {
+                            EpisodeKind.Episodes -> ViewerGlyph.Episodes
+                            EpisodeKind.Movies -> ViewerGlyph.Poster
+                            EpisodeKind.All -> ViewerGlyph.Layers
+                        }
+                    }) { model.updateEpisodes(query.copy(kind = it)) }
+            }, controls = {
                 if (state.viewerIsAdmin) {
-                    ViewerChoice("ظهور الأعمال", query.visibility, EpisodeVisibility.entries, EpisodeVisibility::label,
-                        Modifier.width(162.dp)) { model.updateEpisodes(query.copy(visibility = it)) }
+                    ViewerTabs(EpisodeVisibility.entries, query.visibility,
+                        { if (it == EpisodeVisibility.All) "كل الأعمال" else it.label }) {
+                        model.updateEpisodes(query.copy(visibility = it))
+                    }
                 }
                 BrowseToolbarButton("تقويم المكتبة", { model.navigate(ViewerDestination.Calendar) }, leading = ViewerGlyph.Calendar)
-            }
+            })
         }
         items(results?.items.orEmpty(), key = { it.unitId }) { item ->
-            EpisodeDirectoryCard(item, state.busy, model, decodeImage, canPlay)
+            EpisodeDirectoryCard(item, today, state.busy, model, decodeImage, canPlay)
         }
         fullWidth("status") {
             val more = if (results?.nextPage != null) model::loadMoreEpisodes else null
@@ -331,7 +361,8 @@ private fun EpisodeDirectoryPage(
 
 @Composable
 private fun EpisodeDirectoryCard(
-    item: HomeViewingItem, busy: Boolean, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean,
+    item: HomeViewingItem, today: LocalDate, busy: Boolean, model: ViewerViewModel,
+    decodeImage: (ByteArray) -> ImageBitmap?, canPlay: Boolean,
 ) {
     val artworkAction = episodeArtworkAction(item.work.id, item.installmentId, item.episodeId)
     val state by model.state.collectAsState()
@@ -346,8 +377,10 @@ private fun EpisodeDirectoryCard(
     EpisodeCard(
         EpisodeCardDetails(catalogTitle(item.work, null, false), title,
             number.orEmpty(),
-            item.artwork ?: item.work.banner ?: item.work.poster, progress = progress, banner = item.work.banner,
-            context = item.installmentTitle.takeUnless { item.episodeId == null }, watched = item.isPlayed, airDate = item.releaseDate),
+            (if (item.episodeId == null) item.work.banner ?: item.artwork else item.artwork ?: item.work.banner)
+                ?: item.work.poster, progress = progress, banner = item.work.banner,
+            context = item.installmentTitle.takeUnless { item.episodeId == null }, watched = item.isPlayed, airDate = item.releaseDate,
+            airDateLabel = item.releaseDate?.takeIf { item.episodeId != null }?.let { episodeDateLabel(it, today) }),
         model, decodeImage, listOfNotNull(
             CardLiftAction(label, ViewerGlyph.Play, play).takeIf { playable },
             CardLiftAction("عرض التفاصيل", ViewerGlyph.Info, details),
@@ -358,6 +391,17 @@ private fun EpisodeDirectoryCard(
             },
         ) + listOfNotNull(artworkAction), enabled = !busy, directoryCard = true, onPlay = play.takeIf { playable }, playLabel = label, open = details,
     )
+}
+
+internal fun episodeDateLabel(value: String, today: LocalDate): String {
+    val date = calendarDate(value) ?: return "⁦$value⁩"
+    return when (val daysAgo = today.toEpochDays() - date.toEpochDays()) {
+        0L -> "اليوم"
+        1L -> "أمس"
+        2L -> "قبل يومين"
+        in 3L..7L -> "قبل ⁦$daysAgo⁩ أيام"
+        else -> "⁦$value⁩"
+    }
 }
 
 private fun directoryColumns(layout: ViewerLayout, preferred: Int) = when {
@@ -383,6 +427,35 @@ internal fun DiscoveryGrid(layout: ViewerLayout, grid: LazyGridState, columns: I
 
 internal fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit) {
     item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+}
+
+@Composable
+private fun DiscoveryToolbar(
+    filters: @Composable FlowRowScope.() -> Unit,
+    controls: @Composable FlowRowScope.() -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 8.dp
+        if (maxWidth >= 820.dp) {
+            val controlWidth = maxWidth * .54f
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.CenterVertically,
+                    content = filters)
+                FlowRow(Modifier.widthIn(max = controlWidth), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.CenterVertically,
+                    content = controls)
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap),
+                    itemVerticalAlignment = Alignment.CenterVertically, content = filters)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap),
+                    itemVerticalAlignment = Alignment.CenterVertically, content = controls)
+            }
+        }
+    }
 }
 
 @Composable

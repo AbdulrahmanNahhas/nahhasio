@@ -55,6 +55,7 @@ internal data class ViewerState(
     val publicProfile: PublicProfile? = null,
     val profileActivity: ViewingActivity? = null,
     val serverMediaJobs: List<MediaJob>? = null,
+    val serverFileActionReceipt: ServerFileActionReceipt? = null,
     val serverDownloadPreview: ServerDownloadPreview? = null,
     val accountNotice: String? = null,
     val route: ViewerRoute = ViewerRoute.Page(ViewerDestination.Browse),

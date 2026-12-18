@@ -11,6 +11,7 @@
     "--share=ipc",
     "--socket=x11",
     "--socket=pulseaudio",
+    "--talk-name=org.freedesktop.secrets",
     "--device=dri"
   ],
   "cleanup": ["/include", "/lib/pkgconfig", "/lib/cmake", "/lib/*.a", "/share/man"],
@@ -30,6 +31,7 @@
       "build-commands": [
         "cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -I/usr/lib/sdk/openjdk21/jvm/openjdk-21/include -I/usr/lib/sdk/openjdk21/jvm/openjdk-21/include/linux $(pkg-config --cflags mpv) playback_proof.c $(pkg-config --libs mpv) -o libnahhasio-player.so",
         "install -Dm755 libnahhasio-player.so /app/lib/libnahhasio-player.so",
+        "install -Dm755 /usr/bin/secret-tool /app/bin/secret-tool",
         "install -Dm644 -t /app/share/nahhasio/lib classpath/*.jar",
         "install -Dm755 nahhasio-compose /app/bin/nahhasio-compose",
         "install -Dm644 io.nahhasio.ComposeTest.desktop /app/share/applications/io.nahhasio.ComposeTest.desktop",

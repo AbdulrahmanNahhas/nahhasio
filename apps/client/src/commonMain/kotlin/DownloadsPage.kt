@@ -51,28 +51,27 @@ internal fun DownloadWorkspace(
     var pathRecord by remember { mutableStateOf<DeviceDownload?>(null) }
     val records = state.deviceDownloads.orEmpty()
     val jobs = state.serverMediaJobs.orEmpty()
+    var selectedJobId by remember { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 1080.dp).fillMaxSize()) {
             DiscoveryGrid(layout, grid, columns = 1) {
                 fullWidth("downloads-header") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (state.canGoBack) WorkBack(model::back)
                         val refresh = if (server) model::retryDiscovery else model::refreshDeviceDownloads
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.weight(1f)) {
-                                ViewerPageHeading(if (server) "عمليات خادم المنزل" else "التنزيلات",
+                                ViewerPageHeading("التنزيلات",
                                     if (server) "تابع عمليات الوسائط التي ينفّذها الخادم."
                                     else "الفيديوهات الموجودة على هذا الجهاز.", state.destination.glyph)
                             }
                             WorkIconButton("تحديث", ViewerGlyph.Reset, refresh, enabled = !state.busy)
                         }
-                        if (!state.offlineOnly) LibraryNavigation(ViewerDestination.Downloads, model)
-                        if (state.viewerIsAdmin) FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            DesignAction("على هذا الجهاز", { model.navigate(ViewerDestination.Downloads) },
-                                selected = !server, tone = ActionTone.Outline, size = ActionSize.Small, icon = ViewerGlyph.Download)
-                            DesignAction("خادم المنزل", { model.navigate(ViewerDestination.ServerDownloads) },
-                                selected = server, tone = ActionTone.Outline, size = ActionSize.Small, icon = ViewerGlyph.Server)
+                        if (state.viewerIsAdmin && !state.offlineOnly) {
+                            ViewerTabs(listOf(ViewerDestination.Downloads, ViewerDestination.ServerDownloads), state.destination,
+                                { if (it == ViewerDestination.Downloads) "على هذا الجهاز" else "خادم المنزل" },
+                                { if (it == ViewerDestination.Downloads) ViewerGlyph.Download else ViewerGlyph.Server },
+                                change = model::navigate)
                         }
                         if (state.offlineOnly) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             WorkButton("إعادة الاتصال", ViewerGlyph.Server, model::resumeRemembered, enabled = !state.busy)
@@ -81,6 +80,7 @@ internal fun DownloadWorkspace(
                         }
                         state.error?.let { Status(it.message, error = true) }
                         state.progressNotice?.let { Status(it.message, error = true) }
+                        if (!server) state.offlineNotice?.let { Status(it) }
                         ViewerDivider()
                     }
                 }
@@ -106,10 +106,7 @@ internal fun DownloadWorkspace(
                         }
                     }
                     if (records.isEmpty() && state.partialDownloads.isEmpty() && state.transfer == null && !state.busy) fullWidth("empty-downloads") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DesignEmpty("لم تُنزّل فيديوهات بعد", "نزّل فيلمًا أو حلقة من صفحة العمل لمشاهدتهما دون اتصال.", ViewerGlyph.Download)
-                            if (!state.offlineOnly) WorkButton("تصفّح المكتبة", ViewerGlyph.Browse, { model.navigate(ViewerDestination.Browse) })
-                        }
+                        DesignEmpty("لم تُنزّل فيديوهات بعد", "نزّل فيلمًا أو حلقة من صفحة العمل لمشاهدتهما دون اتصال.", ViewerGlyph.Download)
                     }
                     if (records.isNotEmpty()) fullWidth("installed-downloads") {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -136,7 +133,9 @@ internal fun DownloadWorkspace(
                         "failed", "cancelled" -> 1
                         else -> 2
                     } }
-                    for (job in ordered) item(key = job.id) { ServerJobRow(job, state.busy, model) }
+                    for (job in ordered) item(key = job.id) {
+                        ServerJobRow(job, state.busy) { selectedJobId = job.id }
+                    }
                     if (jobs.isEmpty()) fullWidth("server-status") {
                         when {
                             !state.viewerIsAdmin -> Status("يتطلّب عرض عمليات الخادم صلاحية المشرف.")
@@ -147,6 +146,28 @@ internal fun DownloadWorkspace(
                     }
                 }
             }
+        }
+    }
+    if (server && state.viewerIsAdmin) {
+        val receipt = state.serverFileActionReceipt
+        if (receipt != null) {
+            val dismiss = {
+                selectedJobId = null
+                model.dismissServerFileActionReceipt()
+            }
+            ViewerPanelDialog(dismiss, Modifier.widthIn(max = 480.dp).fillMaxWidth(.94f)) {
+                Text("تم إرسال الطلب", Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge)
+                Text(receipt.action.queuedMessage)
+                state.error?.let { Status(it.message, error = true) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WorkButton("فتح العملية", ViewerGlyph.Forward,
+                        { model.openQueuedServerFileJob { selectedJobId = it } }, enabled = !state.busy, primary = true)
+                    WorkButton("إغلاق", ViewerGlyph.Close, dismiss)
+                }
+            }
+        } else jobs.firstOrNull { it.id == selectedJobId }?.let { job ->
+            ServerJobDetails(job, state, model) { selectedJobId = null }
         }
     }
     discarding?.let { partial ->
@@ -226,23 +247,25 @@ private fun DownloadRecord(
 }
 
 @Composable
-private fun ServerJobRow(job: MediaJob, busy: Boolean, model: ViewerViewModel) {
+private fun ServerJobRow(job: MediaJob, busy: Boolean, openDetails: () -> Unit) {
     val running = job.status.value == "running"
     DesignPanel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("⁨${job.label ?: "عملية وسائط"}⁩", style = MaterialTheme.typography.titleMedium)
-                Text("${if (job.cancelRequested && running) "طُلب الإلغاء" else downloadStateLabel(job.status.value)} · ⁦${job.createdAt.take(10)}⁩",
+                Text("⁨${job.label ?: job.operationLabel()}⁩", style = MaterialTheme.typography.titleMedium)
+                val status = if (job.cancelRequested && running) "طُلب الإلغاء" else downloadStateLabel(job.status.value)
+                Text("${job.operationLabel()} · $status · ⁦${job.createdAt.take(10)}⁩",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (!job.cancelRequested && job.status.value in setOf("queued", "running")) {
-                WorkButton("إلغاء العملية", ViewerGlyph.Close, { model.controlServerJob(job.id, retry = false) }, enabled = !busy)
-            }
-            if (job.status.value in setOf("failed", "cancelled")) {
-                WorkButton("إعادة المحاولة", ViewerGlyph.Reset, { model.controlServerJob(job.id, retry = true) }, enabled = !busy)
+            ViewerTooltip("تفاصيل العملية") {
+                WorkIconButton("تفاصيل العملية", ViewerGlyph.Info, openDetails, enabled = !busy)
             }
         }
         if (running) LinearProgressIndicator(progress = { job.progress.coerceIn(0, 100) / 100f }, modifier = Modifier.fillMaxWidth())
+        if (job.status.value == "failed") {
+            Status(job.error?.takeIf(String::isNotBlank)?.take(240)
+                ?: "تعذّرت عملية التنزيل على خادم المنزل. أعد المحاولة أو راجع إعدادات المصدر.", error = true)
+        }
     }
 }
 
@@ -256,7 +279,7 @@ internal fun DeviceTransferStatus(transfer: DeviceDownloadStatus?, model: Viewer
                 Text(transfer.title ?: "تنزيل الفيديو", style = MaterialTheme.typography.titleMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val message = when {
-                    !transfer.running -> transfer.error?.message ?: "توقّف التنزيل مؤقتًا."
+                    !transfer.running -> transfer.error?.downloadMessage() ?: "توقّف التنزيل مؤقتًا."
                     transfer.total == 0L -> "جارٍ تجهيز الفيديو…"
                     else -> "جارٍ التنزيل والتحقّق من الملف…"
                 }
@@ -264,8 +287,9 @@ internal fun DeviceTransferStatus(transfer: DeviceDownloadStatus?, model: Viewer
                     style = MaterialTheme.typography.bodySmall)
             }
             if (transfer.running) WorkButton("إيقاف التنزيل مؤقتًا", ViewerGlyph.Close, model::cancelDeviceDownload, compact = true)
-            else {
-                WorkButton("استئناف التنزيل", ViewerGlyph.Reset, model::retryDeviceDownload, enabled = model.canRetryDeviceDownload, compact = true)
+            else if (transfer.error?.canRetryDownload != false) {
+                val label = if (transfer.error == null) "استئناف التنزيل" else "إعادة المحاولة"
+                WorkButton(label, ViewerGlyph.Reset, model::retryDeviceDownload, enabled = model.canRetryDeviceDownload, compact = true)
             }
         }
         if (transfer.running && transfer.total > 0) {
@@ -278,7 +302,7 @@ internal fun DeviceTransferStatus(transfer: DeviceDownloadStatus?, model: Viewer
         } else if (transfer.running) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        if (!transfer.running && !transfer.linked && showChooseSource) {
+        if (!transfer.running && (!transfer.linked || transfer.error?.canRetryDownload == false) && showChooseSource) {
             WorkButton("العودة إلى الحلقة أو الفيلم", ViewerGlyph.Search, { model.reviewDeviceDownloadSource(transfer) },
                 enabled = model.canRetryDeviceDownload, compact = true)
         }

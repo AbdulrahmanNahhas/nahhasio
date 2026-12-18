@@ -8,7 +8,7 @@ internal enum class ViewerDestination(val label: String, val glyph: ViewerGlyph)
     Calendar("تقويم المكتبة", ViewerGlyph.Calendar),
     Planets("الكواكب", ViewerGlyph.Orbit),
     Episodes("الحلقات", ViewerGlyph.Episodes),
-    Trailers("الشارات والأغاني", ViewerGlyph.Music),
+    Trailers("الشارات والإعلانات", ViewerGlyph.Music),
     Studios("الاستوديوهات", ViewerGlyph.Studio),
     Awards("الجوائز", ViewerGlyph.Award),
     People("الصنّاع", ViewerGlyph.People),
@@ -22,8 +22,9 @@ internal enum class ViewerDestination(val label: String, val glyph: ViewerGlyph)
     Profile("ملفي الشخصي", ViewerGlyph.Account),
     Settings("الإعدادات", ViewerGlyph.Settings),
     Watch("المشاهدة", ViewerGlyph.Play),
-    Directory("صفحات المكتبة", ViewerGlyph.More),
 }
+
+internal val ViewerDestination.upcoming get() = this == ViewerDestination.Trailers
 
 internal val viewerRailDestinations = listOf(
     ViewerDestination.Home, ViewerDestination.Browse, ViewerDestination.Search,
@@ -33,24 +34,19 @@ internal val viewerRailDestinations = listOf(
 )
 
 internal val viewerAccountDestinations = listOf(
-    ViewerDestination.Profile, ViewerDestination.Settings, ViewerDestination.Downloads,
-    ViewerDestination.Directory,
+    ViewerDestination.Watch, ViewerDestination.Settings,
 )
 
-internal val viewerDirectoryGroups = listOf(
-    "ابدأ من هنا" to viewerRailDestinations.take(3),
-    "استكشف المكتبة" to viewerRailDestinations.drop(3).filterNot { it == ViewerDestination.Library },
-    "مساحتك" to listOf(ViewerDestination.Library, ViewerDestination.Downloads, ViewerDestination.Profile,
-        ViewerDestination.Settings, ViewerDestination.Watch),
+internal val viewerWatchDestinations = listOf(
+    ViewerDestination.Episodes, ViewerDestination.Calendar, ViewerDestination.Trailers,
 )
 
 internal fun ViewerDestination.childDestinations() = when (this) {
-    ViewerDestination.Directory -> viewerDirectoryGroups.flatMap { it.second }
     ViewerDestination.Downloads -> listOf(ViewerDestination.ServerDownloads)
-    ViewerDestination.Library -> listOf(ViewerDestination.DeviceSaved, ViewerDestination.History, ViewerDestination.Collections, ViewerDestination.Downloads)
+    ViewerDestination.Library -> listOf(ViewerDestination.DeviceSaved, ViewerDestination.History, ViewerDestination.Collections)
     ViewerDestination.Calendar -> listOf(ViewerDestination.Episodes)
     ViewerDestination.Episodes -> listOf(ViewerDestination.Calendar)
-    ViewerDestination.Watch -> listOf(ViewerDestination.Browse, ViewerDestination.History)
+    ViewerDestination.Watch -> viewerWatchDestinations
     else -> emptyList()
 }
 
