@@ -6,6 +6,9 @@
   "sdk-extensions": ["org.freedesktop.Sdk.Extension.openjdk21"],
   "default-branch": "test",
   "command": "nahhasio-compose",
+  "build-options": {
+    "libdir": "/app/lib"
+  },
   "finish-args": [
     "--share=network",
     "--share=ipc",
