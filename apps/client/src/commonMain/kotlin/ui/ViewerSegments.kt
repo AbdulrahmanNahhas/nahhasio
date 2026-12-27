@@ -81,7 +81,7 @@ internal fun <T> ViewerSegments(
 @Composable
 internal fun <T> ViewerTabs(
     options: List<T>, active: T, label: (T) -> String, glyph: ((T) -> ViewerGlyph)? = null,
-    compact: Boolean = false, change: (T) -> Unit,
+    compact: Boolean = false, iconOnly: Boolean = false, enabled: Boolean = true, change: (T) -> Unit,
 ) {
     val design = Design.current
     val tabShape = if (design.phantom) design.shape(SurfaceKind.Control, 1) else CircleShape
@@ -98,20 +98,22 @@ internal fun <T> ViewerTabs(
             val color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
             val tint by animateColorAsState(when {
                 selected -> colors.primaryContainer
-                hovered || focused -> MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)
+                enabled && (hovered || focused) -> MaterialTheme.colorScheme.onSurface.copy(alpha = .09f)
                 design.phantom -> colors.surface
                 else -> Color.Transparent
             })
             Row(Modifier.then(if (compact) Modifier.weight(1f) else Modifier).height(36.dp)
-                .viewerButtonMotion(source).clip(tabShape).background(tint)
+                .then(if (iconOnly) Modifier.width(40.dp) else Modifier)
+                .viewerButtonMotion(source, enabled).clip(tabShape).background(tint)
                 .then(if (focused) Modifier.border(1.dp, color, tabShape) else Modifier)
-                .pointerHoverIcon(PointerIcon.Hand).hoverable(source)
-                .selectable(selected, interactionSource = source, indication = null, role = Role.Tab) { change(option) }
-                .padding(horizontal = if (compact) 2.dp else 12.dp),
+                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).hoverable(source) else Modifier)
+                .selectable(selected, enabled = enabled, interactionSource = source, indication = null, role = Role.Tab) { change(option) }
+                .semantics { if (iconOnly) contentDescription = label(option) }
+                .padding(horizontal = if (compact || iconOnly) 2.dp else 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (!compact) glyph?.let { ViewerIcon(it(option), color, Modifier.size(15.dp)) }
-                Text(label(option), color = color, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                if (!compact || iconOnly) glyph?.let { ViewerIcon(it(option), color, Modifier.size(15.dp)) }
+                if (!iconOnly) Text(label(option), color = color, maxLines = 1, style = MaterialTheme.typography.labelLarge)
             }
         }
     }

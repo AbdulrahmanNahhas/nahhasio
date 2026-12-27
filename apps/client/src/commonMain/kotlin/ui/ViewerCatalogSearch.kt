@@ -38,7 +38,7 @@ internal fun ViewerCatalogSearch(
 ) {
     val design = Design.current
     val p = design.colors
-    val shape = if (prominent) CircleShape else design.shape(SurfaceKind.Control)
+    val shape = CircleShape
     val textStyle = if (prominent) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
     var focused by remember { mutableStateOf(false) }
     BasicTextField(
@@ -48,15 +48,9 @@ internal fun ViewerCatalogSearch(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { submit() }),
         decorationBox = { input ->
-            val fill = when {
-                focused -> p.raised
-                prominent -> p.panel
-                else -> p.canvas
-            }
             Row(Modifier.fillMaxWidth().height(if (prominent) 64.dp else ViewerSurfaceTokens.touchTarget)
-                .clip(shape).background(fill)
-                .border(if (focused && !prominent) 2.dp else 1.dp, if (focused) p.accent else p.line, shape)
-                .padding(horizontal = if (prominent) 20.dp else 12.dp),
+                .viewerInputSurface(focused, shape)
+                .padding(horizontal = if (prominent) 20.dp else 15.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ViewerIcon(ViewerGlyph.Search, if (focused) p.accent else p.muted, Modifier.size(17.dp))
                 Box(Modifier.weight(1f)) {
@@ -72,4 +66,18 @@ internal fun ViewerCatalogSearch(
             }
         },
     )
+}
+
+@Composable
+internal fun Modifier.viewerInputSurface(
+    focused: Boolean, shape: androidx.compose.ui.graphics.Shape, enabled: Boolean = true, invalid: Boolean = false,
+): Modifier {
+    val palette = Design.current.colors
+    val borderColor = when {
+        invalid -> palette.error
+        focused -> palette.accent
+        else -> palette.line
+    }
+    return clip(shape).background(if (focused && enabled) palette.raised else palette.panel)
+        .border(1.dp, borderColor, shape)
 }

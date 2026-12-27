@@ -1,13 +1,20 @@
 package io.nahhasio.client.ui
 
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDirection
@@ -37,9 +44,42 @@ internal fun ViewerField(
 ) {
     val design = Design.current
     val p = design.colors
+    if (style == ViewerFieldStyle.Editor) {
+        var focused by remember { mutableStateOf(false) }
+        val textStyle = MaterialTheme.typography.bodyMedium.copy(
+            color = if (enabled) p.ink else p.muted,
+            textDirection = if (direction == TextDirection.Unspecified) TextDirection.Content else direction,
+        )
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            label?.let { ViewerFieldLabel(it) }
+            BasicTextField(
+                value, onValueChange,
+                Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+                    .semantics { label?.let { contentDescription = it } },
+                enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
+                textStyle = textStyle, cursorBrush = SolidColor(p.accent), visualTransformation = visualTransformation,
+                keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
+                decorationBox = { input ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = ViewerSurfaceTokens.touchTarget)
+                        .viewerInputSurface(focused, design.shape(SurfaceKind.Control), enabled, error != null)
+                        .padding(horizontal = 13.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        leadingIcon?.invoke()
+                        Box(Modifier.weight(1f)) {
+                            if (value.isEmpty() && placeholder != null) Text(placeholder, style = textStyle, color = p.muted)
+                            input()
+                        }
+                        trailingIcon?.invoke()
+                    }
+                },
+            )
+            error?.let { Text(it, color = p.error, style = MaterialTheme.typography.labelMedium) }
+        }
+        return
+    }
     val shape = if (design.phantom) design.shape(SurfaceKind.Control) else when (style) {
         ViewerFieldStyle.Standard -> design.shape(SurfaceKind.Control)
-        ViewerFieldStyle.Editor -> RoundedCornerShape(15.dp)
+        ViewerFieldStyle.Editor -> design.shape(SurfaceKind.Control)
         ViewerFieldStyle.SignIn -> ViewerSurfaceTokens.card
         ViewerFieldStyle.Comment -> RoundedCornerShape(22.dp)
     }
@@ -66,4 +106,9 @@ internal fun ViewerField(
             if (direction == TextDirection.Unspecified) it else it.copy(textDirection = direction)
         },
     )
+}
+
+@Composable
+internal fun ViewerFieldLabel(label: String) {
+    Text(label, style = MaterialTheme.typography.labelMedium, color = Design.current.colors.muted)
 }

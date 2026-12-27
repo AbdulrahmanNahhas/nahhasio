@@ -1,6 +1,5 @@
 package io.nahhasio.client
 
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import io.nahhasio.client.ui.ActionSize
@@ -8,7 +7,7 @@ import io.nahhasio.client.ui.ActionTone
 import io.nahhasio.client.ui.DesignAction
 import io.nahhasio.client.ui.DesignEmpty
 import io.nahhasio.client.ui.Design
-import io.nahhasio.client.ui.ViewerSegments
+import io.nahhasio.client.ui.ViewerTabs
 import io.nahhasio.client.ui.ViewerAction
 import io.nahhasio.client.ui.ViewerActionStyle
 import io.nahhasio.client.ui.BrowseToolbarButton
@@ -320,18 +319,9 @@ private fun BrowseHeader(
 
 @Composable
 private fun BrowseViewSelector(selected: BrowseView, change: (BrowseView) -> Unit) {
-    if (Design.current.phantom) {
-        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            BrowseView.entries.forEach { view ->
-                DesignAction(view.label, { change(view) }, tone = ActionTone.Secondary, size = ActionSize.Small,
-                    selected = view == selected, iconOnly = true,
-                    icon = if (view == BrowseView.Works) ViewerGlyph.Layers else ViewerGlyph.Episodes)
-            }
-        }
-    } else ViewerSegments(BrowseView.entries, selected, BrowseView::label, change, iconContent = { view ->
-        ViewerIcon(if (view == BrowseView.Works) ViewerGlyph.Layers else ViewerGlyph.Episodes,
-            LocalContentColor.current, Modifier.size(18.dp))
-    })
+    ViewerTabs(BrowseView.entries, selected, BrowseView::label, glyph = {
+        if (it == BrowseView.Works) ViewerGlyph.Layers else ViewerGlyph.Episodes
+    }, iconOnly = true, change = change)
 }
 
 @Composable

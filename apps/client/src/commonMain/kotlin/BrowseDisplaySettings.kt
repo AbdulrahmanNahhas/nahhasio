@@ -2,9 +2,8 @@ package io.nahhasio.client
 
 import io.nahhasio.client.ui.ViewerSegments
 import io.nahhasio.client.ui.ViewerDivider
-import io.nahhasio.client.ui.ActionTone
 import io.nahhasio.client.ui.Design
-import io.nahhasio.client.ui.DesignAction
+import io.nahhasio.client.ui.BrowseToolbarButton
 import io.nahhasio.client.ui.SurfaceKind
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
@@ -49,7 +48,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun BrowseDisplaySettings(display: BrowseDisplay, change: (BrowseDisplay) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    DesignAction("خيارات العرض", { open = true }, tone = ActionTone.Secondary, icon = ViewerGlyph.Banner)
+    BrowseToolbarButton("خيارات العرض", { open = true }, leading = ViewerGlyph.Banner)
     if (open) ModalBottomSheet(
         onDismissRequest = { open = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

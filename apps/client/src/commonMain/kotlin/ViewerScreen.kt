@@ -15,6 +15,7 @@ import io.nahhasio.client.ui.DesignCheck
 import io.nahhasio.client.ui.ViewerAction
 import io.nahhasio.client.ui.ViewerActionStyle
 import io.nahhasio.client.ui.LocalDetailGlass
+import io.nahhasio.client.ui.trackViewerInput
 import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
@@ -71,10 +72,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -244,21 +241,7 @@ private fun ViewerContents(
     }) else null
     CardOverlayHost {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.type == PointerEventType.Press || (event.type == PointerEventType.Move &&
-                                event.changes.any { it.type == PointerType.Mouse })) {
-                            keyboardNavigation = false
-                        }
-                    }
-                }
-            }.onPreviewKeyEvent {
-            if (it.type == KeyEventType.KeyDown && when (it.key) {
-                    Key.Tab, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Menu, Key.F10 -> true
-                    else -> false
-                }) keyboardNavigation = true
+            .trackViewerInput { keyboardNavigation = it }.onPreviewKeyEvent {
             when {
                 it.type != KeyEventType.KeyDown -> false
                 it.key == Key.K && (it.isCtrlPressed || it.isMetaPressed) -> {
