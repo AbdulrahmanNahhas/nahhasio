@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { ZodType } from "zod";
 
 import {
+  AwardsPageSchema,
   CatalogFiltersSchema,
   FacetCatalogSchema,
   EpisodesPageSchema,
@@ -53,6 +54,16 @@ const headers = { Authorization: `Bearer ${member.token}` };
 const privateArtwork = "/api/v1/artwork/97300000-0000-4000-8000-000000000004";
 const sharedArtwork = "/api/v1/artwork/97300000-0000-4000-8000-000000000001";
 try {
+  const awardsPath = "/api/v1/catalog/awards?slug=fixture-awards&year=2025";
+  const plainAwards = await json(await request(awardsPath, { headers }), AwardsPageSchema);
+  assert.equal(plainAwards.programs[0]?.entries[0]?.work, undefined);
+  const expandedAwards = await request(awardsPath, {
+    headers: { ...headers, Prefer: "include=award-work" },
+  });
+  assert.match(expandedAwards.headers.get("vary") ?? "", /\bprefer\b/i);
+  const expandedEntry = (await json(expandedAwards, AwardsPageSchema)).programs[0]?.entries[0];
+  assert.equal(expandedEntry?.workId, work);
+  assert.equal(expandedEntry?.work?.id, work);
   assert.equal((await request("/api/v1/admin/media", { headers })).status, 403);
   assert.equal((await request(privateArtwork, { headers })).status, 404);
   const shared = await request(sharedArtwork, { headers });

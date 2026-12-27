@@ -59,7 +59,9 @@ cross join lateral (
         'title', coalesce(nullif(t.title_ar, ''), t.canonical_title),
         'installmentTitle', i.title, 'category', r.category, 'categoryKey', r.category_key,
         'result', r.result, 'year', r.year, 'posterId', poster.asset_id
-    ) order by r.ordinal), '[]'::jsonb) as items
+    ) || case when $4::boolean then jsonb_build_object(
+        'work', (WORK_CARD_SUMMARY) || jsonb_build_object('poster', poster.artwork)
+    ) else '{}'::jsonb end order by r.ordinal), '[]'::jsonb) as items
     from (
         select candidate.*, row_number() over (
             order by
@@ -81,7 +83,8 @@ cross join lateral (
     join titles t on t.id = r.title_id
     left join installments i on i.id = r.installment_id
     left join lateral (
-        select m.asset_id from media_asset_assignments m
+        select m.asset_id, CARD_POSTER_ARTWORK as artwork
+        from media_asset_assignments m join media_assets a on a.id = m.asset_id
         where m.role = 'poster' and m.is_primary and (m.title_id = t.id or m.installment_id = i.id)
         order by (m.installment_id is not null) desc, m.id
         limit 1

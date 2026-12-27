@@ -561,6 +561,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
 
     suspend fun awards(slug: String?, year: String?, page: Int): AwardsPage =
         request(HttpMethod.Get, "/api/v1/catalog/awards", configure = {
+            header("Prefer", "include=award-work")
             slug?.let { parameter("slug", it) }
             year?.let { parameter("year", it) }
             parameter("page", page)
@@ -576,7 +577,8 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                             program.propertyEntries.size > (if (slug == null) 5 else 40) ||
                             program.propertyEntries.distinctBy { it.id }.size != program.propertyEntries.size ||
                             program.propertyEntries.any { entry ->
-                                !isServerId(entry.id) || !isServerId(entry.workId) || entry.installmentId?.let(::isServerId) == false
+                                !isServerId(entry.id) || !isServerId(entry.workId) || entry.installmentId?.let(::isServerId) == false ||
+                                    entry.work?.let { it.id != entry.workId || it.isPrivate } == true
                             }
                     }) throw ViewerException(ViewerError.InvalidResponse)
             }

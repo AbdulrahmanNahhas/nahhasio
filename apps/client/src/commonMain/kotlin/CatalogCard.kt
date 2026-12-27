@@ -373,7 +373,7 @@ internal fun rememberWorkCardScale(pressed: Boolean, focused: Boolean, hovered: 
 internal fun WorkPosterCard(
     title: String, metadata: String, poster: ImageBitmap?, modifier: Modifier = Modifier,
     enabled: Boolean = true, onClickLabel: String = "فتح العمل",
-    liftActions: List<CardLiftAction> = emptyList(), open: () -> Unit,
+    liftActions: List<CardLiftAction> = emptyList(), expandOnHover: Boolean = false, open: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -383,15 +383,19 @@ internal fun WorkPosterCard(
     val motion = Design.current.motion
     val face = CardFace(poster, CardArtwork.Poster, title, null, null, null, null, false, false, title.hashCode().mod(3))
     val overlay = LocalCardOverlay.current
+    val preview = if (expandOnHover) rememberCardPreview(enabled) else null
     val token = remember { Any() }
     val focus = remember { FocusRequester() }
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val canLift = enabled && liftActions.isNotEmpty() && overlay != null
     val (pending, lift) = rememberCardLiftPress {
-        if (canLift) overlay?.show(CardLift(
-            token, if (motion.feedback == 0) bounds else bounds.pressedCardBounds(), CardArtwork.Poster.ratio,
-            270.dp, title, metadata, liftActions, { focus.requestFocus() },
-        ) { CardArt(face, it, emphasized = true) })
+        if (canLift) {
+            preview?.visible = false
+            overlay.show(CardLift(
+                token, if (motion.feedback == 0) bounds else bounds.pressedCardBounds(), CardArtwork.Poster.ratio,
+                270.dp, title, metadata, liftActions, { focus.requestFocus() },
+            ) { CardArt(face, it, emphasized = true) })
+        }
     }
     val scale = rememberWorkCardScale(pressed || pending, focusVisible, hovered)
     val tilt = animateFloatAsState(
@@ -405,6 +409,7 @@ internal fun WorkPosterCard(
             } else false
         }.then(if (canLift) Modifier.cardSecondaryClick(lift) else Modifier)
             .then(if (enabled) Modifier.hoverable(interaction).pointerHoverIcon(PointerIcon.Hand) else Modifier)
+            .then(if (preview != null) Modifier.cardPreviewPointer(preview, enabled) else Modifier)
             .combinedClickable(interactionSource = interaction, indication = null, enabled = enabled,
                 role = Role.Button, onClickLabel = onClickLabel, onClick = open,
                 onLongClick = lift.takeIf { canLift }, onLongClickLabel = "خيارات العمل"),
@@ -418,7 +423,15 @@ internal fun WorkPosterCard(
             scaleY = scale.value
             rotationZ = tilt.value
         },
-    )
+    ) {
+        if (preview?.visible == true && overlay?.active != true) {
+            CardPreviewPopup(title, metadata, "", null, null, preview.popup, preview.leaving,
+                watched = false, open = { preview.visible = false; open() }, context = lift,
+                onScroll = { preview.scrolledAway = true }) {
+                if (poster != null) Image(poster, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            }
+        }
+    }
 }
 
 @Composable
@@ -545,6 +558,21 @@ internal fun CardHoverPreview(
     decodeImage: (ByteArray) -> ImageBitmap?, interaction: MutableInteractionSource, leaving: Boolean,
     watched: Boolean, open: () -> Unit, context: () -> Unit, onScroll: () -> Unit,
 ) {
+    val logoBitmap by rememberCatalogBitmap(logo, 320, model, decodeImage)
+    CardPreviewPopup(title, facts, summary, score, logoBitmap, interaction, leaving, watched, open, context, onScroll) {
+        CatalogArtwork(artwork, 640, Modifier.matchParentSize(), model, decodeImage,
+            rounded = false, scale = ContentScale.Crop)
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun CardPreviewPopup(
+    title: String, facts: String, summary: String, score: Int?, logo: ImageBitmap?,
+    interaction: MutableInteractionSource, leaving: Boolean,
+    watched: Boolean, open: () -> Unit, context: () -> Unit, onScroll: () -> Unit,
+    artwork: @Composable BoxScope.() -> Unit,
+) {
     val density = LocalDensity.current
     val position = remember(density) {
         with(density) { PosterPreviewPosition(16.dp.roundToPx(), 24.dp.roundToPx()) }
@@ -588,14 +616,12 @@ internal fun CardHoverPreview(
         ) {
             Column {
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9), contentAlignment = Alignment.BottomStart) {
-                    CatalogArtwork(artwork, 640, Modifier.matchParentSize(), model, decodeImage,
-                        rounded = false, scale = ContentScale.Crop)
+                    artwork()
                     Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                         0f to Color.Transparent, .58f to background.copy(alpha = .08f), 1f to background.copy(alpha = .94f),
                     )))
-                    val bitmap by rememberCatalogBitmap(logo, 320, model, decodeImage)
-                    if (bitmap != null) {
-                        Image(checkNotNull(bitmap), title, Modifier.padding(start = 18.dp, bottom = 14.dp).width(180.dp).height(52.dp),
+                    if (logo != null) {
+                        Image(logo, title, Modifier.padding(start = 18.dp, bottom = 14.dp).width(180.dp).height(52.dp),
                             alignment = Alignment.CenterStart, contentScale = ContentScale.Fit)
                     } else {
                         Text("⁨$title⁩", Modifier.padding(horizontal = 18.dp, vertical = 16.dp),

@@ -161,6 +161,9 @@ private fun ViewerContents(
     val clipsGrid = rememberLazyGridState()
     val workClipsGrid = rememberLazyGridState()
     val awardArchiveGrid = rememberLazyGridState()
+    val awardPageState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val awardArchiveId = (state.route as? ViewerRoute.Detail)?.takeIf { it.kind == ViewerDetail.Award }?.id
+    LaunchedEffect(awardArchiveId) { awardArchiveGrid.requestScrollToItem(0) }
     // Keep discovery scroll outside the route's content so opening a card doesn't discard it.
     val studiosGrid = rememberLazyGridState()
     val peopleGrid = rememberLazyGridState()
@@ -308,7 +311,9 @@ private fun ViewerContents(
                         val clipGrid = if (state.route is ViewerRoute.Detail) workClipsGrid else clipsGrid
                         ClipsPage(state, model, layout, clipGrid, decodeImage)
                     } else if (state.work == null && state.destination == ViewerDestination.Awards) {
-                        AwardsPage(state, model, layout, if (state.route is ViewerRoute.Detail) awardArchiveGrid else awardsGrid, decodeImage)
+                        awardPageState.SaveableStateProvider(awardArchiveId ?: "directory") {
+                            AwardsPage(state, model, layout, if (awardArchiveId != null) awardArchiveGrid else awardsGrid, decodeImage)
+                        }
                     } else {
                         Catalog(state, model, decodeImage, layout, player != null,
                             grid, if (state.route is ViewerRoute.Detail && discoveryGrid != null) entityWorksGrid else discoveryGrid,

@@ -207,8 +207,11 @@ class DesktopViewerServerTest {
             assertEquals(2025, program.propertyEntries.single().year)
             val route = assertNotNull(ViewerRoute.Detail.of(ViewerDetail.Award, program.slug, program.name))
             withContext(Dispatchers.Main) { viewer.navigate(route) }
-            val archive = assertNotNull(viewer.idle().awardArchive?.program)
-            assertEquals(listOf("2025", "2024"), archive.years)
+            val archive = assertNotNull(viewer.idle().awardArchive)
+            assertEquals(listOf("2025", "2024"), archive.columns.map { it.year })
+            assertEquals(listOf("winner", "nominee"), archive.columns.map { it.entries.single().result.value })
+            val winner = archive.columns.first().entries.single()
+            assertEquals(winner.workId, winner.work?.id)
             withContext(Dispatchers.Main) { viewer.changeAwardYear("2024") }
             val entry = assertNotNull(viewer.idle().awardArchive?.program).propertyEntries.single()
             assertEquals("nominee", entry.result.value)

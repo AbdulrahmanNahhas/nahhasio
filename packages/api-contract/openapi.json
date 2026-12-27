@@ -1059,6 +1059,12 @@
         "operationId": "listAwards",
         "parameters": [
           {
+            "name": "Prefer",
+            "in": "header",
+            "description": "Send include=award-work to include the catalog work card in each recognition.",
+            "schema": { "type": "string" }
+          },
+          {
             "name": "slug",
             "in": "query",
             "schema": {
@@ -7266,6 +7272,9 @@
           },
           "posterId": {
             "type": ["string", "null"]
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkSummary"
           }
         }
       },

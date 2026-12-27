@@ -622,6 +622,7 @@ export const AwardEntrySchema = z.strictObject({
   result: z.enum(["winner", "nominee"]),
   year: z.number().int().nullable(),
   posterId: z.string().nullable(),
+  work: WorkSummarySchema.optional(),
 });
 export type AwardEntry = z.infer<typeof AwardEntrySchema>;
 

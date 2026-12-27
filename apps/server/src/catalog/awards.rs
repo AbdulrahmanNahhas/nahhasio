@@ -1,7 +1,7 @@
 use axum::{
-    Json,
     extract::{Query, State, rejection::QueryRejection},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
+    response::Response,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -19,8 +19,9 @@ pub(super) struct AwardsQuery {
 
 pub(super) async fn list(
     State(pool): State<PgPool>,
+    headers: HeaderMap,
     input: Result<Query<AwardsQuery>, QueryRejection>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Response> {
     let invalid = || ApiError(StatusCode::BAD_REQUEST, "Invalid awards query");
     let Query(input) = input.map_err(|_| invalid())?;
     let page = input.page.unwrap_or(1);
@@ -40,11 +41,15 @@ pub(super) async fn list(
     {
         return Err(invalid());
     }
-    let value = sqlx::query_scalar::<_, SqlJson<Value>>(include_str!("awards.sql"))
+    let query = include_str!("awards.sql")
+        .replace("WORK_CARD_SUMMARY", &super::queries::summary())
+        .replace("CARD_POSTER_ARTWORK", super::queries::ARTWORK);
+    let value = sqlx::query_scalar::<_, SqlJson<Value>>(sqlx::AssertSqlSafe(query))
         .bind(input.slug)
         .bind(input.year)
         .bind(page)
+        .bind(super::prefers(&headers, "include=award-work"))
         .fetch_one(&pool)
         .await?;
-    Ok(Json(value.0))
+    Ok(super::negotiated_catalog(value.0))
 }

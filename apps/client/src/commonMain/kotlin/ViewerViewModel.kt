@@ -1427,7 +1427,10 @@ internal class ViewerViewModel(
         if (current.destination != ViewerDestination.Awards || current.work != null || current.busy || page !in 1..discoveryPageLimit) return
         val route = current.route as? ViewerRoute.Detail
         if (route == null) loadAwards(transport, page)
-        else current.awardArchive?.takeIf { it.slug == route.id }?.let { loadAwardArchive(transport, it.copy(page = page)) }
+        else {
+            val archive = current.awardArchive?.takeIf { it.slug == route.id } ?: AwardArchiveState(route.id)
+            loadAwardArchive(transport, archive.copy(page = page))
+        }
     }
 
     fun changeAwardYear(year: String) {
@@ -1446,7 +1449,42 @@ internal class ViewerViewModel(
 
     private fun loadAwardArchive(transport: ViewerApi, archive: AwardArchiveState) = runRequest {
         val program = transport.awards(archive.slug, archive.year, archive.page).programs.singleOrNull()
-        mutableState.update { it.copy(awardArchive = archive.copy(year = program?.selectedYear, program = program, ready = true)) }
+        val year = program?.selectedYear
+        val columns = if (program == null || year == null) emptyList() else coroutineScope {
+            val index = program.years.indexOf(year).coerceAtLeast(0)
+            val olderYears = program.years.drop(index + 1).take(awardYearWindowSize - 1)
+            val olderColumns = olderYears.map { olderYear ->
+                async { loadAwardYearColumn(transport, archive.slug, AwardYearColumn(olderYear)) }
+            }
+            listOf(AwardYearColumn(year, program.propertyEntries, program.totalEntries, archive.page)) +
+                olderColumns.map { it.await() }
+        }
+        mutableState.update { it.copy(awardArchive = archive.copy(year = year, program = program, ready = true, columns = columns)) }
+    }
+
+    fun moreAwardEntries(year: String) {
+        val transport = api ?: return
+        val current = state.value
+        val route = current.route as? ViewerRoute.Detail ?: return
+        val archive = current.awardArchive?.takeIf { it.slug == route.id } ?: return
+        val column = archive.columns.firstOrNull { it.year == year } ?: return
+        if (current.busy || current.work != null || (!column.hasMore && column.error == null)) return
+        runRequest {
+            val loaded = loadAwardYearColumn(transport, archive.slug, column)
+            val columns = archive.columns.map { if (it.year == year) loaded else it }
+            mutableState.update { it.copy(awardArchive = archive.copy(columns = columns)) }
+        }
+    }
+
+    private suspend fun loadAwardYearColumn(transport: ViewerApi, slug: String, column: AwardYearColumn): AwardYearColumn = try {
+        val page = column.page + 1
+        val program = transport.awards(slug, column.year, page).programs.singleOrNull()?.takeIf { it.selectedYear == column.year }
+            ?: throw ViewerException(ViewerError.InvalidResponse)
+        column.copy(entries = (column.entries + program.propertyEntries).distinctBy { it.id },
+            total = program.totalEntries, page = page, error = null)
+    } catch (failure: ViewerException) {
+        if (failure.reason == ViewerError.Expired) throw failure
+        column.copy(error = failure.reason)
     }
 
     private suspend fun loadOwnProfile(transport: ViewerApi) {
