@@ -143,6 +143,9 @@ host integration and need measurement in Nahhasio. [Linux playback plan](viewer-
 
 ## What to try and when
 
+This comparison was recorded against the old internal 0.2.x checkpoints. For current
+sequencing and acceptance, use the [roadmap](roadmap.md) and each owning feature plan.
+
 | Phase           | High-value addition or check                                                                                                                                                                                                                                                                                                                        |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **0.2.1**       | Improve how current source status and audio/subtitle facts are displayed. Reuse the source picker and add a controlled local/linked-file fixture with known tracks and an unavailable-source state.                                                                                                                                                 |

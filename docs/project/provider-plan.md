@@ -102,8 +102,8 @@ episode, an undated entry, an existing match, missing Arabic text, and an unavai
 
 ### Browse all works from a studio
 
-Start from the existing [studio works page](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/catalog/entity-works-page.tsx).
-It already shows the studio identity, roles and works linked in Nahhasio. An admin can choose
+Start from the Compose studio page, which shows studio identity, roles and works linked in Nahhasio.
+An admin would choose
 **Browse all works** to open the same Discover page used by Add Work, scoped to that studio.
 Keep the studio name, selected source and return path visible. Use two clear views, **In
 Nahhasio** and **From provider**, each with its own count and compatible filters. On narrow
@@ -115,9 +115,8 @@ screens, keep the main card action visible and put source links in the UI SDK ac
 | External title with no known match | **Add to family catalog**. One click opens the prefilled, editable Add Work draft with source and credit evidence. |
 | Conflicting ID or ambiguous match  | **Review match**. Show the possible existing records and the reason for uncertainty before starting a new draft.   |
 
-Use an existing verified company reference when available. The entity editor already manages
-[reference links](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/entities/entity-references.tsx). If there
-is no recognized match, ask the admin to compare provider company candidates before browsing that
+Use an existing verified company reference when available. Without a recognized match, let the
+admin compare provider company candidates before browsing that
 company's works. A matching name alone is insufficient. TMDB's movie and TV Discover filters
 accept company IDs. Show the roles the provider actually supplies. A production-company match
 does not establish an Arabic dubbing credit. [TMDB movie filters](https://developer.themoviedb.org/reference/discover-movie) · [TMDB TV filters](https://developer.themoviedb.org/reference/discover-tv)
@@ -135,7 +134,7 @@ franchises if the source supplies a reliable filter or credit list. Unsupported 
 sources can offer a reference link and manual Add Work. Keep provider availability, scope and
 partial failures visible while the local studio page stays available.
 
-Start after the 0.2.2 film import slice. Verify a studio with local and upstream works, two
+Start after verifying the film import flow. Test a studio with local and upstream works, two
 similarly named companies, an anime with a split season, a result already present under a
 different title, a missing IMDb link, and a provider timeout. Check that opening Discover or
 leaving a draft creates no work, artwork or credit.

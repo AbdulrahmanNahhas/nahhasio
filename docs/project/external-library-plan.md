@@ -62,7 +62,7 @@ Add series after the movie path works. Android linked-file playback remains its 
 
 ## Lightweight title view and artwork
 
-Reuse the current React styles, UI SDK interactions, card, and action row. The lightweight page
+Reuse the [Compose cards, controls and interaction patterns](../desktop/compose-ui.md). The lightweight page
 shows title, year, optional synopsis and artwork, a Play or Resume action, and the account's
 watched or list state. Add a season/episode selector only where the provider can identify
 episodes reliably. Keep extended credits, editorial scores, curated parental guidance, custom

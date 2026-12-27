@@ -57,10 +57,10 @@ data, permission checks, and business actions with the feature that owns them.
 | **My Library · مكتبتي**           | Watchlist, progress, completed works, favorites and personal lists. Reuse existing tracking and collection data where its semantics fit. |
 | **Device Library · مكتبة الجهاز** | Offline work snapshots, downloaded video and transfers on the current device.                                                            |
 
-[Home](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/home/home-page.tsx) currently composes built-in shelves in
-source. [Browse preferences](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/catalog/browse-preferences.ts) are
-device-local and scoped by server/account. Save Home configuration, private list definitions, and
-the poster logo preference to the signed-in account on its server. This includes stable section
+[Compose Home](../../apps/client/src/commonMain/kotlin/HomeScreen.kt) uses built-in shelves.
+[Browse display preferences](../../apps/client/README.md) are device-local and scoped by server
+and account. Save the proposed Home configuration, private list definitions, and poster logo
+preference to the signed-in account on its server. This includes stable section
 identity, name, order, visibility, and query settings. Scope any offline copy to the same account and
 server, and show the last loaded layout if available. Define conflict behavior before adding offline
 edits. Keep actual card count, viewport layout and device assets responsive or device-owned.
@@ -89,17 +89,16 @@ edits. Keep actual card count, viewport layout and device assets responsive or d
   Start with artwork and text. Evaluate trailer previews separately.
 - At phone and short-window sizes, shorten Home's hero, size grids by usable width, let long
   grouped-shelf tabs become a compact picker, and keep tap targets and text readable. Prefer one
-  main scroll region per screen. Verify RTL arrows, browser Back, Escape, focus return, reduced
-  motion, long Arabic and mixed-script titles, and asset fallbacks in Chromium and packaged WebKit.
+  main scroll region per screen. Verify RTL arrows, Back, Escape, focus return, reduced motion,
+  long Arabic and mixed-script titles, and asset fallbacks in the packaged Compose client.
 
 ## Discovery and library ideas
 
-These are candidates for review alongside the 0.2.3 foundation. Start with the transitions people
+These are candidates beyond the shipped viewer. Start with the transitions people
 make every day and keep optional controls close to the job they affect.
 
-- **A useful Home with any amount of history.** The current
-  [Continue Watching shelf](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/home/continue-watching.tsx) groups
-  films and episodes, deduplicates by work, and disappears when empty. Give a new account a
+- **A useful Home with any amount of history.** Continue Watching shows films and episodes.
+  Give a new account a
   usable starting layout such as featured, recent releases, and a discovery shelf. Let a new
   empty custom shelf lead its owner to edit its rules. For a returning viewer, put the resume or
   next-episode target first and show its episode number or remaining time when known. Explore
@@ -111,14 +110,11 @@ make every day and keep optional controls close to the job they affect.
   preview and a way to reset or duplicate a shelf. Keep richer include/exclude combinations in
   the existing Browse filter builder. Only offer rules whose data and scope the server can
   evaluate, and show when a saved filter references something that was removed.
-- **Find a work, then do something with it.** The
-  [shared search dialog](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/search/quick-search.tsx) already opens
-  from multiple entry points. Explore rememberable recent searches with a clear-history action,
+- **Find a work, then do something with it.** Extend [Global Search](../../apps/client/src/commonMain/kotlin/SearchPage.kt)
+  with recent searches and a clear-history action,
   direct entry into My Library or Saved Works searches, and a handoff into Browse with the query
-  and compatible scope preserved. The
-  [search model](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/search/use-library-search.ts) currently searches
-  works through a paginated query and matches people, studios and planets from facets. Evaluate a
-  bounded server entity query when coverage or latency requires it. Keep Arabic aliases,
+  and compatible scope preserved. Measure directory facet payloads before changing server
+  entity search or pagination. Keep Arabic aliases,
   mixed-script queries, and exact matches in the acceptance examples.
 - **Make personal collections worth revisiting.** Reuse the existing
   [collections and ordered items](../../packages/database/src/schema.ts) for manual lists if
@@ -127,7 +123,7 @@ make every day and keep optional controls close to the job they affect.
   and optional personal notes and ratings one step deeper. Any family sharing should be an
   explicit action with a visible audience and an authorization check for every included item.
 - **Make the calendar personal.** Start with a **Following** view over the
-  [existing release model](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/releases/release-model.ts).
+  [calendar release projection](../../apps/server/src/catalog/releases.rs).
   Give each item its known date, installment or episode, and a deep link. Keep unknown dates,
   a work being released, and a playable source as distinct states. Consider in-app reminders
   later with account preferences and a clear way to dismiss or unfollow. The
@@ -141,12 +137,10 @@ make every day and keep optional controls close to the job they affect.
 
 ## Linux playback stability
 
-Use the 0.2.0 artifact to establish the baseline and prioritize fixes in 0.2.1 before expanding
-playback sources. Ash reported intermittent black video and uneven performance during torrent
-playback, plus an embedded video on Fedora Atomic that played only in fullscreen. First confirm
-which source and player each report used. The native torrent/mpv path and provider WebKit embed
-have separate lifecycles and can fail independently.
-[Current playback architecture](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/streaming.md)
+For Compose acceptance, use the [production player guide](../desktop/player-production.md).
+The GTK 0.2.0 diagnostics below record intermittent black torrent video and an embedded video
+on Fedora Atomic that played only in fullscreen. Keep decoder rendering and embed presentation
+separate when checking parity.
 
 ### GTK top bar
 
@@ -205,10 +199,8 @@ round trip and first visible frame. [Acceptance guide](https://github.com/Abdulr
 
 ## Playback, availability, and offline ideas
 
-- **Show the next valid action.** Use the existing
-  [watch intent](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/watch-request.ts) and
-  [source controls](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/source-selection.tsx) to keep a
-  common Play/Resume path from cards, Work and Watch. Where the client has verified an available
+- **Show the next valid action.** Keep a common Play/Resume path from cards, Work and Watch.
+  Where the client has verified an available
   local or server file, show the matching action. Use **Choose source** when a choice is needed.
   Provide episode or version context and keep detected audio/subtitle tracks distinct from
   catalog language badges. Preserve whole-work files-only rules on every entry point.
@@ -217,9 +209,9 @@ round trip and first visible frame. [Acceptance guide](https://github.com/Abdulr
   context available while retrying or switching. Preserve the selected episode and resume position.
   Put detailed diagnostics behind an explicit action and reuse the current redaction rules.
   Accept this with a failed lookup, working fallback, disconnected server, and a resumed
-  multi-episode title. [Current playback selection and diagnostics](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/streaming.md#selection-and-diagnostics)
-- **Explain what works offline.** Extend the
-  [offline library](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/offline-library.tsx) with a compact
+  multi-episode title. See [Compose playback and transfers](compose-migration.md#playback-ownership).
+- **Explain what works offline.** Extend the [device library](../../apps/client/src/commonMain/kotlin/DeviceSavedPage.kt)
+  with a compact
   status and a useful way back to Saved Works or device video. Distinguish a saved metadata pack,
   playable downloaded video, and queued progress. A Home shelf may use cached results when
   available for the same server and account. Label stale content and preserve explicit sign-out
