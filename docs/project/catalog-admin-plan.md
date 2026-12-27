@@ -1,11 +1,11 @@
 # Catalog and administration plan
 
-[Release policy](roadmap.md) · [Service ownership](../catalog/service-ownership.md) ·
+[Roadmap](roadmap.md) · [Desktop follow-up](desktop-follow-up.md) · [Service ownership](../catalog/service-ownership.md) ·
 [Database guide](../catalog/database.md) · [Editorial rubric](../../.agents/skills/nahhasio-cataloging/references/editorial-rubric.md)
 
-Make **Add Work** quick enough for everyday cataloging. An administrator should be able to confirm one
-match, check the handful of fields that need judgment, and save one coherent draft. Give advanced
-editing and operational tools predictable homes, with the same UI SDK interactions as the viewer.
+The desktop follow-up implements a catalog queue, Add Work by identifier, Configure Work, and media
+imports. This plan covers the gaps beyond that implementation. The editor should let an administrator
+confirm a match, review the fields that need judgment, and save one coherent draft.
 
 ## Admin website cutover
 
@@ -18,10 +18,10 @@ Reuse the Rust operation and generated-contract boundaries. Accept the future da
 disposable catalog, including admin authorization and revocation, conflicts, artwork/uploads,
 media jobs, and enabled maintenance operations. Browser routing is not authorization.
 
-## 0.2.1 fourth risk dimension
+## Fourth risk dimension
 
-The [Work parental guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/work/parental-guide.tsx) renders
-**الألفاظ النابية والكحول** as **غير مقيّم** in its full view. Its compact view omits that row.
+The [historical GTK parental guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/work/parental-guide.tsx)
+showed **الألفاظ النابية والكحول** as **غير مقيّم** in its full view.
 [PostgreSQL](../../packages/database/src/schema.ts) and the
 [domain classification](../../packages/domain/src/classification.ts) store three dimensions.
 Each has four severity values. The missing piece is the **fourth dimension**, currently represented
@@ -44,15 +44,12 @@ by the profanity and alcohol row.
    and the round trip through save, reload, and export. Verify viewer and editor presentation in
    Arabic RTL at both widths before any approved catalog reclassification.
 
-## 0.2.2 provider-assisted Add Work
+## Provider-assisted Add Work
 
-The [current create route](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/editor/work/work-editor-page.tsx)
-starts from an empty work draft. The
-[shared review flow](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/editor/json/document/use-document-review.tsx)
-already previews and saves that document, and
-[Rust provider operations](../../crates/catalog-core/src/editor/providers.rs) already cover artwork
-discovery and TMDB season/episode data. Build Add Work around those boundaries so the structured editor,
-JSON editing, and CLI continue to agree on the work document. The same draft can open from
+[Compose Add Work](../../apps/client/src/commonMain/kotlin/AddCatalogWork.kt) builds a private
+draft manually or from a supported ID. The [Rust provider operations](../../crates/catalog-core/src/editor/providers.rs)
+prepare provider data, and the work editor owns review, duplicate checks and save. Keep structured
+fields, document editing and CLI on that same work document. Next, let the same draft open from
 [Admin provider discovery](provider-plan.md#admin-provider-discovery), a
 [studio's Browse all works action](provider-plan.md#browse-all-works-from-a-studio), or
 [Direct Watch](external-library-plan.md#direct-watch) for an administrator.
@@ -109,12 +106,11 @@ episode stills handled explicitly. Preserve original assets, IDs, paths, and off
 Start the catalog cleanup with a report and preview, then apply approved assignments in batches.
 The [viewer plan](viewer-plan.md#poster-and-preview-behavior) owns poster presentation and the account toggle.
 
-## 0.2.2 admin organization
+## Admin workspace organization
 
-The [admin navigation](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/navigation.ts) already groups
-catalog/editorial, data tools and server pages. The
-[overview](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/server/overview-page.tsx) already includes
-readiness and insights. Organize around the tasks administrators repeat.
+Compose places work queues and edits in Catalog, job results in Downloads, and accounts, providers,
+devices and server health in Settings. Use these as starting points for reviewing frequent tasks
+and defining the scope of the later dashboard.
 
 | Area                    | Primary jobs                                                                                             |
 | ----------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -144,9 +140,7 @@ same review semantics in structured fields, JSON and bulk editing.
 
 ### Make editorial review faster
 
-- **Review meaningful changes by default.** The
-  [current review screen](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/editor/json/document/change-review.tsx)
-  shows values before and after and already has search. Group routine changes into identity,
+- **Review meaningful changes by default.** Group routine changes into identity,
   structure, artwork, and classification. Show what will be added, inherited, cleared or
   replaced with field-specific previews. Keep raw paths and JSON available for advanced use.
   Put conflict, privacy change and dropped association near the Save action when relevant.
@@ -173,21 +167,17 @@ same review semantics in structured fields, JSON and bulk editing.
 
 ### Turn the dashboard into a place to resume work
 
-- **Work queues with a next action.** Extend the
-  [existing overview](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/server/overview-page.tsx) so each
-  count opens a matching list and the list explains why each item is there. Useful queues
+- **Work queues with a next action.** Make each health or coverage count open a matching list that
+  explains why each item is there. Useful queues
   include metadata gaps, unassessed risks, missing or unreadable artwork, unresolved external
   identities, unmatched files, and failed jobs. Show **next item** after a save and restore
   filters, sort and scroll when the editor closes. Keep queues paginated.
 - **Fast, inspectable image work.** In the image picker, compare poster or banner choices at the
   actual card/hero crop, show textless status and assignment scope, and distinguish inherited,
   explicitly assigned, and missing images. Keep a before-and-after preview for a batch.
-  The [episode batch picker](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/editor/artwork/episode-images-batch.tsx)
-  gives a starting point for selection and partial status. Reuse the existing Images service for
+  Use the episode artwork flow for selection and partial status. Reuse the Images service for
   assignments and deletion guards. Separate an unreadable or missing file from an unassigned asset.
-- **Improve vocabulary maintenance.** The
-  [current admin coverage](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#administration-coverage) records read-only
-  vocabulary inspection. Explore per-vocabulary search, translation gaps and usage counts
+- **Improve vocabulary maintenance.** Explore per-vocabulary search, translation gaps and usage counts
   with work links before adding write flows. If a reviewed merge is introduced, preview changed
   references and preserve identity or alias resolution as appropriate. Apply the same pattern
   to possible duplicate people and studios.
@@ -200,12 +190,9 @@ same review semantics in structured fields, JSON and bulk editing.
   should open a fresh revision review against the current value and record a new change on save.
   Keep restoration and provider retry controls tied to actual server capabilities.
 - **Show jobs and provider status in context.** A failed import should identify the relevant
-  work, stage, and retry or resolve action. Use the
-  [existing media workspace](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/media/media-page.tsx) and
-  [activity page](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/activity/activity-page.tsx) for the route
-  targets. Surface whether a provider is configured, reachable or rate-limited only when the
-  service can establish that state. Keep storage, backup and update calls to action grounded in
-  the existing server checks.
+  work, stage, and retry or resolve action in Downloads. Surface provider configuration, reachability
+  or rate limits when the service can establish them. Use existing server checks for storage,
+  backup and update actions.
 
 For acceptance, exercise a complete manual film, a clean provider film import, and a long series
 requiring review. Count duplicate typing and trips between pages on the same local catalog. Then try

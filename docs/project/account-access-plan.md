@@ -1,17 +1,17 @@
 # Family account access and remote browsing
 
 [Release policy](roadmap.md) · [Project scope](overview.md) ·
-[Authorization ownership](../catalog/service-ownership.md) · [Current account behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md#linux-settings-sign-in-and-artwork)
+[Authorization ownership](../catalog/service-ownership.md) · [Compose viewer guide](../../apps/client/README.md)
 
 Give the operator an easy way to answer two questions. What can this account see, and what can it
 do at home or away? Keep the family catalog, preferences, tracking, and grants on the home server.
 Reuse the same decisions for Linux, Android, and any future authenticated viewer.
 
-Start essential server enforcement in 0.2.1. Verify enforced audience and direct media access
+Verify audience enforcement and direct media access
 before onboarding new clients or enabling external titles and remote access. The later
 account workspace can add additional policy controls after the server boundary is in place.
 
-## What is present in 0.2.0 source
+## Server enforcement today
 
 - The [viewer guard](../../apps/server/src/auth/mod.rs) currently accepts unrestricted viewers,
   protects private work reads and denies restricted policies until filtering exists. The artwork
@@ -22,11 +22,8 @@ account workspace can add additional policy controls after the server boundary i
   policy for viewer mutations. Replacing the blanket denial requires real scoped reads and
   writes across every affected entry point.
 - The [schema](../../packages/database/src/schema.ts) has account capabilities, content policies,
-  admin restrictions, and title/tag/genre/entity/planet block tables. The
-  [Accounts and Access workspace](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/accounts/accounts-page.tsx)
-  and [access details](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/admin/accounts/account-details.tsx)
-  expose inspection, with create, invite and grant/edit controls disabled. Verify every
-  enforcement path before enabling a corresponding switch.
+  admin restrictions, and title/tag/genre/entity/planet block tables. Verify enforcement before
+  exposing a control for any of these finer-grained policies.
 - The existing native client scopes remembered sessions and offline state to a server and
   account. The current [deployment guide](../operations/deployment.md#deployment-shape) describes
   the LAN HTTPS boundary. This is a design for a private remote pilot. Installed behavior is

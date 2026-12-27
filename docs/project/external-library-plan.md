@@ -27,11 +27,9 @@ titles into anyone's library.
 
 ## Direct Watch
 
-The account menu has a disabled **مشاهدة مباشرة** entry. The current
-[watch request](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/watch-request.ts) requires a catalog UUID,
-and [playback](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/player/playback.ts) uses it to resolve owned files
-and progress. Add a separate typed external target for Direct Watch and reuse the existing watch
-screen, player and source picker. Preserve the existing catalog playback path for matched works.
+Direct Watch is proposed. Catalog playback uses local catalog identities to resolve owned files and
+progress. Add a separate typed external target and reuse the Compose watch screen, player and
+source picker. Preserve the existing catalog playback path for matched works.
 
 1. **Find a title.** Offer **Direct Watch** as an explicit search scope or entry point. Start
    with title or a supported provider link or ID. Show the title, year and media type, with
@@ -112,20 +110,20 @@ account, including when a feed is turned off.
 
 ## Performance and delivery order
 
-1. After the **0.2.2** provider-assisted draft exists, use one approved film catalog and a small
+1. **Prototype discovery** with one approved film catalog and a small
    fixture set to prove result → lightweight title → Watch. Reuse the same catalog result and
    normalized identity to open the admin draft.
-2. Evaluate **0.2.3** personal external films after the My Library foundation. Measure the result
+2. **Trial personal external films** in My Library. Measure the result
    list and saved entry with cold and warm caches. Fetch the first page of visible catalogs,
    load small poster renditions on demand, and fetch details or sources when a user opens
    a title or presses Play. Coalesce identical allowed metadata requests. Keep upstream
    failures outside the curated Home and Browse request path.
-3. In **0.2.4**, extend account grants and evaluate member rollout through the family-access
+3. **Verify member access** through the family-access
    acceptance checks. Test one standalone external work, an existing local match, an
    ambiguous match, two accounts keeping the same work, provider interruption, rejected
    content, and linking after cataloging. For series, add a fixture with specials and
    differing numbering before enabling progress across sources.
-4. In **0.2.5**, evaluate reuse on Android after linked-file playback is accepted. Test
+4. **Evaluate Android reuse** after linked-file playback is accepted. Test
    lightweight details and personal lists separately from each new playback path.
 
 Compare request count, response bytes, image bytes, first useful result, and time to start

@@ -3,7 +3,7 @@
 [Release policy](roadmap.md) · [Provider plan](provider-plan.md) ·
 [Viewer plan](viewer-plan.md#discovery-and-library-ideas)
 
-## 0.2.1 consistent release behavior
+## Consistent release behavior
 
 The [calendar](../../apps/server/src/catalog/releases.rs) reads catalog dates and installment
 status. [Tracking](../../apps/server/src/catalog/tracking.rs) already treats a dated installment
@@ -29,9 +29,9 @@ before changing those rules.
   long-running shows, films with multiple market dates, and an episode whose date passes before
   any source works. Verify that edits do not change episode IDs or invalidate stored progress.
 
-## 0.2.2 provider-assisted schedule refresh
+## Provider-assisted schedule refresh
 
-Use the [Add Work review path](catalog-admin-plan.md#022-provider-assisted-add-work) for schedule
+Reuse the [reviewed editor workflow](catalog-admin-plan.md#provider-assisted-add-work) for schedule
 changes. Start with a manual refresh on a matched airing work. Compare provider dates and
 status with the current record, showing changes such as rescheduling, a new episode, or a
 finale claim. Open the exact season and show ambiguous unit mappings and locally edited fields.
@@ -52,7 +52,7 @@ calendar instead of triggering upstream lookup for each visitor. During an outag
 displaying reviewed dates with stale or uncertain status where appropriate. Do not let a provider
 failure hold up playback, Home, or Browse.
 
-## 0.2.3 viewer follow-up
+## Following and release reminders
 
 Add a **Following** calendar view once follow state and permissions are accepted. Highlight
 recent schedule changes, the next confirmed date, and a playable source only when verified.

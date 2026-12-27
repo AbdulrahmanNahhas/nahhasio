@@ -4,7 +4,8 @@
 [Current provider configuration](../development/getting-started.md#environment-configuration) ·
 [API register](media-api-register.md)
 
-Research and implementation proposal as of 2026-11-29. Choose documented free or free-tier
+This plan follows the [implemented Add Work identifier flow](catalog-admin-plan.md#provider-assisted-add-work).
+Choose documented free or free-tier
 providers whose terms fit the shared family catalog. The server operator configures one
 project or eligible server credential per provider and deployment where required. Linux,
 Android and other clients use the authenticated Nahhasio API. Family accounts need no
@@ -42,7 +43,7 @@ for comparisons with other apps.
   external IDs. Propose new episode dates as a reviewable diff when a schedule changes.
   Keep historical facts and editorial fields stable. Trigger optional background refreshes only
   after checking coverage, terms, shared quotas, and job recovery. See the
-  [airing plan](airing-plan.md#022-provider-assisted-schedule-refresh) for refresh behavior.
+  [airing plan](airing-plan.md#provider-assisted-schedule-refresh) for refresh behavior.
 - **Expose useful provider health to admins.** Show enabled capability, last successful lookup,
   and available quota or retry timing where the provider exposes it. Give an explicit test
   action with a safe synthetic lookup during verification. Keep credentials and raw responses
@@ -50,8 +51,9 @@ for comparisons with other apps.
 
 ## Implementation sequence
 
-1. **0.2.2:** Ship the TMDB film path using controlled fixtures, then series matching and Fanart
-   supplements where permitted. Keep manual Add Work available when no provider is configured.
+1. **Verify identifier imports:** Exercise the TMDB film path and the existing Add Work providers.
+   Expand series matching and Fanart supplements where permitted. Keep manual Add Work available
+   when no provider is configured.
 2. **Evaluation:** Compare TVmaze for schedule gaps and Wikidata for Arabic aliases and ID matches.
    Use a fixture set spanning an Arabic alias, a standalone movie, a remake, a long multi-season
    series, an anime split season, and a special. Record useful prefills, missing data, incorrect

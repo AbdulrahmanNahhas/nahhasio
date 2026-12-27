@@ -3,7 +3,7 @@
 [Release policy](../project/roadmap.md) · [Migration baseline](migration-baseline.md) ·
 [Service ownership](service-ownership.md) · [Database guide](database.md)
 
-Complete a catalog cleanup and compatibility checkpoint before 0.2.5. The checkpoint decides
+Complete a catalog cleanup and compatibility checkpoint before the first supported Android release. It decides
 what to migrate, implement, retain or retire. Evidence comes from source consumers, dependency
 inspection and a disposable restored database. No change to the live catalog is implied.
 
@@ -53,7 +53,7 @@ decision, replacement and verification. Keep actionable tasks with the [private 
 Inspect media and artwork on the correct target. Table emptiness or absence from the UI alone
 is insufficient to justify removal.
 
-## 0.2.4 readiness checkpoint
+## Catalog readiness checks
 
 - Exercise a restored pre-change copy with the sole Drizzle ledger and supported old/new
   clients. Validate IDs, row/relationship coverage, artwork paths and hash inventories,
