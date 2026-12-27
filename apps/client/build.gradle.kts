@@ -189,6 +189,7 @@ tasks.named<Copy>("desktopProcessResources") {
 compose.desktop {
     application {
         mainClass = if (componentLab) "io.nahhasio.client.ui.ComponentLabKt" else "io.nahhasio.client.Nahhasio"
+        jvmArgs("--enable-native-access=ALL-UNNAMED")
         javaHome = System.getenv("JAVA_HOME")
     }
 }
@@ -198,6 +199,7 @@ compose.desktop {
 val niriDesktop = providers.environmentVariable("XDG_CURRENT_DESKTOP").map {
     it.split(':').any { name -> name.equals("niri", ignoreCase = true) }
 }
+val niriSocket = providers.environmentVariable("NIRI_SOCKET")
 val reviewRuntime = providers.environmentVariable("NAHHASIO_COMPOSE_REVIEW_RUNTIME")
 val desktopArchive = tasks.named<Jar>("desktopJar").flatMap { it.archiveFile }
 val buildRoot = layout.buildDirectory
@@ -215,8 +217,10 @@ tasks.withType<JavaExec>().configureEach {
     // Hot reload launches the same window, so it needs the same Niri workaround as `run`.
     val launchesClient = name == "run" || this is org.jetbrains.compose.reload.gradle.AbstractComposeHotRun
     if (!launchesClient) return@configureEach
-    jvmArgs("--enable-native-access=ALL-UNNAMED") // Skiko and the libmpv adapter load JNI libraries.
-    if (niriDesktop.orNull == true && "_JAVA_AWT_WM_NONREPARENTING" !in environment) {
+    if (this is org.jetbrains.compose.reload.gradle.AbstractComposeHotRun) {
+        jvmArgs("--enable-native-access=ALL-UNNAMED") // Skiko and the libmpv adapter load JNI libraries.
+    }
+    if ((niriDesktop.orNull == true || !niriSocket.orNull.isNullOrBlank()) && "_JAVA_AWT_WM_NONREPARENTING" !in environment) {
         environment("_JAVA_AWT_WM_NONREPARENTING", "1")
     }
     if (name == "run" && reviewRuntime.isPresent) {

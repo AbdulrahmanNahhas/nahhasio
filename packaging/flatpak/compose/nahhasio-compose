@@ -4,9 +4,12 @@ set -eu
 unset LC_ALL
 export LC_NUMERIC=C
 export NAHHASIO_COMPOSE_PROOF_LIBRARY=/app/lib/libnahhasio-player.so
-case ":${XDG_CURRENT_DESKTOP:-}:" in
-    *:niri:*|*:Niri:*) export _JAVA_AWT_WM_NONREPARENTING=1 ;;
-esac
+if [ -z "${_JAVA_AWT_WM_NONREPARENTING+x}" ]; then
+    case ":${XDG_CURRENT_DESKTOP:-}:" in
+        *:[Nn][Ii][Rr][Ii]:*) export _JAVA_AWT_WM_NONREPARENTING=1 ;;
+        *) if [ -n "${NIRI_SOCKET:-}" ]; then export _JAVA_AWT_WM_NONREPARENTING=1; fi ;;
+    esac
+fi
 # The stage task prefixes jars with the resolved JVM classpath order.
 classpath=
 export LC_COLLATE=C
