@@ -388,7 +388,8 @@ private fun Catalog(
     changeDisplay: (BrowseDisplay) -> Unit,
 ) {
     Column(
-        Modifier.widthIn(max = layout.contentWidth).fillMaxSize().background(MaterialTheme.colorScheme.background),
+        (if (state.work != null || state.destination == ViewerDestination.Home) Modifier
+        else Modifier.widthIn(max = layout.contentWidth)).fillMaxSize().background(MaterialTheme.colorScheme.background),
     ) {
         val route = state.work
         if (route == null) {

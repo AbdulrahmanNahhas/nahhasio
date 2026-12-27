@@ -563,13 +563,10 @@ private fun WorkMasthead(
     }
     val artwork = detail.banner
     val completed = workFullyWatched(viewing)
-    val height = when {
-        layout.short -> 345.dp
-        else -> (layout.height * .90f).coerceIn(610.dp, 1050.dp)
-    }
+    val height = layout.workHeroHeight
     val gutter = if (layout.wide) 48.dp else layout.gutter
     val wide = layout.wide && !layout.short
-    val heroArt by rememberCatalogBitmap(artwork, 1280, model, decodeImage)
+    val heroArt by rememberCatalogBitmap(artwork, layout.heroArtworkWidth(), model, decodeImage)
     val glass = LocalDetailGlass.current
     val phantom = Design.current.phantom
     val heroGlass = glass.takeIf { heroArt != null }

@@ -22,11 +22,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -60,12 +56,10 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -78,8 +72,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.nahhasio.client.api.model.Artwork
@@ -111,15 +105,17 @@ internal fun EpisodeStage(
     }
     LaunchedEffect(work.id, part.id) { focus.requestFocus() }
     Box(Modifier.fillMaxWidth().padding(horizontal = gutter), contentAlignment = Alignment.TopCenter) {
-        BoxWithConstraints(Modifier.widthIn(max = 1320.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val wide = maxWidth >= 760.dp
             val backWidth = maxWidth * .56f
             val windowHeight = viewportHeight
-            val heightLimit = if (windowHeight > 0.dp) (windowHeight * .51f * (16f / 9f)).coerceAtLeast(320.dp) else 780.dp
-            val frameWidth = if (episodes.size < 2) minOf(maxWidth, 780.dp, heightLimit)
-                else if (wide) minOf(maxWidth * .66f, 780.dp, heightLimit)
-                else minOf(maxWidth * .90f, 600.dp, heightLimit)
-            val editorialWidth = if (wide) maxOf(frameWidth, 590.dp) else minOf(maxWidth, 600.dp)
+            val heightLimit = if (windowHeight > 0.dp) (windowHeight * .54f * (16f / 9f)).coerceAtLeast(300.dp) else 960.dp
+            val frameWidth = when {
+                episodes.size < 2 -> minOf(maxWidth, heightLimit)
+                wide -> minOf(maxWidth * .74f, heightLimit)
+                else -> minOf(maxWidth * .91f, heightLimit)
+            }
+            val editorialWidth = if (wide) maxOf(frameWidth, maxWidth * .66f) else maxWidth
             val strip: @Composable (Modifier) -> Unit = { modifier ->
                 if (episodes.size > 1) EpisodeFilmstrip(
                     episodes, index, work, part, viewing, busy, !wide, model, decodeImage, modifier, ::navigate,
@@ -429,7 +425,6 @@ private fun EpisodeFilmstrip(
     val watched = remember(viewing, part.id) {
         viewing?.units.orEmpty().filter { it.installmentId == part.id && it.isPlayed }.mapNotNull { it.episodeId }.toSet()
     }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val edge = if (compact) 12.dp else 20.dp
     val cardWidth = if (compact) 88.dp else 114.dp
     val inset = with(LocalDensity.current) { edge.roundToPx() }
@@ -468,24 +463,11 @@ private fun EpisodeFilmstrip(
         }
         LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
-                .pointerInput(list, rtl) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        if (down.type != PointerType.Mouse) return@awaitEachGesture
-                        val direction = if (rtl) 1f else -1f
-                        val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                            change.consume()
-                            list.dispatchRawDelta(over * direction)
-                        } ?: return@awaitEachGesture
-                        horizontalDrag(drag.id) { change ->
-                            list.dispatchRawDelta((change.position.x - change.previousPosition.x) * direction)
-                            change.consume()
-                        }
-                    }
-                }
+                .shelfMouseDrag(list)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
+                    val rtl = layoutDirection == LayoutDirection.Rtl
                     val fade = edge.toPx().coerceAtMost(size.width / 2)
                     if (fade > 0f) {
                         if (if (rtl) list.canScrollForward else list.canScrollBackward) {

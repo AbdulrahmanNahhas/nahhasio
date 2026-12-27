@@ -89,12 +89,8 @@ internal fun HomeHero(
     val light = !design.settings.dark
     val inlineControls = layout.width < 850.dp
     val bottomInset = if (layout.narrow || layout.short) 18.dp else 32.dp
-    val artHeight = when {
-        layout.short -> 350.dp
-        layout.narrow -> 500.dp
-        layout.wide -> 750.dp
-        else -> 600.dp
-    }
+    val artHeight = layout.homeHeroHeight
+    val artworkWidth = layout.heroArtworkWidth()
     Box(Modifier.fillMaxWidth().heightIn(min = artHeight).hoverable(interaction)
         .onPreviewKeyEvent {
             if (items.size < 2 || it.type != KeyEventType.KeyDown) false
@@ -108,7 +104,7 @@ internal fun HomeHero(
         Crossfade(work, Modifier.matchParentSize(),
             animationSpec = tween(if (reducedMotion) 0 else 320), label = "Featured artwork") { feature ->
             Box(Modifier.fillMaxSize()) {
-                CatalogArtwork(feature.banner ?: feature.poster, if (layout.narrow) 640 else 1280,
+                CatalogArtwork(feature.banner ?: feature.poster, artworkWidth,
                     Modifier.matchParentSize(), model, decodeImage, rounded = false)
                 if (!layout.narrow) Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
                     0f to Color.Transparent, .43f to bg.copy(alpha = .14f), 1f to bg.copy(alpha = .84f),

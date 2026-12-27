@@ -8,6 +8,8 @@ import io.nahhasio.client.ui.ViewerIcon
 import io.nahhasio.client.ui.viewerButtonMotion
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -31,6 +33,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -92,7 +96,7 @@ internal fun ViewerShelf(
                         }
                     }
                 }
-            }.platformShelfWheel { step ->
+            }.shelfMouseDrag(list).platformShelfWheel { step ->
                 overlay?.active != true &&
                     list.dispatchRawDelta(horizontalShelfDelta(step, 0f, shift = false, rtl = rtl) * wheelStep) != 0f
             }.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
@@ -109,6 +113,40 @@ internal fun ViewerShelf(
                 }
             }, content = content,
         )
+    }
+}
+
+@Composable
+internal fun Modifier.shelfMouseDrag(list: androidx.compose.foundation.lazy.LazyListState): Modifier {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val overlay = LocalCardOverlay.current
+    return pointerInput(list, rtl, overlay) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed || overlay?.active == true ||
+                (!list.canScrollBackward && !list.canScrollForward)
+            ) return@awaitEachGesture
+
+            var dragging = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed || !event.buttons.isPrimaryPressed) {
+                    if (dragging) change.consume()
+                    break
+                }
+                if (change.isConsumed || overlay?.active == true) break
+                val delta = if (dragging) change.position - change.previousPosition else change.position - down.position
+                if (!dragging) {
+                    if (abs(delta.y) > viewConfiguration.touchSlop && abs(delta.y) >= abs(delta.x)) break
+                    if (abs(delta.x) <= viewConfiguration.touchSlop) continue
+                    dragging = true
+                }
+                val scroll = if (rtl) delta.x else -delta.x
+                list.dispatchRawDelta(scroll)
+                change.consume()
+            }
+        }
     }
 }
 
