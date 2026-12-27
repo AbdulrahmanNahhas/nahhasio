@@ -1,6 +1,7 @@
 # Nahhasio 0.2.0 feature and technology inventory
 
-This records the released GTK baseline. For the active app and host direction see [project ownership](overview.md#product-ownership).
+Historical reference for the released GTK baseline. For the active app, start with the
+[0.5.0 Compose release](../releases/0.5.0.md) and [roadmap](roadmap.md).
 
 [Documentation index](../README.md) · [Current behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) ·
 [Release policy](roadmap.md) ·
@@ -67,11 +68,9 @@ inspection, supported actions and tested recovery.
 | Tooling and delivery   | Cargo, Node 24 and pnpm 12, Nix/devenv, Playwright/Chromium, Vitest, Rust and PostgreSQL integration tests, GitHub Actions, Flatpak, Fedora Atomic and rootless Podman.                  |
 | Planned Android        | Shared Kotlin Multiplatform and Compose, generated Kotlin OpenAPI and Media3 ExoPlayer. Phone first, with TV separately accepted.                                                        |
 
-The [Compose project](../../apps/client/README.md) is a Linux development preview, not the
-installed replacement. It includes verified library connections, inline email sign-in,
-server-backed Home and Browse, Work and episode navigation, watched marking, and local,
-linked and catalog torrent playback through libmpv. See the
-[migration checkpoint](compose-migration.md#progress-checkpoint) for tested scope and cutover gaps.
+The [Compose project](../../apps/client/README.md) was a development preview when this inventory
+was written. It became the Linux client in [0.5.0](../releases/0.5.0.md). Use the
+[Compose feature baseline](compose-migration.md#linux-feature-baseline) for the active viewer.
 
 See [Rust workspace](../../Cargo.toml), [UI dependencies](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/package.json),
 [development environment](../../devenv.nix), [architecture](../desktop/architecture.md), and

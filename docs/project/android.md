@@ -3,15 +3,10 @@
 [Release policy](roadmap.md) · [Viewer and shared UI](viewer-plan.md) ·
 [Client architecture](../desktop/architecture.md)
 
-The original 0.2.1 and 0.2.5 labels identify internal checkpoints. Phone and TV release only
-after their own acceptance and do not block Linux cutover.
+The opt-in Android host shares the Compose viewer. Phone release requires assembly, sign-in and
+playback on hardware. TV follows with its own acceptance. Neither gates Linux releases.
 
-## Start in 0.2.1
-
-Compile the shared KMP connection slice for Android in 0.2.1 with a separate application host.
-Use the same generated contract and shared UI as Linux, then test Android trust and Media3 on
-their own fixtures. Preserve separate phone, TV, and desktop acceptance.
-[Compose foundations](compose-migration.md#021-foundation-and-playback-proof)
+## Assemble the phone host
 
 The Gradle workspace now includes `:androidApp` and the shared Android library target when
 `-Pnahhasio.android=true` is set. Use JDK 21 and Gradle from the Compose profile, with an
@@ -39,7 +34,8 @@ Start with a phone client for the family server over LAN. Reuse the Arabic RTL C
 viewer and the generated Kotlin OpenAPI contract for sign-in, browsing, search, work and episode details, and
 watch progress. Reuse the account-backed Home and library experience where the supported API
 provides it. Reuse the [family access rules](account-access-plan.md) through the shared API.
-Keep administration out of Compose. GTK/React retains it until the [admin website](catalog-admin-plan.md#admin-website-cutover) is accepted. Verify private remote access separately from LAN acceptance.
+The phone starts as a viewer. Administration uses the [existing server operations and desktop
+tools](catalog-admin-plan.md#admin-website-cutover). Private remote access has a separate gate.
 
 - Use an Android Compose host with the shared screen models and navigation. Keep playback,
   credentials, file access and TLS trust in platform adapters. Verify LAN HTTPS trust and keep
@@ -50,7 +46,7 @@ Keep administration out of Compose. GTK/React retains it until the [admin websit
   alternate audio, and progress sync with representative family-library formats. Enable permitted
   direct HTTPS and HLS sources as they pass those checks. Evaluate trailer and other embeds
   separately because behavior depends on the provider and device.
-- Treat Android TV as an optional target for 0.2.5. Use Compose for TV for surfaces that need
+- Treat Android TV as a separate target after phone acceptance. Use Compose for TV for surfaces that need
   TV-specific focus and interaction. Verify launcher entry, D-pad navigation,
   Center and Back, focus restoration after dialogs and playback, and legibility from a sofa.
   Test with a physical remote on TV hardware. Ship the phone APK first if TV acceptance still

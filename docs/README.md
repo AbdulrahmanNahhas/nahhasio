@@ -1,16 +1,25 @@
 # Nahhasio documentation
 
-| Need                                                  | Start here                                                                                                                                                                                                                                    |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Build and run locally                                 | [Development](development/getting-started.md)                                                                                                                                                                                                 |
-| Track work, decisions or migration                    | [Private Beads tracker](development/tracker.md) · [Migration boundaries](project/compose-migration.md)                                                                                                                                        |
-| Verify a change                                       | [Test commands](development/testing.md)                                                                                                                                                                                                       |
-| Change Compose UI or inspect the app                  | [Component map](desktop/compose-ui.md) · [Hot Reload](development/compose-hot-reload.md)                                                                                                                                                      |
-| Understand playback or legacy compatibility           | [Compose player](desktop/player-production.md) · [Released GTK behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) · [0.2.0 baseline](project/current-product.md) |
-| Change schema, review catalog records or recover data | [Database](catalog/database.md) · [Migration baseline](catalog/migration-baseline.md) · [Runbook](operations/runbook.md)                                                                                                                      |
-| Build a release or operate an installed host          | [Deployment](operations/deployment.md) · [Installed evidence](operations/family-server.md) · [Release history](releases/README.md)                                                                                                            |
-| Clarify product rules                                 | [Product ownership](project/overview.md) · [Android](project/android.md)                                                                                                                                                                      |
+## Project and releases
 
-Keep stable commands and technical contracts in their owning guide; keep active tasks and
-handoffs in Beads. Historical verification is evidence for its recorded build and environment.
-Run `devenv shell -- python3 tools/docs/check_docs.py` and `git diff --check` after Markdown edits.
+- [Roadmap](project/roadmap.md): current release, immediate work, and delivery order.
+- [Desktop follow-up](project/desktop-follow-up.md): changes since 0.5.0 and the Linux review checklist.
+- [Project guide](project/overview.md): product decisions, architecture boundaries, and catalog rules.
+- [Release history](releases/README.md): versioned changes, upgrade requirements, and links to artifacts.
+- [Private tracker](development/tracker.md): tasks, dependencies, decisions, and verification records.
+
+## Development
+
+- [Get started](development/getting-started.md) · [Test commands](development/testing.md)
+- [Compose components](desktop/compose-ui.md) · [Hot Reload](development/compose-hot-reload.md)
+- [Desktop player](desktop/player-production.md) · [Compose migration](project/compose-migration.md)
+- [Android and TV](project/android.md) · [Historical GTK 0.2.0 baseline](project/current-product.md)
+
+## Catalog and operations
+
+- [Catalog schema](catalog/database.md) · [Migration baseline](catalog/migration-baseline.md) · [Catalog operator](operations/catalog-operator.md)
+- [Deployment](operations/deployment.md) · [Recovery runbook](operations/runbook.md) · [Dated family-host handoff](operations/family-server.md)
+
+Keep commands and enduring technical decisions in their owning guide. Use Beads for task status
+and new evidence. For Markdown changes, run `devenv shell -- python3 tools/docs/check_docs.py` and
+`git diff --check`.

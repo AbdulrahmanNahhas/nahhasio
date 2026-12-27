@@ -1,7 +1,9 @@
 # Nahhasio Compose client
 
 This Gradle project contains the shared Kotlin Multiplatform client, the Linux desktop entry
-point, and an opt-in [Android app host](../../docs/project/android.md#start-in-021).
+point, and an opt-in [Android app host](../../docs/project/android.md#assemble-the-phone-host).
+Install the published Linux app using the [Flatpak guide](../../packaging/flatpak/README.md#install-and-update).
+The [desktop follow-up](../../docs/project/desktop-follow-up.md) lists changes after 0.5.0.
 The library picker can test, save, reopen, switch and remove connections. It uses the generated
 [OpenAPI](../../packages/api-contract/openapi.json) model, Ktor, kotlinx.serialization, and an
 Arabic RTL Compose screen backed by ViewModel and StateFlow.
@@ -69,14 +71,18 @@ prefix is omitted from disk. Kotlin `package` declarations stay fully qualified,
 controls remain in `kotlin/ui/`. Gradle still separates common, JVM-shared, desktop, Android,
 and test sources. Generated contract files keep the generator's own package layout.
 
-## Linux viewer preview
+## Linux accounts and viewer
 
-Sign-in verifies the saved library UUID again before sending credentials. Linux development builds
-with Secret Service and `secret-tool` can opt in to one remembered session per enrolled library.
-Passwords are never stored. If secure storage is unavailable, sign in without remembering the
-session. The test Flatpak still needs an accepted sandbox credential-store binding.
-Comprehensive administration currently uses the Rust API and operator CLI. Contextual
-Artwork Studio remains in Compose. See [product ownership](../../docs/project/overview.md#product-ownership).
+Sign-in verifies the saved library UUID again before sending credentials. Linux uses Secret
+Service through `secret-tool` to remember opted-in accounts; it stores session credentials
+rather than passwords. The development build can resume the only saved account or show a chooser
+for several accounts. If secure storage is unavailable, sign in without remembering the session.
+Verify the chooser and legacy credential handling in the packaged build before release.
+
+Administrators can use the development build's Catalog workspace and Configure Work for reviewed
+work edits, artwork, and media imports against a matching server. Settings owns accounts,
+providers, devices and server health; Downloads shows server jobs. The Rust API and operator
+CLI provide the underlying operations. See [product ownership](../../docs/project/overview.md#product-ownership).
 
 Home shows featured works, recent releases, personalized viewing and episode shelves,
 recommendations and upcoming releases. Continue Watching includes films and episodes.
@@ -146,9 +152,8 @@ seconds. Keyboard focus, scrubbing and interruptions keep controls available. Dr
 over the video; choosing another torrent source releases the old server lease before starting
 one for the selection. Space pauses or resumes, the arrow keys seek when the controls aren't
 focused, F11 toggles fullscreen, and Escape dismisses an open drawer before leaving fullscreen.
-The Compose preview does not install a native player when
-started with plain Gradle `run`. Hardware decoding, provider embeds and release packaging remain
-separate work.
+Plain Gradle `run` does not stage the native player. Use the playback launcher or Flatpak. The
+[renderer guide](../../docs/desktop/player-production.md) tracks integrated GPU and hardware checks.
 
 The main Watch action uses the episode or film’s saved position, next unwatched episode, or
 first episode of a new season. It plays an available device or home file, or opens
@@ -211,6 +216,8 @@ but does not register media or configure providers. New local catalogs start wit
 works; the disposable test runner still creates its own fixtures.
 On Niri, the Gradle launch configures AWT for the non-reparenting XWayland bridge so the
 Compose surface follows window resizes and fullscreen. This does not change the desktop session.
+The current Compose/Skiko window uses XWayland. On Shadow, JetBrains Runtime's native Wayland
+toolkit initialized, but Skiko failed to lock the window drawing surface, so it is not enabled.
 
 ### Visual review
 

@@ -1,11 +1,12 @@
 # Compose migration
 
-Linux first; Android phone and physical TV have separate gates. The 0.2.1–0.2.5
-labels are internal checkpoints. The next public Linux target is 0.5.0.
+Compose replaced GTK on Linux in [0.5.0](../releases/0.5.0.md). Use the
+[desktop follow-up](desktop-follow-up.md) for what changed after release and the
+[roadmap](roadmap.md) for delivery order. Android phone and physical TV have separate gates.
 Use [Beads](../development/tracker.md) for what is ready, blocked, or awaiting a product
 decision. See the [released GTK feature baseline](current-product.md) for parity.
 
-## Current implementation and verification
+## Linux feature baseline
 
 Compose has sign-in, Home, Browse and facets, Global Search, Work and episodes, Calendar, Planets,
 Studios, People and Awards. The online personal workspace includes favorites, collection summaries,
@@ -16,22 +17,24 @@ files, and preview and enqueue an administrator-reviewed YouTube import. Themes/
 and Work/Watch discussion are wired. See Beads for installed and real-catalog acceptance.
 
 Linux has a software libmpv path and Rust-owned torrent leases, with online revisioned progress.
-A side-by-side test Flatpak exists; signed upgrade, rollback and installed playback acceptance are
-separate. Android has an opt-in host without Media3 playback.
+The signed production Flatpak and the side-by-side test package have separate app IDs. Installed
+playback, upgrade, and rollback need evidence on the target device. Android has an opt-in host
+without Media3 playback.
 See [viewer commands](../../apps/client/README.md) and [verification](../development/testing.md).
 
 ## Contextual desktop editors
 
-Artwork Studio is approved for contextual admin artwork work. The tree also has People,
-Studio and Planet metadata/membership operations; the standing scope decision is tracked in
-`nah-scope`. The Rust transaction checks authority and revision. Rehearse migrations 0003 and
-0004 on disposable restores, including pre-existing assignments, before any schema rollout.
+Artwork Studio is approved for contextual artwork. The post-release desktop editor adds reviewed
+work editing, media import and catalog queues. People, Studio and Planet metadata/membership
+operations are also in source. The scope decision is tracked in `nah-scope`. The Rust transaction
+checks authorization and revision. See the [0.5.0 upgrade requirements](../releases/0.5.0.md) for
+migrations 0003 and 0004 and how they affect existing assignments.
 
 ## Progress checkpoint
 
 The former dated checkpoint log remains at
-\`git show 70eaaae:docs/project/compose-migration.md\`. Development UI acceptance on Shadow
-did not establish an integrated GPU renderer, an installed Flatpak, Android, or complete parity.
+`git show 70eaaae:docs/project/compose-migration.md`. See [verification](../development/testing.md)
+for the difference between development checks and installed acceptance.
 
 ### Adaptive navigation direction
 
@@ -128,7 +131,7 @@ Use disposable data for mutation verification and distinguish this from installe
 ## 0.2.1 foundation and playback proof
 
 See [Compose checks](../development/testing.md#compose-and-server-contract-gates),
-[the renderer guide](../desktop/player-production.md) and [Android assembly](android.md#start-in-021).
+[the renderer guide](../desktop/player-production.md) and [Android assembly](android.md#assemble-the-phone-host).
 Current acceptance and blockers are in Beads.
 
 ## Accepted desktop UI and next work

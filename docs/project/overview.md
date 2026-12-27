@@ -8,7 +8,8 @@ This guide owns product decisions. See [Deployment](../operations/deployment.md)
 ## Product ownership
 
 Compose is the Arabic-first Nahhasio app on Linux, with separate Android and TV acceptance.
-It owns viewer journeys and contextual Artwork Studio. The previous GTK/React app and static
+It owns viewer journeys and contextual Artwork Studio. The [desktop follow-up](desktop-follow-up.md)
+records broader catalog tools and their pending acceptance. The previous GTK/React app and static
 site are retired from active source. Published versions remain available for recovery.
 
 Native NixOS hosting is the next deployment target: run the Rust API and media worker as native
@@ -100,5 +101,5 @@ migrates or seeds; schema and PostgreSQL major upgrades are explicit maintenance
 - [Testing](../development/testing.md): isolated checks and acceptance limits.
 - [Operations](../operations/runbook.md): runtime configuration, trust and recovery.
 - [Deployment](../operations/deployment.md): hosting sequence and remaining acceptance.
-- [Current product inventory](current-product.md): features in the published 0.2.0 baseline.
+- [Historical GTK inventory](current-product.md): features in the published 0.2.0 baseline.
 - [Roadmap and release policy](roadmap.md): delivery order and tracker entry points.

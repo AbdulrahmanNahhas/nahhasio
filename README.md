@@ -52,7 +52,9 @@ Compose and libmpv on Linux, Rust/Axum on the server, and PostgreSQL for catalog
 ## Installation
 
 See the [development guide](docs/development/getting-started.md#runbuild) to run Compose now.
-For published releases, see the [installation and recovery guides](docs/operations/deployment.md).
+The latest published Linux build is [0.5.0 on the alpha channel](https://github.com/AbdulrahmanNahhas/nahhasio/releases/tag/nahhasio-v0.5.0).
+See [Flatpak installation](packaging/flatpak/README.md) and [server deployment and recovery](docs/operations/deployment.md).
+For work in development, see the [roadmap](docs/project/roadmap.md).
 
 ## Build from source
 

@@ -1,21 +1,17 @@
 # Viewer and shared UI plan
 
-[Release policy](roadmap.md) · [Current client behavior](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) ·
+[Roadmap](roadmap.md) · [Compose viewer guide](../../apps/client/README.md) ·
 [Design rules](../desktop/design-rules.md) · [Client architecture](../desktop/architecture.md)
 
-The examples from Nuvio suggest three changes worth testing in Nahhasio's own visual language.
-Navigation can change density, browsing can lead straight into a named shelf, and poster actions
-can appear when a person pauses on a card. Keep the Arabic type, semantic colors, artwork emphasis,
-and useful hierarchy of the current app.
+This plan describes viewer ideas and acceptance criteria. For implemented desktop behavior and
+the current review pass, see the [Compose baseline](compose-migration.md#linux-feature-baseline)
+and [desktop checklist](desktop-follow-up.md#review-checklist).
 
 ## Shared UI
 
-The [Compose migration](compose-migration.md) owns new client UI work. The current React UI SDK
-components remain references for reviewed behavior and support work in the existing Linux client.
-Build the new navigation, posters and responsive layouts as Nahhasio Compose components.
-
-For fixes in the active GTK client, use the installed UI SDK reference and [existing wrappers](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/components/ui-sdk). In Compose, carry over
-reviewed gesture and focus behavior, Arabic typography, artwork layout and visual tokens.
+Build navigation, posters and responsive layouts with [Nahhasio Compose components](../desktop/compose-ui.md).
+The [retired GTK client](current-product.md) is a reference for reviewed gestures, focus behavior,
+Arabic typography, artwork layout and visual tokens.
 
 Start with the repeated patterns that make changes expensive today.
 
@@ -26,9 +22,6 @@ Start with the repeated patterns that make changes expensive today.
 | Responsive overlay and action list          | Preview actions, filters, episode details, provider matching, and review. Keep dialog and drawer focus behavior consistent.                                          |
 | Page header, results and status             | Viewer directories and admin workspaces. Include empty, pending, partial, unavailable, and recovery states where meaningful.                                         |
 
-Use the existing [components](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/components),
-[Home shelves](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/home), and [catalog views](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/catalog)
-as behavior references when porting features.
 Use one interaction implementation per pattern after its callers agree on semantics. Keep route
 data, permission checks, and business actions with the feature that owns them.
 
