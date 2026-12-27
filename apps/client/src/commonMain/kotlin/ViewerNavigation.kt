@@ -116,7 +116,8 @@ internal fun ViewerNavigation(
             NavButton(viewer.ifBlank { "الحساب" }, ViewerGlyph.Account, account, { account = !account },
                 rail = !bottom, labels = labels, avatar = true)
             ViewerAccountMenu(account, viewer, { account = false }, openPage,
-                logout = { account = false; model.logout() })
+                logout = { account = false; model.logout() },
+                switchAccount = (model::switchAccount).takeIf { model.canRememberSession })
         }
     }
     if (bottom) {
@@ -128,6 +129,7 @@ internal fun ViewerNavigation(
             logout = { account = false; model.logout() },
             haze = haze,
             keyboardNavigation = keyboardNavigation,
+            switchAccount = (model::switchAccount).takeIf { model.canRememberSession },
         )
     } else {
         CompositionLocalProvider(LocalViewerKeyboardNavigation provides keyboardNavigation) {
@@ -167,7 +169,7 @@ internal fun ViewerNavigation(
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun ViewerAccountMenu(
     open: Boolean, viewer: String, dismiss: () -> Unit, openPage: (ViewerDestination) -> Unit, logout: () -> Unit,
-    compact: Boolean = false,
+    compact: Boolean = false, switchAccount: (() -> Unit)? = null,
 ) {
     if (!open) return
     val design = Design.current
@@ -197,6 +199,10 @@ internal fun ViewerAccountMenu(
                 AccountAction(page.label, page.glyph, { openPage(page) })
             }
             ViewerDivider(Modifier.padding(vertical = 5.dp), color = p.line.copy(alpha = .46f))
+            if (switchAccount != null) AccountAction("تبديل الحساب", ViewerGlyph.Account, {
+                dismiss()
+                switchAccount()
+            })
             AccountAction("تسجيل الخروج", ViewerGlyph.Logout, logout, destructive = true)
         }
     }

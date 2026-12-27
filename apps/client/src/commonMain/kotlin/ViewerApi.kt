@@ -100,6 +100,7 @@ internal enum class ViewerError(val message: String) {
     ArtworkLookupRejected("رفض الخادم طلب صور الحلقات. تحقّق من معرّف TMDB وترقيم الموسم والحلقات."),
     LogoutFailed("انتهت الجلسة على هذا الجهاز، وتعذّر تأكيد إنهائها على الخادم."),
     SecureStoreUnavailable("تعذّر الوصول إلى مخزن بيانات الاعتماد. يمكنك تسجيل الدخول دون تذكّر الجلسة."),
+    RememberedAccountsFull("بلغت الحد الأقصى للحسابات المحفوظة. أزل حسابًا أو سجّل الدخول دون حفظه."),
     RememberedExpired("هذه الجلسة المحفوظة لم تعد صالحة. سجّل الدخول مرة أخرى."),
     OfflineExpired("انتهت صلاحية النسخة المحفوظة. اتصل بالخادم للتحقّق من الوصول."),
     OfflineLimit("بلغ التخزين المحلي حدّه لهذا العمل أو الحساب."),
@@ -216,7 +217,8 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         }
         accessToken = reply.token
         if (installationId != null) {
-            val credential = RememberedSession(reply.user.accountId, installationId, reply.token, reply.renewalToken.orEmpty())
+            val credential = RememberedSession(reply.user.accountId, installationId, reply.token, reply.renewalToken.orEmpty(),
+                reply.user.name.filterNot(Char::isISOControl).take(48).ifBlank { null })
             if (!credential.isValid()) throw ViewerException(ViewerError.InvalidResponse)
             expiresAt = Instant.parse(reply.expiresAt)
             retainCredential?.invoke(credential)

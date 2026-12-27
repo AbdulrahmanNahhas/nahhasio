@@ -64,10 +64,12 @@ internal class ViewerViewModel(
     private val deviceCheckpoint = Mutex()
     private val player = ViewerPlaybackLifetime()
 
-    fun openLibrary(library: SavedLibrary) {
+    fun openLibrary(library: SavedLibrary) = resetToLibrary(library, autoSignIn = canRememberSession)
+
+    private fun resetToLibrary(library: SavedLibrary, autoSignIn: Boolean = false) {
         cancelRequest()
         clearSession()
-        mutableState.value = ViewerState(library = library)
+        mutableState.value = ViewerState(library = library, autoSignIn = autoSignIn)
     }
 
     fun changeLibrary() {
@@ -111,22 +113,85 @@ internal class ViewerViewModel(
         }
     }
 
-    suspend fun hasRememberedSession(library: SavedLibrary): Boolean = try {
-        rememberedSessions?.read(library) != null
-    } catch (_: ViewerException) {
-        false
+    suspend fun openRememberedLibrary(library: SavedLibrary): Boolean {
+        val store = rememberedSessions ?: return false
+        if (!canRememberSession || library.serverId == null || state.value.library != null) return false
+        val accounts = try {
+            readRememberedAccounts(library, store)
+        } catch (_: ViewerException) {
+            return false
+        }
+        if (accounts.isEmpty() || state.value.library != null) return false
+        mutableState.value = ViewerState(library = library, rememberedAccounts = accounts, autoSignIn = true)
+        return true
     }
 
-    fun resumeRemembered() {
+    fun loadRememberedAccounts() {
+        val library = state.value.library ?: return
+        val store = rememberedSessions ?: return
+        if (state.value.busy || state.value.rememberedAccounts != null) return
+        val previousError = state.value.error
+        runRequest {
+            try {
+                updateRememberedAccounts(library, store)
+                if (previousError != null) mutableState.update { it.copy(error = previousError) }
+            } catch (failure: ViewerException) {
+                mutableState.update { it.copy(rememberedAccounts = emptyList(), autoSignIn = false) }
+                throw failure
+            }
+        }
+    }
+
+    private suspend fun readRememberedAccounts(library: SavedLibrary, store: RememberedSessions) =
+        store.list(library).map { RememberedAccount(it.accountId, it.displayName) }
+
+    private suspend fun updateRememberedAccounts(library: SavedLibrary, store: RememberedSessions) {
+        val accounts = readRememberedAccounts(library, store)
+        mutableState.update { it.copy(rememberedAccounts = accounts) }
+    }
+
+    fun tryAutomaticSignIn() {
+        val current = state.value
+        val accounts = current.rememberedAccounts ?: return
+        if (current.busy || !current.autoSignIn || current.choosingLibrary || current.viewerName != null) return
+        mutableState.update { it.copy(autoSignIn = false) }
+        accounts.singleOrNull()?.let { resumeRemembered(it.id) }
+    }
+
+    fun switchAccount() {
+        val library = state.value.library ?: return
+        if (state.value.busy || session == null || !canRememberSession) return
+        resetToLibrary(library)
+    }
+
+    fun forgetRememberedAccount(accountId: String) {
+        val library = state.value.library ?: return
+        val store = rememberedSessions ?: return
+        if (state.value.busy || state.value.viewerName != null) return
+        runRequest {
+            store.remove(library, accountId)
+            updateRememberedAccounts(library, store)
+        }
+    }
+
+    fun reconnectRemembered() {
+        state.value.viewerAccountId?.let(::resumeRemembered)
+    }
+
+    fun resumeRemembered(accountId: String) {
         val library = state.value.library ?: return
         val store = rememberedSessions ?: return
         if (state.value.busy || state.value.choosingLibrary || api != null) return
-        authenticate(library, onConnectionError = { openDisconnected(library, store) }) { transport ->
-            val credential = store.read(library) ?: throw ViewerException(ViewerError.RememberedExpired)
+        authenticate(library, onConnectionError = { openDisconnected(library, store, accountId) }) { transport ->
+            val credential = store.list(library).firstOrNull { it.accountId == accountId }
+                ?: throw ViewerException(ViewerError.RememberedExpired)
             try {
                 transport.renew(credential) { store.write(library, it) }
             } catch (failure: ViewerException) {
-                if (failure.reason == ViewerError.RememberedExpired) store.remove(library)
+                if (failure.reason == ViewerError.RememberedExpired) {
+                    store.remove(library, accountId)
+                    updateRememberedAccounts(library, store)
+                }
                 throw failure
             }
         }
@@ -288,10 +353,10 @@ internal class ViewerViewModel(
         ViewerAccountScope(server.lowercase(), account.lowercase())
     }
 
-    private suspend fun openDisconnected(library: SavedLibrary, credentialStore: RememberedSessions): Boolean {
+    private suspend fun openDisconnected(library: SavedLibrary, credentialStore: RememberedSessions, accountId: String): Boolean {
         val store = offlineLibrary ?: return false
         val server = library.serverId?.takeIf(::isServerId) ?: return false
-        val account = credentialStore.read(library)?.takeIf { it.isValid() }?.accountId ?: return false
+        val account = credentialStore.list(library).firstOrNull { it.accountId == accountId && it.isValid() }?.accountId ?: return false
         val scope = ViewerAccountScope(server.lowercase(), account.lowercase())
         val available = store.list(scope).filter { it.availableOffline }
         val downloads = deviceDownloadStore?.list(scope).orEmpty().filter { it.availableOffline }
@@ -304,7 +369,7 @@ internal class ViewerViewModel(
 
     fun leaveOffline() {
         val current = state.value
-        if (current.offlineOnly) openLibrary(checkNotNull(current.library))
+        if (current.offlineOnly) resetToLibrary(checkNotNull(current.library))
     }
 
     fun refreshDeviceSaved() {
@@ -2534,7 +2599,7 @@ internal class ViewerViewModel(
             val store = rememberedSessions
             if (store != null && library != null && accountId != null) {
                 try {
-                    if (store.read(library)?.accountId.equals(accountId, ignoreCase = true)) store.remove(library)
+                    store.remove(library, accountId)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

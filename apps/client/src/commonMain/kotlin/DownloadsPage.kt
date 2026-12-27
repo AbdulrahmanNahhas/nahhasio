@@ -74,7 +74,7 @@ internal fun DownloadWorkspace(
                                 change = model::navigate)
                         }
                         if (state.offlineOnly) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            WorkButton("إعادة الاتصال", ViewerGlyph.Server, model::resumeRemembered, enabled = !state.busy)
+                            WorkButton("إعادة الاتصال", ViewerGlyph.Server, model::reconnectRemembered, enabled = !state.busy)
                             WorkButton("الأعمال المحفوظة", ViewerGlyph.Bookmark, { model.navigate(ViewerDestination.DeviceSaved) })
                             WorkButton("إغلاق مكتبة الجهاز", ViewerGlyph.Back, model::leaveOffline, enabled = !state.busy)
                         }
@@ -226,7 +226,7 @@ private fun DownloadRecord(
     val actions: @Composable () -> Unit = {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically) {
-            if (needsConnection) WorkButton("إعادة الاتصال", ViewerGlyph.Server, model::resumeRemembered, enabled = !state.busy)
+            if (needsConnection) WorkButton("إعادة الاتصال", ViewerGlyph.Server, model::reconnectRemembered, enabled = !state.busy)
             else WorkButton("شاهد من الجهاز", ViewerGlyph.Play, { model.openDeviceDownload(record) }, enabled = !state.busy, primary = true)
             if (model.downloadStoragePath(record) != null) ViewerTooltip("مسار الملف") {
                 WorkIconButton("مسار الملف", ViewerGlyph.Info, showPath)

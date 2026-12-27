@@ -43,6 +43,8 @@ internal data class ViewerState(
     val offlineNotice: String? = null,
     val serverInfo: io.nahhasio.client.api.model.ServerInfo? = null,
     val viewerName: String? = null,
+    val rememberedAccounts: List<RememberedAccount>? = null,
+    val autoSignIn: Boolean = false,
     val viewerIsAdmin: Boolean = false,
     val viewerAccountId: String? = null,
     val browse: BrowseState = BrowseState(),

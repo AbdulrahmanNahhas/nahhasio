@@ -68,7 +68,7 @@ internal fun DeviceSavedPage(
                     SavedWorkHeader(saved, state, model, layout, decodeImage)
                 }
                 if (state.offlineOnly) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WorkButton("إعادة الاتصال", ViewerGlyph.Server, model::resumeRemembered, enabled = !state.busy)
+                    WorkButton("إعادة الاتصال", ViewerGlyph.Server, model::reconnectRemembered, enabled = !state.busy)
                     WorkButton("التنزيلات", ViewerGlyph.Download, { model.navigate(ViewerDestination.Downloads) })
                     WorkButton("إغلاق مكتبة الجهاز", ViewerGlyph.Back, model::leaveOffline, enabled = !state.busy)
                 }

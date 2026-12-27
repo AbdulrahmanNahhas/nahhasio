@@ -43,9 +43,11 @@ class DesktopViewerServerTest {
         val workId = "97100000-0000-4000-8000-000000000001"
         var credentials: RememberedSession? = null
         val keyring = object : RememberedSessions {
-            override suspend fun read(library: SavedLibrary) = credentials
+            override suspend fun list(library: SavedLibrary) = listOfNotNull(credentials)
             override suspend fun write(library: SavedLibrary, credential: RememberedSession) { credentials = credential }
-            override suspend fun remove(library: SavedLibrary) { credentials = null }
+            override suspend fun remove(library: SavedLibrary, accountId: String) {
+                if (credentials?.accountId == accountId) credentials = null
+            }
         }
         val online = withContext(Dispatchers.Main) {
             ViewerViewModel(::openDesktopHttpClient, keyring, { UUID.randomUUID().toString() }, offline).apply {
@@ -64,7 +66,7 @@ class DesktopViewerServerTest {
                 ViewerViewModel({ _, _ -> HttpClient(MockEngine { throw java.io.IOException("fixture disconnected") }) },
                     keyring, { UUID.randomUUID().toString() }, offline).apply {
                     openLibrary(library)
-                    resumeRemembered()
+                    resumeRemembered(credential.accountId)
                 }
             }
             assertTrue(disconnected.idle().offlineOnly)
@@ -75,10 +77,11 @@ class DesktopViewerServerTest {
             withContext(Dispatchers.Main) { disconnected.leaveOffline() }
             val restarted = withContext(Dispatchers.Main) {
                 ViewerViewModel(::openDesktopHttpClient, keyring, { UUID.randomUUID().toString() }, offline).apply {
-                    openLibrary(library)
-                    resumeRemembered()
+                    assertTrue(openRememberedLibrary(library))
                 }
             }
+            assertNull(restarted.idle().error)
+            withContext(Dispatchers.Main) { restarted.tryAutomaticSignIn() }
             assertNull(restarted.idle().error)
             assertEquals(credential.accountId, restarted.state.value.viewerAccountId)
             assertTrue(assertNotNull(credentials).renewalToken != credential.renewalToken)

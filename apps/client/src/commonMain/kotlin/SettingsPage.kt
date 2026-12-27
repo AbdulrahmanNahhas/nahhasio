@@ -66,6 +66,8 @@ internal fun SettingsPage(
     val content: @Composable () -> Unit = {
         if (leaf == null) {
             ViewerPageHeading("عام", "حسابك، ومظهر التطبيق، والاتصال بالمكتبة.", ViewerGlyph.Settings)
+            if (state.viewerIsAdmin) WorkButton("إدارة الفهرس", ViewerGlyph.Browse,
+                { model.navigate(ViewerDestination.Admin) })
             SettingsColumns(
                 main = {
                     SettingsAccount(state, model, decodeImage, passwordOpen, onPassword = {
@@ -197,6 +199,8 @@ private fun SettingsAccount(
             WorkButton("الملف الشخصي", ViewerGlyph.Account, { model.navigate(ViewerDestination.Profile) }, compact = true)
             WorkButton("كلمة المرور", ViewerGlyph.Lock, onPassword, enabled = !state.busy, compact = true)
         }
+        if (model.canRememberSession) DesignAction("تبديل الحساب", model::switchAccount, tone = ActionTone.Outline,
+            size = ActionSize.Small, icon = ViewerGlyph.Account, enabled = !state.busy)
         DesignAction("تسجيل الخروج", onSignOut, tone = ActionTone.Ghost,
             size = ActionSize.Small, icon = ViewerGlyph.Back, enabled = !state.busy)
         if (!passwordOpen && (state.error != null || state.busy)) AccountStatus(state, model::refreshOwnProfile)

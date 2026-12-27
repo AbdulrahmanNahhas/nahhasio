@@ -448,8 +448,16 @@ private fun SignIn(
     var password by remember(library.origin) { mutableStateOf("") }
     var showPassword by remember(library.origin) { mutableStateOf(false) }
     var rememberSession by remember(library.origin) { mutableStateOf(false) }
-    val hasRememberedSession by produceState(false, library, state.busy) {
-        if (!state.busy && model.canRememberSession) value = model.hasRememberedSession(library)
+    var passwordMode by remember(library) { mutableStateOf(false) }
+    val accounts = state.rememberedAccounts
+    LaunchedEffect(library, accounts, state.busy, state.autoSignIn) {
+        if (!model.canRememberSession || state.busy) return@LaunchedEffect
+        if (accounts == null) model.loadRememberedAccounts()
+        else if (!passwordMode && state.autoSignIn) model.tryAutomaticSignIn()
+    }
+    if (model.canRememberSession && !passwordMode && (accounts == null || accounts.isNotEmpty())) {
+        RememberedAccountPicker(state, library, brand, model, accounts, addAccount = { passwordMode = true })
+        return
     }
     val canSubmit = !state.busy && email.isNotBlank() && password.isNotEmpty()
     val submit = {
@@ -496,6 +504,8 @@ private fun SignIn(
         )
         if (model.canRememberSession) {
             DesignCheck("تذكّر الحساب على هذا الجهاز", rememberSession, { rememberSession = it }, enabled = !state.busy)
+            if (rememberSession) Text("إذا كان هذا هو الحساب الوحيد المحفوظ، فسيُفتح تلقائيًا على هذا الجهاز.",
+                color = p.muted, style = MaterialTheme.typography.bodySmall)
         }
         state.error?.let {
             Text(it.message, Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
@@ -506,9 +516,9 @@ private fun SignIn(
             Modifier.fillMaxWidth(), size = ActionSize.Large,
             enabled = canSubmit, loading = state.busy, icon = ViewerGlyph.Forward,
         )
-        if (hasRememberedSession) {
-            DesignAction("متابعة بالحساب المحفوظ", model::resumeRemembered, Modifier.fillMaxWidth(),
-                tone = ActionTone.Outline, icon = ViewerGlyph.Account, enabled = !state.busy)
+        if (!accounts.isNullOrEmpty()) {
+            DesignAction("العودة إلى الحسابات المحفوظة", { passwordMode = false }, Modifier.fillMaxWidth(),
+                tone = ActionTone.Outline, icon = ViewerGlyph.Back, enabled = !state.busy)
         }
         ViewerDivider(color = p.line)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -532,7 +542,7 @@ private fun SignIn(
                 .padding(start = 20.dp, end = 20.dp, top = 60.dp, bottom = if (layout.short) 18.dp else 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            DesignPanel(Modifier.widthIn(max = 520.dp).fillMaxWidth(), content = form)
+            DesignPanel(Modifier.widthIn(max = if (layout.wide) 620.dp else 520.dp).fillMaxWidth(), content = form)
         }
         LibraryAccessThemeButton(Modifier.align(Alignment.TopStart).padding(12.dp))
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -130,6 +131,18 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
         val state by viewer.state.collectAsState()
         val connection = viewModel {
             ConnectionViewModel(::serverOrigin, ::probeDesktopServer, DesktopLibraryStore(desktopLibraryDirectory()))
+        }
+        val enrollment by connection.state.collectAsState()
+        var checkedStartupAccount by remember { mutableStateOf(false) }
+        LaunchedEffect(enrollment, state.library, local) {
+            if (checkedStartupAccount || state.library != null || local != null || enrollment.busy) return@LaunchedEffect
+            val libraries = enrollment.libraries ?: return@LaunchedEffect
+            if (enrollment.adding || enrollment.storageError) return@LaunchedEffect
+            val selected = libraries.servers.firstOrNull { it.origin == libraries.selected }
+            if (selected != null && enrollment.result !is ProbeResult.IdentityChanged) {
+                viewer.openRememberedLibrary(selected)
+            }
+            checkedStartupAccount = true
         }
         SideEffect {
             windowViewer = viewer
