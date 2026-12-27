@@ -843,6 +843,17 @@
     "required": ["json"],
     "additionalProperties": false
   },
+  "workImport": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "provider": { "type": "string", "enum": ["tmdb", "imdb", "anilist", "mal"] },
+      "id": { "type": "string", "pattern": "^(tt[0-9]{7,10}|[1-9][0-9]{0,9})$" },
+      "kind": { "type": "string", "enum": ["movie", "tv"] }
+    },
+    "required": ["provider", "id", "kind"],
+    "additionalProperties": false
+  },
   "parse": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

@@ -747,6 +747,27 @@ fn changes(before: &Value, after: &Value, path: &str, output: &mut Vec<Value>) {
     }
     output.push(json!({"path":path,"before":before,"after":after}));
 }
+async fn reject_duplicate(c: &mut PgConnection, patch: &Value) -> Result<()> {
+    let found = rows(c, "select to_jsonb(t.id) from titles t where
+        (lower(btrim(t.canonical_title))=lower(btrim($1->>'canonicalTitle'))
+         and (t.release_year is null or $1->>'releaseYear' is null or t.release_year::text=$1->>'releaseYear'))
+        or t.imdb_id=$1->>'imdbId' or t.anilist_id::text=$1->>'anilistId' or t.mal_id::text=$1->>'malId'
+        or (t.tmdb_id::text=$1->>'tmdbId' and (
+            $1->'installments'->0->>'kind' is null
+            or not exists(select 1 from installments i where i.title_id=t.id)
+            or exists(select 1 from installments i where i.title_id=t.id and
+                (i.kind='movie')=($1->'installments'->0->>'kind'='movie'))))
+        or exists(select 1 from external_identities x where x.title_id=t.id and x.external_id=case lower(btrim(x.provider))
+            when 'imdb' then $1->>'imdbId' when 'anilist' then $1->>'anilistId' when 'mal' then $1->>'malId'
+            when 'myanimelist' then $1->>'malId' end) limit 1", patch.clone()).await?;
+    if !found.is_empty() {
+        return Err(Error::Conflict(
+            "يوجد عمل مطابق في الفهرس. راجع العنوان أو المعرّفات قبل الإضافة.".into(),
+        ));
+    }
+    Ok(())
+}
+
 async fn review(
     c: &mut PgConnection,
     operation: &str,
@@ -762,6 +783,7 @@ async fn review(
         if patch.get("id").is_some() {
             return Err(invalid("New work must not supply an ID"));
         }
+        reject_duplicate(c, &patch).await?;
         patch["id"] = uuid(c).await?;
         structure(c, &mut patch, &json!({})).await?;
         plans.push(json!({"id":patch["id"],"create":true,"revision":"","patch":patch}));
@@ -899,7 +921,15 @@ pub(super) async fn execute(
             // Only the exact reviewed result counts as a replay; later edits still conflict.
             let mut already_saved = !records.is_empty();
             for record in records {
-                if record["create"] == true {
+                if record["create"] == true
+                    && rows(
+                        c,
+                        "select to_jsonb(id) from titles where id=($1->>'id')::uuid",
+                        record.clone(),
+                    )
+                    .await?
+                    .is_empty()
+                {
                     already_saved = false;
                     break;
                 }
@@ -909,7 +939,9 @@ pub(super) async fn execute(
                 }
             }
             if already_saved {
-                return Ok(json!({"saved":records.len(),"createdId":null}));
+                return Ok(
+                    json!({"saved":records.len(),"createdId":records.iter().find(|r|r["create"]==true).map(|r|r["id"].clone())}),
+                );
             }
             for record in records {
                 if record["create"] == true {
@@ -923,6 +955,7 @@ pub(super) async fn execute(
                     {
                         return Err(Error::Conflict("Work already saved".into()));
                     }
+                    reject_duplicate(c, &record["patch"]).await?;
                 } else if fingerprint(&export(c, text(record, "id")).await?) != record["revision"] {
                     return Err(Error::Conflict(
                         "تغيّر أحد الأعمال بعد المراجعة. لم تُحفظ أي تغييرات؛ أعد المراجعة.".into(),

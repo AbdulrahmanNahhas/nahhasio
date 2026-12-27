@@ -491,25 +491,63 @@ async fn season(input: &Value) -> Result<Value> {
     } else {
         named
     };
-    let selected = if let Some(group) = input.get("groupId") {
-        array(&listing["results"])
+    if let Some(group) = input.get("groupId") {
+        let selected = array(&listing["results"])
             .iter()
-            .find(|g| g["id"] == *group)
-    } else if candidates.len() == 1 {
-        Some(candidates[0])
-    } else if candidates.len() > 1 {
-        return Err(invalid(
-            "Multiple TMDB episode groups; select a group explicitly",
-        ));
-    } else {
-        None
-    };
-    let Some(selected) = selected else {
-        if input.get("groupId").is_some() {
-            return Err(invalid("Episode group does not belong to this series"));
+            .find(|entry| entry["id"] == *group)
+            .ok_or_else(|| invalid("Episode group does not belong to this series"))?;
+        return grouped_season(selected, season).await;
+    }
+
+    // TMDB may list several groups with different names or specials but the same source
+    // coordinates for this season. Resolve those without guessing between different episodes.
+    if candidates.len() > 6 {
+        return Err(ambiguous_season());
+    }
+    let mut tasks = tokio::task::JoinSet::new();
+    for (index, group) in candidates.into_iter().enumerate() {
+        let (group, season) = (group.clone(), season.clone());
+        tasks.spawn(async move {
+            grouped_season(&group, &season)
+                .await
+                .map(|row| (index, row))
+        });
+    }
+    let mut matches = Vec::new();
+    while let Some(task) = tasks.join_next().await {
+        let (index, row) = task.map_err(|_| invalid("TMDB episode group request failed"))??;
+        if !array(&row).is_empty() {
+            matches.push((index, row));
         }
+    }
+    matches.sort_by_key(|(index, _)| *index);
+    choose_grouped_season(matches.into_iter().map(|(_, row)| row))
+}
+
+fn ambiguous_season() -> crate::Error {
+    invalid("Multiple TMDB episode groups; select a group explicitly")
+}
+
+fn choose_grouped_season(mut matches: impl Iterator<Item = Value>) -> Result<Value> {
+    let Some(first) = matches.next() else {
         return Ok(Value::Null);
     };
+    for other in matches {
+        let (first, other) = (array(&first), array(&other));
+        if first.len() != other.len()
+            || first.iter().zip(other).any(|(a, b)| {
+                ["number", "sourceSeason", "sourceEpisode"]
+                    .iter()
+                    .any(|key| !a[*key].is_number() || a[*key] != b[*key])
+            })
+        {
+            return Err(ambiguous_season());
+        }
+    }
+    Ok(first)
+}
+
+async fn grouped_season(selected: &Value, season: &Value) -> Result<Value> {
     let group = text(selected, "id");
     if group.is_empty()
         || !group
@@ -545,8 +583,171 @@ async fn season(input: &Value) -> Result<Value> {
 fn episode(e: &Value, number: Value, season: Value, source: Value, label: String) -> Value {
     json!({"number":number,"title":e["name"].as_str().map(str::trim).filter(|s|!s.is_empty()),"summary":text(e,"overview").trim(),"releaseDate":e["air_date"].as_str().filter(|s|!s.is_empty()),"runtimeMinutes":e["runtime"],"stillUrl":image_url(&e["still_path"],"original"),"sourceSeason":season,"sourceEpisode":source,"sourceLabel":label})
 }
+async fn work_import(input: &Value) -> Result<Value> {
+    let source = text(input, "provider");
+    let id = text(input, "id");
+    let kind = text(input, "kind");
+    let mut document = json!({});
+    if matches!(source, "anilist" | "mal") {
+        let id = id
+            .parse::<i32>()
+            .ok()
+            .filter(|id| *id > 0)
+            .ok_or_else(|| invalid("Invalid animation identifier"))?;
+        let argument = if source == "mal" { "idMal" } else { "id" };
+        let query = format!(
+            "query($id:Int){{Media({argument}:$id,type:ANIME){{id idMal isAdult title{{english romaji native}} startDate{{year month day}} duration format status episodes genres}}}}"
+        );
+        let body = json(
+            client()?
+                .post("https://graphql.anilist.co")
+                .json(&json!({"query":query,"variables":{"id":id}}))
+                .send()
+                .await
+                .map_err(|_| invalid("AniList request failed"))?,
+        )
+        .await?;
+        let data = &body["data"]["Media"];
+        if data.is_null() || data["isAdult"] == true {
+            return Err(invalid("No eligible animation record was returned"));
+        }
+        let title = ["english", "romaji", "native"]
+            .iter()
+            .find_map(|key| {
+                data["title"][key]
+                    .as_str()
+                    .filter(|name| !name.trim().is_empty())
+            })
+            .ok_or_else(|| invalid("Provider returned no title"))?;
+        let date = &data["startDate"];
+        let release_date = match (
+            date["year"].as_u64(),
+            date["month"].as_u64(),
+            date["day"].as_u64(),
+        ) {
+            (Some(year), Some(month), Some(day)) => json!(format!("{year:04}-{month:02}-{day:02}")),
+            _ => Value::Null,
+        };
+        let release_kind = if data["format"] == "MOVIE" {
+            "movie"
+        } else {
+            "season"
+        };
+        let status = match text(data, "status") {
+            "FINISHED" => "completed",
+            "RELEASING" => "airing",
+            "NOT_YET_RELEASED" => "announced",
+            _ => "unknown",
+        };
+        document = json!({"canonicalTitle":title,"format":"animated","anilistId":data["id"],"malId":data["idMal"],"releaseYear":date["year"],
+            "installments":[{"kind":release_kind,"title":title,"status":status,"releaseDate":release_date,"runtimeMinutes":data["duration"]}]});
+        if release_kind == "season" {
+            document["episodeCount"] = data["episodes"].clone();
+        }
+        return Ok(json!({"document":document,"genres":data["genres"],"sourceLanguage":null}));
+    }
+    let id = if source == "imdb" {
+        if !id.starts_with("tt") {
+            return Err(invalid("Invalid IMDb identifier"));
+        }
+        let matches = tmdb(
+            &format!("/find/{id}"),
+            &[("external_source", "imdb_id".into())],
+        )
+        .await?;
+        let rows = array(
+            &matches[if kind == "movie" {
+                "movie_results"
+            } else {
+                "tv_results"
+            }],
+        );
+        if rows.len() != 1 {
+            return Err(invalid("No unambiguous IMDb match was returned"));
+        }
+        document["imdbId"] = json!(id);
+        rows[0]["id"].as_u64()
+    } else {
+        id.parse::<u32>().ok().map(u64::from).filter(|id| *id > 0)
+    }
+    .ok_or_else(|| invalid("Invalid TMDB identifier"))?;
+    let path = format!("/{kind}/{id}");
+    let english_parameters = [
+        ("language", "en-US".into()),
+        ("append_to_response", "external_ids".into()),
+    ];
+    let arabic_parameters = [("language", "ar".into())];
+    let (main, arabic) = tokio::join!(
+        tmdb(&path, &english_parameters),
+        tmdb(&path, &arabic_parameters)
+    );
+    let main = main?;
+    let arabic = arabic.unwrap_or(Value::Null);
+    if main.is_null() || main["adult"] == true {
+        return Err(invalid("No eligible TMDB record was returned"));
+    }
+    let movie = kind == "movie";
+    let key = if movie { "title" } else { "name" };
+    let title = main[key]
+        .as_str()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| invalid("Provider returned no title"))?;
+    let arabic_title = text(&arabic, key);
+    let summary_ar = text(&arabic, "overview");
+    let has_arabic = |text: &str| {
+        text.chars()
+            .any(|ch| ('\u{0600}'..='\u{06ff}').contains(&ch))
+    };
+    let date = main[if movie {
+        "release_date"
+    } else {
+        "first_air_date"
+    }]
+    .as_str()
+    .filter(|date| !date.is_empty());
+    let genres: Vec<&str> = array(&main["genres"])
+        .iter()
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    let animated = array(&main["genres"]).iter().any(|row| row["id"] == 16);
+    let status = match text(&main, "status") {
+        "Released" | "Ended" => "completed",
+        "Returning Series" => "airing",
+        "Planned" | "In Production" | "Post Production" => "announced",
+        _ => "unknown",
+    };
+    document["tmdbId"] = json!(id);
+    if document["imdbId"].is_null() {
+        document["imdbId"] = main["external_ids"]["imdb_id"].clone();
+    }
+    document["canonicalTitle"] = json!(title);
+    document["titleAr"] = json!(has_arabic(arabic_title).then_some(arabic_title));
+    document["summary"] = json!(if has_arabic(summary_ar) {
+        summary_ar
+    } else {
+        text(&main, "overview")
+    });
+    document["format"] = json!(if animated { "animated" } else { "live-action" });
+    document["releaseYear"] = json!(
+        date.and_then(|date| date.get(..4))
+            .and_then(|year| year.parse::<u16>().ok())
+    );
+    document["installments"] = json!([{"kind":if movie {"movie"} else {"season"},"title":title,
+        "releaseDate":date,"runtimeMinutes":if movie {main["runtime"].clone()} else {Value::Null},"status":status}]);
+    if !movie {
+        document["episodeCount"] = array(&main["seasons"])
+            .iter()
+            .find(|row| row["season_number"] == 1)
+            .map_or(Value::Null, |row| row["episode_count"].clone());
+    }
+    Ok(
+        json!({"document":document,"genres":genres,"sourceLanguage":if has_arabic(summary_ar) { "ar" } else { "en" }}),
+    )
+}
+
 pub(super) async fn execute(operation: &str, input: &Value) -> Result<Value> {
     match operation {
+        "workImport" => work_import(input).await,
         "search" => {
             let kind = input["kind"].as_str().unwrap_or("animated-movie");
             let mut warnings = vec![];
@@ -692,6 +893,21 @@ pub async fn test_provider(provider: crate::provider_config::Provider) -> &'stat
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn equivalent_groups_are_resolved_without_choosing_a_conflicting_mapping() {
+        let italian =
+            json!([{"number":1,"sourceSeason":1,"sourceEpisode":25,"sourceLabel":"Italian Parts"}]);
+        let seasons =
+            json!([{"number":1,"sourceSeason":1,"sourceEpisode":25,"sourceLabel":"Seasons"}]);
+        let different =
+            json!([{"number":1,"sourceSeason":1,"sourceEpisode":9,"sourceLabel":"Story Arcs"}]);
+        assert_eq!(
+            choose_grouped_season([seasons.clone(), italian].into_iter()).unwrap(),
+            seasons
+        );
+        assert!(choose_grouped_season([seasons, different].into_iter()).is_err());
+    }
+
     #[test]
     fn artwork_urls_reject_credentials_ports_and_other_hosts() {
         for value in [

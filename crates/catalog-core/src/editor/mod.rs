@@ -25,7 +25,7 @@ pub fn handles(operation: &str) -> bool {
         )
         || matches!(
             operation,
-            "ingest" | "upload" | "preview" | "search" | "season" | "episodeImages"
+            "ingest" | "upload" | "preview" | "workImport" | "search" | "season" | "episodeImages"
         )
         || operation.starts_with("entity")
         || matches!(
@@ -165,7 +165,10 @@ pub async fn execute(
         assets::execute(connection, operation, &data, actor).await
     } else if matches!(operation, "ingest" | "upload" | "preview") {
         storage::execute(connection, operation, &data, actor).await
-    } else if matches!(operation, "search" | "season" | "episodeImages") {
+    } else if matches!(
+        operation,
+        "workImport" | "search" | "season" | "episodeImages"
+    ) {
         providers::execute(operation, &data).await
     } else if operation.starts_with("entity") {
         entities::execute(connection, operation, &data, actor, secret).await

@@ -136,6 +136,11 @@ export const rpcInputs = {
   }),
   save: z.strictObject({ ticket: z.string().max(8000000) }),
   create: z.strictObject({ json: z.string().max(4000000) }),
+  workImport: z.strictObject({
+    provider: z.enum(["tmdb", "imdb", "anilist", "mal"]),
+    id: z.string().regex(/^(tt[0-9]{7,10}|[1-9][0-9]{0,9})$/),
+    kind: z.enum(["movie", "tv"]),
+  }),
   parse: z.strictObject({ json: z.string().max(4000000) }),
   links: z.strictObject({ workId: z.string().uuid(), episodeId: z.string().uuid() }),
   refs: z.strictObject({
@@ -218,6 +223,11 @@ export const rpcResults = {
   review: reviewSchema,
   save: z.object({ saved: z.number(), createdId: z.string().nullable() }),
   create: reviewSchema,
+  workImport: z.object({
+    document: jsonRow,
+    genres: z.array(z.string()),
+    sourceLanguage: z.string().nullable(),
+  }),
   parse: workDocument,
   links: z.array(z.object({ table: z.string(), count: z.number() })),
   refs: z.object({ rows: z.array(jsonRow), offset: z.number(), total: z.number() }),
