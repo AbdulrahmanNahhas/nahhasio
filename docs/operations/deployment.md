@@ -2,10 +2,10 @@
 
 [Documentation index](../README.md) · [Operations](runbook.md) · [Installed host handoff](family-server.md)
 
-Use the four phases below as the delivery sequence. The dated 0.1.0 entries are historical;
-use Operations and the installed host handoff for later evidence. The original hosting checkpoint
-excluded player/provider verification and the later direct-media work. A source change or release
-artifact alone does not establish runtime acceptance or authorize a live change.
+Start with the [release-specific upgrade notes](../releases/README.md), then use the phases below
+for the host procedure. [0.5.0](../releases/0.5.0.md) uses the explicit staged schema upgrade from
+0.2.0. Use the [runbook](runbook.md) for recovery and the [dated host handoff](family-server.md)
+for installed evidence. The older checkpoints below record only their dated environments.
 
 ## Historical 0.1.0 release preparation
 

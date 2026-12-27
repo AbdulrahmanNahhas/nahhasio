@@ -3,7 +3,7 @@
 Use [Compose Hot Reload](compose-hot-reload.md) for read-only visual review against the local
 catalog and disposable fixtures for writes. Report source, fixture and installed acceptance separately.
 
-## Ordinary checks
+## Quick checks
 
 ```sh
 devenv shell -- pnpm check
@@ -12,6 +12,10 @@ devenv shell -- cargo test --workspace --locked
 devenv shell -- cargo test --locked -p media-transfer --features http
 devenv shell -- python3 tools/docs/check_docs.py
 ```
+
+The recursive pnpm suite includes PostgreSQL schema integration tests. Run it against a disposable
+database with the migrations and test seed applied, as in [CI](../../.github/workflows/ci.yml).
+Use the isolated runners below for server and editor writes.
 
 ## Rust CLI and migration acceptance
 
@@ -110,8 +114,7 @@ import request replay/conflict, real FFmpeg probing/import, source removal after
 interrupted restore, trash/purge accounting, resumable upload offsets/hash verification,
 expired-job cleanup with no runnable work, and administrator revocation. It also checks subtitle HEAD/ranges, companion lifecycle and external
 track registration, plus reviewed replacement of a current file with a verified alternative.
-Browser media cases live in `admin-server.spec.ts`; explicit batch-device confirmation is in
-`work-page.spec.ts`. Use the independent fixture port during interactive UI review.
+For interactive catalog and media checks, use the [desktop review checklist](../project/desktop-follow-up.md#review-checklist).
 
 ## Disposable host recovery rehearsal
 
@@ -127,12 +130,6 @@ and restore/rollback code execute for real. This is not installed Podman/Fedora 
 `python3 -m unittest discover -s packaging/release -p 'test_*.py'` covers signed host-tool selection,
 fixed backup policy validation, interrupted timer reconciliation, migration confirmation and recovery
 journal decisions; PostgreSQL cases skip unless the dedicated runner supplies its isolated root.
-`cargo test --locked -p nahhasio-linux subtitle_attachments` checks retained subtitle reload and
-replacement, original-file preservation, missing bytes, interrupted unpublished files and unsafe
-selection rejection without changing real client state.
-
-Production browser fixtures now build into `apps/linux/ui/.playwright-build/<port>/`, independently
-of `ui/dist` used by Flatpak packaging. Parallel package builds cannot delete the preview's assets.
-Fixture screenshot switches are disabled; review and capture the real local catalog instead.
-Runtime assertions remain enabled without images.
-The signing CI runs real GPG-verified application/AppStream pulls for both Alpha and RC branches.
+The [release trust CI job](../../.github/workflows/ci.yml) tests real GPG-verified application and
+AppStream pulls for both Alpha and RC. For installed-client verification, use the
+[Flatpak guide](../../packaging/flatpak/README.md#verification-boundary).
