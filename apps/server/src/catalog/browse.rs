@@ -24,7 +24,95 @@ pub(super) struct Filters {
     require_banner_and_logo: bool,
     #[serde(default)]
     minimum_scores: MinimumScores,
+    editor_issue: Option<EditorIssue>,
+    editor_workflow: Option<EditorWorkflow>,
 }
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum EditorIssue {
+    ExternalIds,
+    Tmdb,
+    Imdb,
+    ArabicTitle,
+    Summary,
+    Genres,
+    Tags,
+    Poster,
+    Banner,
+    Logo,
+    Stills,
+    Unlinked,
+    MissingFiles,
+    UnreadableFiles,
+}
+
+impl EditorIssue {
+    fn condition(self) -> &'static str {
+        match self {
+            Self::ExternalIds => {
+                "t.tmdb_id is null and t.imdb_id is null and t.anilist_id is null and t.mal_id is null and not exists(select 1 from external_identities x where x.title_id=t.id) and not exists(select 1 from installments p where p.title_id=t.id and (p.tmdb_id is not null or p.imdb_id is not null or p.anilist_id is not null or p.mal_id is not null or exists(select 1 from external_identities x where x.installment_id=p.id)))"
+            }
+            Self::Tmdb => {
+                "t.tmdb_id is null and not exists(select 1 from external_identities x where x.title_id=t.id and x.installment_id is null and lower(btrim(x.provider))='tmdb')"
+            }
+            Self::Imdb => {
+                "t.imdb_id is null and not exists(select 1 from external_identities x where x.title_id=t.id and x.installment_id is null and lower(btrim(x.provider))='imdb')"
+            }
+            Self::ArabicTitle => "nullif(btrim(t.title_ar),'') is null",
+            Self::Summary => "nullif(btrim(t.summary),'') is null",
+            Self::Genres => "not exists(select 1 from title_genres x where x.title_id=t.id)",
+            Self::Tags => "not exists(select 1 from title_tags x where x.title_id=t.id)",
+            Self::Poster => {
+                "not exists(select 1 from media_asset_assignments m where m.title_id=t.id and m.role='poster' and m.is_primary)"
+            }
+            Self::Banner => {
+                "not exists(select 1 from media_asset_assignments m where m.title_id=t.id and m.role='banner' and m.is_primary)"
+            }
+            Self::Logo => {
+                "not exists(select 1 from media_asset_assignments m where m.title_id=t.id and m.role='logo' and m.is_primary)"
+            }
+            Self::Stills => {
+                "exists(select 1 from installments p join episodes e on e.installment_id=p.id where p.title_id=t.id and not exists(select 1 from media_asset_assignments m where m.episode_id=e.id and m.role='still' and m.is_primary))"
+            }
+            Self::Unlinked => "exists(
+                select 1 from installments p where p.title_id=t.id and (
+                    (p.kind<>'season' and not exists(
+                        select 1 from media_files f where f.installment_id=p.id and f.episode_id is null
+                        and not f.probe_metadata ? 'trash' and not f.probe_metadata ? 'purgedAt'
+                    )) or exists(
+                        select 1 from episodes e where e.installment_id=p.id and not exists(
+                            select 1 from media_files f where f.episode_id=e.id
+                            and not f.probe_metadata ? 'trash' and not f.probe_metadata ? 'purgedAt'
+                        )
+                    )
+                )
+            )",
+            Self::MissingFiles => "exists(
+                select 1 from media_files f left join episodes e on e.id=f.episode_id
+                join installments p on p.id=coalesce(f.installment_id,e.installment_id)
+                where p.title_id=t.id and f.availability='missing'
+                and not f.probe_metadata ? 'trash' and not f.probe_metadata ? 'purgedAt'
+            )",
+            Self::UnreadableFiles => "exists(
+                select 1 from media_files f left join episodes e on e.id=f.episode_id
+                join installments p on p.id=coalesce(f.installment_id,e.installment_id)
+                where p.title_id=t.id and f.availability='unreadable'
+                and not f.probe_metadata ? 'trash' and not f.probe_metadata ? 'purgedAt'
+            )",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EditorWorkflow {
+    Draft,
+    InReview,
+    Approved,
+    Published,
+    Archived,
+}
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct MinimumScores {
@@ -250,7 +338,18 @@ enum Projection {
     Facets,
 }
 
-fn base(is_admin: bool, projection: Projection) -> String {
+fn base(
+    is_admin: bool,
+    projection: Projection,
+    editor_issue: Option<EditorIssue>,
+    filter_workflow: bool,
+) -> String {
+    let issue = editor_issue.map_or("true", EditorIssue::condition);
+    let workflow = if filter_workflow {
+        "t.workflow_status::text=($4->>'editorWorkflow')"
+    } else {
+        "true"
+    };
     let columns = match projection {
         Projection::Page => page_columns(),
         Projection::Facets => String::new(),
@@ -271,7 +370,7 @@ cross join lateral (select {counts} from ({units}) units
 left join account_playback_states ps on ps.account_id=(select a.id from accounts a where a.auth_user_id=$1 and a.status='active')
 and ps.installment_id=units.installment_id and ps.episode_id is not distinct from units.episode_id) tracking
 cross join lateral (select {watch_state} watch_state) watch
-where ($2='works' or i.id is not null) and ($3='all' or t.is_private=($3='private')) and ({is_admin} or t.workflow_status in ('draft','published'))"#,
+where ($2='works' or i.id is not null) and ($3='all' or t.is_private=($3='private')) and ({is_admin} or t.workflow_status in ('draft','published')) and ({issue}) and ({workflow})"#,
         work_score = queries::work_score(),
         score = queries::SCORE_VALUE,
         units = tracking::units("t.id", "i.id"),
@@ -335,6 +434,17 @@ pub(super) async fn browse(
     Query(input): Query<Input>,
 ) -> ApiResult<impl IntoResponse> {
     let (page, size, view, privacy, order, filters) = input.validated()?;
+    if filters.editor_issue.is_some() || filters.editor_workflow.is_some() {
+        if !user.is_admin {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Catalog editor access required",
+            ));
+        }
+        if view != "works" {
+            return Err(invalid());
+        }
+    }
     // Older strict clients cannot decode an additional field in this projection.
     let include_banner = super::prefers(&headers, "include=installment-banner");
     let installment_artwork = if include_banner {
@@ -378,7 +488,12 @@ pub(super) async fn browse(
     };
     let query = format!(
         "with base as ({base}), filtered as (select * from base cross join lateral ({search_rank}) matched where {condition}), expanded as ({expanded}), group_counts as (select {group_key} key,count(*) count,min({group_rank}) rank from expanded group by {group_key}), page as (select entry || jsonb_build_object('groupKey',{group_key},'contributionRoles',coalesce((select jsonb_agg(jsonb_build_object('entityId',entity_id,'value',role_slug,'label',role_label) order by role_label,role_slug,entity_id) from (select distinct c.entity_id entity_id,r.slug role_slug,coalesce(nullif(r.label_ar,''),r.label_en,r.slug) role_label from contributions c join roles r on r.id=c.role_id where c.title_id=expanded.id) work_roles),'[]'::jsonb)){installment_artwork}{matched_alias} entry,row_number() over(order by {order}) ord from expanded order by {order} limit $8 offset $9) select jsonb_build_object('items',coalesce((select jsonb_agg(entry order by ord) from page),'[]'::jsonb),'total',(select count(*) from expanded),'groups',coalesce((select jsonb_agg(jsonb_build_object('key',key,'count',count) order by rank nulls last,key) from group_counts),'[]'::jsonb),'page',$10::bigint,'pageSize',$8::bigint)",
-        base = base(user.is_admin, Projection::Page),
+        base = base(
+            user.is_admin,
+            Projection::Page,
+            filters.editor_issue,
+            filters.editor_workflow.is_some()
+        ),
         search_rank = search_rank(),
         condition = condition()
     );
@@ -441,7 +556,7 @@ fn options_sql(
     include_entity_created_at: bool,
     include_description: bool,
 ) -> String {
-    let base = base(is_admin, Projection::Facets);
+    let base = base(is_admin, Projection::Facets, None, false);
     let groups=facets().iter().map(|(key,label,_)|format!("select '{key}' key,'{label}' label,value,count(*)::bigint count from base cross join lateral jsonb_array_elements_text(facts->'{key}') v(value) group by value")).collect::<Vec<_>>().join(" union all ");
     let labels = r#"case
 when key in ('genres','tones','tags','countries') then coalesce((
@@ -499,7 +614,10 @@ pub(super) async fn options(
     Query(input): Query<Input>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let (_, _, view, privacy, _, _) = input.validated()?;
+    let (_, _, view, privacy, _, filters) = input.validated()?;
+    if filters.editor_issue.is_some() || filters.editor_workflow.is_some() {
+        return Err(invalid());
+    }
     let query = options_sql(
         user.is_admin,
         input.sort.as_deref() == Some("added-desc"),
