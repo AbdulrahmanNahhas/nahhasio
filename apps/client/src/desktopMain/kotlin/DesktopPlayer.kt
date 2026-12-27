@@ -277,6 +277,8 @@ internal fun DesktopPlayer(
                     var lastReported = Double.NaN
                     var reportedEnd = false
                     var trackSampleAt = System.nanoTime()
+                    var lastPosition = 0.0
+                    var timeWithoutVideo = 0.0
                     while (isActive) {
                         val size = desktopSoftwareFrameSize(viewport)
                         val (next, sample) = withContext(Dispatchers.IO) {
@@ -321,10 +323,17 @@ internal fun DesktopPlayer(
                             if (resumePosition > 0) NativeProof.seek(native, resumePosition)
                             pendingResume = false
                         }
-                        if (sample.ended && !reportedEnd && sample.duration > 0) {
+                        if (next != null) bitmap = next
+                        if (bitmap == null) {
+                            val step = sample.position - lastPosition
+                            if (!sample.buffering && step in 0.0..2.0) timeWithoutVideo += step
+                            if (timeWithoutVideo >= 6.0 || sample.ended) throw ViewerException(ViewerError.VideoFrameMissing)
+                        }
+                        lastPosition = sample.position
+                        if (bitmap != null && sample.ended && !reportedEnd && sample.duration > 0) {
                             reportPosition(sample.duration, sample.duration)
                             reportedEnd = true
-                        } else if (!sample.ended && !pendingResume && sample.duration > 0 && sample.position >= resumePosition - 0.5) {
+                        } else if (bitmap != null && !sample.ended && !pendingResume && sample.duration > 0 && sample.position >= resumePosition - 0.5) {
                             reportedEnd = false
                             resumePosition = 0.0
                             if (lastReported.isNaN() || kotlin.math.abs(lastReported - sample.position) >= 1.0) {
@@ -332,7 +341,6 @@ internal fun DesktopPlayer(
                                 reportPosition(sample.position, sample.duration)
                             }
                         }
-                        if (next != null) bitmap = next
                         delay(12)
                     }
                 } finally {

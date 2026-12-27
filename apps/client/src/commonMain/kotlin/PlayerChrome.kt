@@ -537,6 +537,7 @@ internal fun PlayerChrome(
             AnimatedVisibility((!locked || error != null) && panel == null && !bufferingVideo && (error != null || !ready || reconnecting),
                 modifier = Modifier.align(Alignment.Center), enter = fadeIn(tween(260)), exit = fadeOut(tween(200))) {
                 val heading = when {
+                    error == ViewerError.VideoFrameMissing -> "لم تظهر صورة الفيديو"
                     error == ViewerError.DecoderFailed -> "تعذّر فك ترميز الفيديو"
                     error == ViewerError.TorrentBufferTimeout -> "توقّف وصول أجزاء التورنت"
                     error != null -> "تعذّر التشغيل"

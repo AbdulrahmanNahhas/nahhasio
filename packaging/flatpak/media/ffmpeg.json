@@ -12,6 +12,7 @@
     "--enable-shared",
     "--disable-static",
     "--enable-gnutls",
+    "--enable-libdav1d",
     "--enable-gpl",
     "--disable-doc",
     "--disable-programs",
