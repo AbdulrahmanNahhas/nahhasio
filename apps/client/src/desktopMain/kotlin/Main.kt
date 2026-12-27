@@ -39,9 +39,14 @@ import java.awt.FileDialog
 import java.awt.Dialog
 import java.awt.KeyboardFocusManager
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
@@ -178,6 +183,14 @@ private fun runClient(reviewLibrary: SavedLibrary? = null) = application {
                         ViewerScreen(
                             state, viewer, brand, ::decodeDesktopImage,
                             onStudioVisibility = { studioVisible = it },
+                            pickVideo = { complete ->
+                                val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+                                val dialog = if (owner is Dialog) FileDialog(owner, "اختر ملف فيديو", FileDialog.LOAD)
+                                    else FileDialog(window, "اختر ملف فيديو", FileDialog.LOAD)
+                                val file = try { dialog.isVisible = true; dialog.files.firstOrNull() }
+                                finally { dialog.dispose() }
+                                complete(file?.toPath()?.let(::desktopVideoSource))
+                            },
                             pickArtwork = { complete ->
                                 val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
                                 val picker = if (owner is Dialog) FileDialog(owner, "اختر صورة", FileDialog.LOAD)
@@ -326,3 +339,40 @@ private fun decodeStudioDesktopImage(bytes: ByteArray): ImageBitmap? = runCatchi
         }
     }
 }.getOrNull()
+
+private fun desktopVideoSource(path: Path): DesktopVideoSource {
+    val size = runCatching { Files.size(path) }.getOrDefault(0)
+    return DesktopVideoSource(path.fileName.toString(), size, {
+        withContext(Dispatchers.IO) {
+            if (!Files.isRegularFile(path) || size !in 1..(100L * 1024 * 1024 * 1024)) error("اختر ملف فيديو صالحًا بحجم لا يتجاوز 100 GiB.")
+            try {
+                val digest = MessageDigest.getInstance("SHA-256")
+                Files.newInputStream(path).use { stream ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+                if (Files.size(path) != size) error("تغيّر الملف بعد اختياره.")
+                HexFormat.of().formatHex(digest.digest())
+            } catch (_: IOException) {
+                error("تعذّرت قراءة الملف المختار.")
+            }
+        }
+    }, { offset, count ->
+        withContext(Dispatchers.IO) {
+            try {
+                RandomAccessFile(path.toFile(), "r").use { file ->
+                    if (file.length() != size) error("تغيّر الملف بعد اختياره.")
+                    file.seek(offset)
+                    ByteArray(count).also { file.readFully(it) }
+                }
+            } catch (_: IOException) {
+                error("تعذّرت قراءة الملف المختار.")
+            }
+        }
+    })
+}

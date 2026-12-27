@@ -368,9 +368,16 @@ private fun EpisodeEditorial(
                     Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy, active = watched)
             }
             if (openSources != null) WorkButton("تغيير مصدر المشاهدة", ViewerGlyph.Layers, openSources, enabled = !busy)
-            if (editArtwork != null) WorkIconButton("تحرير صورة الحلقة", ViewerGlyph.Artwork,
-                { editArtwork(StudioTarget(work.id, StudioSlot(StudioRole.Still, part.id, episode.id))) },
-                Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy)
+            if (editArtwork != null) {
+                val slot = StudioSlot(StudioRole.Still, part.id, episode.id)
+                WorkIconButton("تهيئة العمل", ViewerGlyph.Settings,
+                    { editArtwork(StudioTarget(work.id, slot)) }, Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy)
+                ViewerTooltip("أضف فيديو إلى الحلقة") {
+                    WorkIconButton("أضف فيديو إلى الحلقة", ViewerGlyph.Upload,
+                        { editArtwork(StudioTarget(work.id, slot, WorkEditorPage.Media, addVideo = true)) },
+                        Modifier.size(ViewerSurfaceTokens.touchTarget), enabled = !busy)
+                }
+            }
         }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 9.dp)) {

@@ -17,7 +17,7 @@ class ContextEditorServiceTest {
 
     private fun service(
         kind: ContextKind, call: suspend (StudioOperation, JsonObject) -> JsonElement,
-    ) = ContextEditorService(ArtworkStudioService(call, { _, _ -> error("unexpected browse") },
+    ) = ContextEditorService(ArtworkStudioService(call,
         { error("unexpected work") }), ContextTarget(kind, id))
 
     @Test

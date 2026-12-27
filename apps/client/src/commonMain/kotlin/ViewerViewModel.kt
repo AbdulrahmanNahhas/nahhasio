@@ -228,6 +228,7 @@ internal class ViewerViewModel(
     }
 
     fun navigate(requested: ViewerRoute) {
+        if (requested.destination == ViewerDestination.Admin && (state.value.offlineOnly || !state.value.viewerIsAdmin)) return
         if (requested is ViewerRoute.Page && requested.destination.upcoming) return
         val route = if (requested.destination == ViewerDestination.DeviceDownloads) ViewerRoute.Page(ViewerDestination.Downloads)
             else requested
@@ -263,6 +264,7 @@ internal class ViewerViewModel(
     private fun loadDestination(transport: ViewerApi) {
         val current = state.value
         when (current.destination) {
+            ViewerDestination.Admin -> Unit
             ViewerDestination.Home -> if (current.home == null || current.homeReleases.isEmpty()) runRequest { loadHome(transport) }
             ViewerDestination.Library -> if (current.home == null || PersonalSection.Favorites !in current.personalResults) {
                 runRequest { loadLibraryOverview(transport) }
@@ -1704,7 +1706,7 @@ internal class ViewerViewModel(
                             ViewerDestination.Search, ViewerDestination.DeviceDownloads -> false
                             ViewerDestination.DeviceSaved -> canSaveOffline
                             ViewerDestination.Downloads -> canDownloadToDevice || state.value.viewerIsAdmin
-                            ViewerDestination.ServerDownloads -> state.value.viewerIsAdmin
+                            ViewerDestination.ServerDownloads, ViewerDestination.Admin -> state.value.viewerIsAdmin
                             else -> true
                         }
                         available && !page.upcoming && tokens.isNotEmpty() &&
@@ -2505,6 +2507,10 @@ internal class ViewerViewModel(
 
     suspend fun artwork(id: String, width: Int): ByteArray? = api?.artwork(id, width)
 
+    fun catalogRecordChanged() {
+        mutableState.update { it.copy(catalogEditVersion = it.catalogEditVersion + 1) }
+    }
+
     fun refreshArtworkWork(detail: WorkDetail) {
         mutableState.update { current ->
             val route = current.work?.takeIf { it.id == detail.id } ?: return@update current
@@ -2566,10 +2572,6 @@ internal class ViewerViewModel(
                 call = { operation, input ->
                     if (api !== transport || !state.value.viewerIsAdmin) throw ViewerException(ViewerError.Forbidden)
                     transport.artworkEditor(operation, input)
-                },
-                browse = { query, page ->
-                    if (api !== transport || !state.value.viewerIsAdmin) throw ViewerException(ViewerError.Forbidden)
-                    transport.browse(query, page, BrowseOptions(), includeHidden = true)
                 },
                 work = { id ->
                     if (api !== transport || !state.value.viewerIsAdmin) throw ViewerException(ViewerError.Forbidden)

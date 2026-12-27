@@ -21,6 +21,7 @@ internal enum class ViewerDestination(val label: String, val glyph: ViewerGlyph)
     ServerDownloads("تنزيلات خادم المنزل", ViewerGlyph.Download),
     Profile("ملفي الشخصي", ViewerGlyph.Account),
     Settings("الإعدادات", ViewerGlyph.Settings),
+    Admin("إدارة الفهرس", ViewerGlyph.Browse),
     Watch("المشاهدة", ViewerGlyph.Play),
 }
 

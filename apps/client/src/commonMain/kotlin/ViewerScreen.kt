@@ -117,12 +117,15 @@ internal fun ViewerScreen(
     player: (@Composable (ServerPlayback, Double, (Double, Double) -> Unit, () -> Unit) -> Unit)?,
     pickArtwork: StudioFilePicker? = null,
     onStudioVisibility: (Boolean) -> Unit = {},
+    pickVideo: VideoFilePicker? = null,
 ) {
     val library = state.library ?: return
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val layout = ViewerLayout(maxWidth, maxHeight)
         if (state.viewerName == null) SignIn(state, library, brand, model, layout)
-        else ViewerContents(state, model, decodeImage, player, pickArtwork, onStudioVisibility)
+        else CompositionLocalProvider(LocalPickVideoForUpload provides pickVideo) {
+            ViewerContents(state, model, decodeImage, player, pickArtwork, onStudioVisibility)
+        }
     }
 }
 
@@ -236,11 +239,10 @@ private fun ViewerContents(
     var navigationHasFocus by remember { mutableStateOf(false) }
     var contextTarget by remember { mutableStateOf<ContextTarget?>(null) }
     val openContext: ((ContextTarget) -> Unit)? = if (state.viewerIsAdmin) ({ contextTarget = it }) else null
-    var studioOpen by remember { mutableStateOf(false) }
     var studioTarget by remember { mutableStateOf<StudioTarget?>(null) }
-    val openStudio: ((String?) -> Unit)? = if (state.viewerIsAdmin) ({ id ->
-        studioTarget = id?.let(::StudioTarget)
-        studioOpen = true
+    var addingWork by remember { mutableStateOf(false) }
+    val openStudio: ((String) -> Unit)? = if (state.viewerIsAdmin) ({ id ->
+        studioTarget = StudioTarget(id)
     }) else null
     CardOverlayHost {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
@@ -252,7 +254,7 @@ private fun ViewerContents(
                     true
                 }
                 it.key == Key.F6 && state.work == null && state.route !is ViewerRoute.Detail &&
-                    state.destination != ViewerDestination.Settings -> {
+                    state.destination !in setOf(ViewerDestination.Settings, ViewerDestination.Admin) -> {
                     keyboardNavigation = true
                     if (navigationHasFocus) contentFocus.requestFocus() else navigationFocus.requestFocus()
                 }
@@ -261,7 +263,7 @@ private fun ViewerContents(
         }) {
             val settingsOpen = state.work == null && state.destination == ViewerDestination.Settings
             val chrome = ViewerLayout(maxWidth, maxHeight).chrome(
-                settingsOpen || state.work != null || state.route is ViewerRoute.Detail,
+                settingsOpen || state.destination == ViewerDestination.Admin || state.work != null || state.route is ViewerRoute.Detail,
             )
             val bottom = chrome == ViewerChrome.Dock
             val floating = bottom && !Design.current.phantom
@@ -281,7 +283,6 @@ private fun ViewerContents(
                     LocalContextEditor provides openContext,
                     LocalOpenEpisodeArtwork provides if (openStudio == null) null else { target ->
                         studioTarget = target
-                        studioOpen = true
                     },
                 ) {
                     if (state.destination == ViewerDestination.Search && state.work == null) {
@@ -303,6 +304,8 @@ private fun ViewerContents(
                             if (state.destination == ViewerDestination.ServerDownloads) serverDownloadsGrid else deviceDownloadsGrid, decodeImage)
                     } else if (state.work == null && state.destination == ViewerDestination.Library) {
                         LibraryPage(state, model, layout, libraryGrid, decodeImage, canPlay = player != null)
+                    } else if (state.work == null && state.destination == ViewerDestination.Admin && state.viewerIsAdmin) {
+                        AdminDashboard(model, layout, decodeImage, state.catalogEditVersion, { addingWork = true }) { studioTarget = it }
                     } else if (state.work == null && state.destination == ViewerDestination.Settings) {
                         SettingsPage(state, model, layout, decodeImage)
                     } else if (state.work == null && state.destination == ViewerDestination.Profile) {
@@ -343,12 +346,19 @@ private fun ViewerContents(
         }
         androidx.compose.runtime.key(target) { ContextEditor(target, model, decodeImage, pickArtwork) { contextTarget = null } }
     }
-    if (studioOpen && state.viewerIsAdmin) {
+    if (addingWork && state.viewerIsAdmin) remember(model) { model.artworkStudio() }?.let { service ->
+        AddCatalogWork(service, { addingWork = false }) { id ->
+            addingWork = false
+            model.catalogRecordChanged()
+            studioTarget = StudioTarget(id)
+        }
+    }
+    studioTarget?.takeIf { state.viewerIsAdmin }?.let { target ->
         DisposableEffect(Unit) {
             onStudioVisibility(true)
             onDispose { onStudioVisibility(false) }
         }
-        ArtworkStudio(studioTarget, model, decodeImage, pickArtwork) { studioOpen = false }
+        ConfigureWork(target, model, decodeImage, pickArtwork) { studioTarget = null }
     }
 }
 

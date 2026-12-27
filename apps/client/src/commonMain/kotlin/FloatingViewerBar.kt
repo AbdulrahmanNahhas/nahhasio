@@ -61,7 +61,7 @@ internal fun FloatingViewerBar(
     haze: HazeState? = null,
     keyboardNavigation: Boolean = false,
     queuedDownloads: Int = 0,
-    switchAccount: (() -> Unit)? = null,
+    isAdmin: Boolean = false, switchAccount: (() -> Unit)? = null,
 ) {
     val homeSlot = 0
     val browseSlot = 1
@@ -163,7 +163,7 @@ internal fun FloatingViewerBar(
                     BarDestination("الحساب", ViewerGlyph.Account, selectedSlot == accountSlot, toggleAccount, Modifier.fillMaxWidth(),
                         showFocus = keyboardNavigation)
                     ViewerAccountMenu(accountOpen, viewer, dismissAccount, openPage, logout, compact = true,
-                        switchAccount = switchAccount)
+                        isAdmin = isAdmin, switchAccount = switchAccount)
                 }
             }
         }

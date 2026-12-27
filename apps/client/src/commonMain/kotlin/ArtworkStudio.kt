@@ -6,11 +6,15 @@ import io.nahhasio.client.ui.SurfaceKind
 
 import io.nahhasio.client.ui.ViewerDialog
 import io.nahhasio.client.ui.ViewerChip
-import io.nahhasio.client.ui.ViewerCatalogSearch
 import io.nahhasio.client.ui.ViewerChoice
 import io.nahhasio.client.ui.ViewerConfirmation
 import io.nahhasio.client.ui.ViewerGlyph
 import io.nahhasio.client.ui.ViewerIcon
+import io.nahhasio.client.ui.ViewerTabs
+import io.nahhasio.client.ui.ViewerFieldLabel
+import io.nahhasio.client.ui.ViewerPanelDialog
+import io.nahhasio.client.ui.ViewerPagePanel
+import io.nahhasio.client.ui.LocalViewerKeyboardNavigation
 import io.nahhasio.client.ui.WorkButton
 import io.nahhasio.client.ui.WorkIconButton
 import io.nahhasio.client.ui.viewerLine
@@ -19,14 +23,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -34,7 +38,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -46,147 +49,100 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.nahhasio.client.api.model.Artwork
-import io.nahhasio.client.api.model.CatalogPage
 import io.nahhasio.client.api.model.WorkDetail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 import kotlinx.coroutines.withContext
 
-internal val LocalOpenArtworkStudio = compositionLocalOf<((String?) -> Unit)?> { null }
+internal val LocalOpenArtworkStudio = compositionLocalOf<((String) -> Unit)?> { null }
 
 internal val LocalOpenEpisodeArtwork = compositionLocalOf<((StudioTarget) -> Unit)?> { null }
-internal data class StudioTarget(val work: String, val slot: StudioSlot = StudioSlot(StudioRole.Poster))
+internal data class StudioTarget(
+    val work: String, val slot: StudioSlot = StudioSlot(StudioRole.Poster),
+    val page: WorkEditorPage = if (slot.part == null) WorkEditorPage.Details else WorkEditorPage.Episodes,
+    val missingStills: Boolean = false,
+    val addVideo: Boolean = false,
+)
 internal typealias StudioFilePicker = ((Result<StudioDraft.Upload?>) -> Unit) -> Unit
 
 @Composable
 internal fun episodeArtworkAction(work: String, part: String?, episode: String?): CardLiftAction? {
     val open = LocalOpenEpisodeArtwork.current ?: return null
     if (part == null || episode == null) return null
-    return CardLiftAction("تحرير صورة الحلقة", ViewerGlyph.Artwork) {
+    return CardLiftAction("تهيئة العمل", ViewerGlyph.Settings) {
         open(StudioTarget(work, StudioSlot(StudioRole.Still, part, episode)))
     }
 }
 private data class StudioRestore(val old: String?, val saved: String?)
 
 @Composable
-internal fun ArtworkStudio(
-    start: StudioTarget?, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
+internal fun ConfigureWork(
+    target: StudioTarget, model: ViewerViewModel, decodeImage: (ByteArray) -> ImageBitmap?,
     pickArtwork: StudioFilePicker?, close: () -> Unit,
 ) {
-    val service = remember(model) { model.artworkStudio() } ?: return
-    var workId by remember(start) { mutableStateOf(start?.work) }
+    val service = remember(model, target) { model.artworkStudio() } ?: return
     var dirty by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
     var askDiscard by remember { mutableStateOf(false) }
-    var discardStudio by remember { mutableStateOf(false) }
-    fun leave(studio: Boolean) {
-        if (locked) return
-        if (dirty) { discardStudio = studio; askDiscard = true }
-        else if (studio) close() else workId = null
+    var backInside by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun leave() {
+        if (!locked) {
+            if (dirty) askDiscard = true else close()
+        }
     }
-    ViewerDialog(onDismissRequest = { leave(true) }) {
+    ViewerDialog(onDismissRequest = { if (!locked) backInside?.invoke() ?: leave() }) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                val studioWidth = maxWidth
-                Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WorkIconButton("إغلاق استوديو الصور", ViewerGlyph.Close, { leave(true) }, Modifier.size(44.dp), enabled = !locked)
-                        Text("استوديو الصور", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                        if (workId != null) WorkButton("معرض المكتبة", ViewerGlyph.Artwork, { leave(false) }, enabled = !locked)
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                val width = maxWidth
+                Column(Modifier.width(width).fillMaxHeight().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    key(target) {
+                        StudioWork(target, service, model, decodeImage,
+                            pickArtwork, width - 32.dp, ::leave, { dirty = it }, { locked = it }, { backInside = it })
                     }
-                    val id = workId
-                    if (id == null) StudioGallery(service, model, decodeImage) { workId = it }
-                    else key(id) { StudioWork(id, start?.takeIf { it.work == id }?.slot, service, model, decodeImage,
-                        pickArtwork, studioWidth, { dirty = it }, { locked = it }) }
                 }
             }
         }
         if (askDiscard) ViewerConfirmation("تجاهل المسودة؟", "تجاهل", ViewerGlyph.Close, locked,
-            dismiss = { askDiscard = false },
-            confirm = { askDiscard = false; dirty = false; if (discardStudio) close() else workId = null }) {
-            Text("لم تُطبَّق التغييرات على المكتبة.")
-        }
-    }
-}
-
-@Composable
-private fun StudioGallery(service: ArtworkStudioService, model: ViewerViewModel, decode: (ByteArray) -> ImageBitmap?, open: (String) -> Unit) {
-    var search by remember { mutableStateOf("") }
-    var page by remember { mutableIntStateOf(1) }
-    var role by remember { mutableStateOf(StudioRole.Poster) }
-    var result by remember { mutableStateOf<CatalogPage?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var retry by remember { mutableIntStateOf(0) }
-    var missing by remember { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(search, page, retry) {
-        result = null; error = null
-        delay(190)
-        runStudio({ error = it }) { result = service.browse(search, page) }
-    }
-    fun artwork(item: io.nahhasio.client.api.model.WorkSummary): Artwork? = when (role) {
-        StudioRole.Poster -> item.poster
-        StudioRole.Banner -> item.banner
-        StudioRole.Logo -> item.logo
-        StudioRole.Still, StudioRole.Profile -> null
-    }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ViewerCatalogSearch(search, { search = it.take(100); page = 1 }, focus, {}, Modifier.fillMaxWidth(), "ابحث عن عمل…")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            StudioRole.entries.filter { it != StudioRole.Still && it != StudioRole.Profile }.forEach { kind ->
-                ViewerChip(role == kind, { role = kind }, { Text(kind.label) })
-            }
-            ViewerChip(missing, { missing = !missing }, { Text("الصور الناقصة في هذه الصفحة") })
-        }
-        error?.let { SourceNotice(it, error = true); WorkButton("إعادة المحاولة", ViewerGlyph.Reset, { retry++ }) }
-        if (result == null && error == null) SourceNotice("جارٍ تحميل المعرض…", busy = true)
-        val rows = result?.items.orEmpty().filter { !missing || artwork(it.work) == null }
-        if (result != null && rows.isEmpty()) SourceNotice("لا توجد نتائج في هذه الصفحة.")
-        LazyVerticalGrid(GridCells.Adaptive(if (role == StudioRole.Poster) 133.dp else 195.dp),
-            Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(rows, key = { it.work.id }) { row ->
-                val art = artwork(row.work)
-                val image by rememberCatalogBitmap(art, 320, model, decode)
-                StudioTile(role, image, catalogTitle(row.work, null, false),
-                    if (art == null) "بلا صورة" else "⁦${art.width} × ${art.height}⁩") { open(row.work.id) }
-            }
-        }
-        result?.let { catalog ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                WorkButton("السابق", ViewerGlyph.Back, { page-- }, enabled = page > 1)
-                Text("⁦$page⁩", Modifier.weight(1f))
-                WorkButton("التالي", ViewerGlyph.Forward, { page++ }, enabled = page.toLong() * catalog.pageSize < catalog.total)
-            }
+            dismiss = { askDiscard = false }, confirm = close) {
+            Text("لم تُطبَّق التغييرات على الفهرس.")
         }
     }
 }
 
 @Composable
 private fun StudioWork(
-    id: String, initial: StudioSlot?, service: ArtworkStudioService, model: ViewerViewModel,
+    target: StudioTarget, service: ArtworkStudioService, model: ViewerViewModel,
     decode: (ByteArray) -> ImageBitmap?, pickArtwork: StudioFilePicker?, studioWidth: Dp,
-    setDirty: (Boolean) -> Unit, setLocked: (Boolean) -> Unit,
+    close: () -> Unit, setDirty: (Boolean) -> Unit, setLocked: (Boolean) -> Unit, setBack: ((() -> Unit)?) -> Unit,
 ) {
+    val id = target.work
     var snapshot by remember { mutableStateOf<StudioSnapshot?>(null) }
     var work by remember { mutableStateOf<WorkDetail?>(null) }
-    var slot by remember { mutableStateOf(initial ?: StudioSlot(StudioRole.Poster)) }
+    var episodeScope by remember { mutableStateOf(target.slot) }
+    var artworkScope by remember { mutableStateOf(StudioSlot(StudioRole.Poster, target.slot.part)) }
     val draft = remember { mutableStateMapOf<StudioSlot, StudioDraft>() }
+    val fields = remember { mutableStateMapOf<WorkField, JsonElement>() }
+    var page by remember { mutableStateOf(target.page) }
+    var startVideoImport by remember { mutableStateOf(target.addVideo) }
     val restored = remember { mutableStateMapOf<StudioSlot, StudioRestore>() }
-    var candidates by remember { mutableStateOf<StudioCandidates?>(null) }
+    var candidates by remember { mutableStateOf<Pair<StudioSlot, StudioCandidates>?>(null) }
     var batch by remember { mutableStateOf<Map<Int, StudioCandidate>>(emptyMap()) }
     var batchPart by remember { mutableStateOf<String?>(null) }
-    var library by remember { mutableStateOf(false) }
+    var missingOnly by remember { mutableStateOf(target.missingStills) }
+    var showPartFields by remember { mutableStateOf(false) }
+    var documentMode by remember { mutableStateOf<WorkDocumentMode?>(null) }
+    var expandedEpisode by remember { mutableStateOf<String?>(null) }
+    var library by remember { mutableStateOf<StudioSlot?>(null) }
     var review by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    SideEffect { setDirty(draft.isNotEmpty()); setLocked(busy) }
+    val episodeList = rememberLazyListState()
+    SideEffect { setDirty(draft.isNotEmpty() || fields.isNotEmpty()); setLocked(busy) }
     fun task(block: suspend () -> Unit) {
         if (busy) return
         busy = true; error = null; notice = null
@@ -199,18 +155,46 @@ private fun StudioWork(
     val doc = snapshot
     val detail = work
     if (doc == null || detail == null) {
-        if (error == null) SourceNotice("جارٍ تحميل صور العمل…", busy = true)
-        else { SourceNotice(error.orEmpty(), error = true); WorkButton("إعادة المحاولة", ViewerGlyph.Reset, { retry++ }) }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StudioHeading("تهيئة العمل", false, close)
+            if (error == null) SourceNotice("جارٍ تحميل بيانات العمل…", busy = true)
+            else {
+                SourceNotice(error.orEmpty(), error = true)
+                WorkButton("إعادة المحاولة", ViewerGlyph.Reset, { retry++ })
+            }
+        }
         return
+    }
+    val slot = when (page) {
+        WorkEditorPage.Artwork -> artworkScope
+        WorkEditorPage.Episodes -> if (episodeScope.part == null) {
+            val missingPart = if (target.missingStills) detail.installments.firstOrNull { part ->
+                part.episodes.any { doc.path(StudioSlot(StudioRole.Still, part.id, it.id)) == null }
+            } else null
+            StudioSlot(StudioRole.Poster, missingPart?.id ?: detail.installments.firstOrNull()?.id)
+        } else episodeScope
+        else -> episodeScope
     }
     fun select(next: StudioSlot) {
         if (busy || next == slot) return
-        slot = next; library = false; candidates = null
+        if (page == WorkEditorPage.Artwork) artworkScope = next else episodeScope = next
+        library = null
+        candidates = null
+    }
+    fun change(field: WorkField, value: JsonElement) {
+        if (busy) return
+        if (field.value(doc) == value) fields.remove(field) else fields[field] = value
     }
     val partDetail = detail.installments.firstOrNull { it.id == slot.part }
-    val standalone = doc.parts.size == 1 && doc.parts.first().string("kind") == "movie"
-    val roles = StudioRole.entries.filter { it != StudioRole.Still && it != StudioRole.Profile }
+    val roles = listOf(StudioRole.Poster, StudioRole.Banner, StudioRole.Logo)
     val episode = partDetail?.episodes?.firstOrNull { it.id == slot.episode }
+    fun backToEpisodes() {
+        episode?.let { expandedEpisode = it.id }
+        episodeScope = StudioSlot(StudioRole.Poster, slot.part)
+        page = WorkEditorPage.Episodes
+    }
+    SideEffect { setBack(if (episode != null && page in setOf(WorkEditorPage.Episodes, WorkEditorPage.Media)) ::backToEpisodes else null) }
+
     fun upload(target: StudioSlot) {
         if (busy || pickArtwork == null) return
         busy = true
@@ -221,103 +205,181 @@ private fun StudioWork(
                 { error = it.message ?: "تعذّر فتح الصورة." })
         }
     }
+
+    val editArtwork: @Composable (StudioSlot, Modifier) -> Unit = { slot, modifier ->
+        val own = studioArtwork(detail, slot)
+        val inherited = studioArtwork(detail, StudioSlot(slot.role)).takeIf { slot.part != null && slot.episode == null }
+        val current = own ?: inherited
+        val bitmap by rememberCatalogBitmap(current, 640, model, decode)
+        val pending = draft[slot]
+        val inheritedDraft = if (pending == StudioDraft.Inherit) draft[StudioSlot(slot.role)] ?: pending else pending
+        val proposed = studioDraftPreview(inheritedDraft, inherited, service, model, decode, true)
+        ViewerPagePanel(modifier) {
+            val currentStatus = when {
+                current == null -> "لم تُعيّن صورة"
+                own == null -> "من العمل"
+                else -> "⁦${current.width} × ${current.height}⁩"
+            }
+            Text(slot.role.label, style = MaterialTheme.typography.titleMedium)
+            if (slot.role != StudioRole.Still && pending == null) {
+                StudioImage(slot.role, bitmap, Modifier.fillMaxWidth(), fit = slot.role != StudioRole.Banner,
+                    previewHeight = if (studioWidth >= 810.dp) 198.dp else 156.dp)
+                ViewerFieldLabel(currentStatus)
+            } else {
+                StudioArtworkComparison(slot.role, bitmap, currentStatus, proposed, pending?.let(::studioDraftCaption),
+                    previewWidth = if (slot.role == StudioRole.Still && pending == null) 392.dp else null)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                WorkButton("المزوّدون", ViewerGlyph.Search, {
+                    candidates = null
+                    task { candidates = slot to service.find(doc, slot) }
+                }, enabled = !busy, filled = true)
+                WorkButton("المكتبة", ViewerGlyph.Artwork, { library = slot }, enabled = !busy, filled = true)
+                if (pickArtwork != null) WorkButton("رفع", ViewerGlyph.Upload, { upload(slot) }, enabled = !busy, filled = true)
+                if (slot.part != null && slot.episode == null && doc.path(slot) != null && pending != StudioDraft.Inherit) {
+                    WorkButton("استخدام صورة العمل", ViewerGlyph.Link,
+                        { draft[slot] = StudioDraft.Inherit }, enabled = !busy, filled = true)
+                }
+                restored[slot]?.takeIf { pending == null && doc.path(slot) == it.saved }?.let { prior ->
+                    WorkButton("استعادة الصورة السابقة", ViewerGlyph.Reset,
+                        { draft[slot] = StudioDraft.Restore(prior.old) }, enabled = !busy, filled = true)
+                }
+                if (pending != null) WorkButton("إزالة من المسودة", ViewerGlyph.Close,
+                    { draft.remove(slot) }, enabled = !busy, filled = true)
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(doc.title, Modifier.semantics { heading() }, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.headlineSmall)
+        val tabs: @Composable () -> Unit = {
+            ViewerTabs(WorkEditorPage.entries, page, WorkEditorPage::label, compact = studioWidth < 500.dp, enabled = !busy) {
+                page = it
+            }
+        }
+        StudioHeading(doc.title, busy, close, if (studioWidth >= 740.dp) tabs else null)
+        if (studioWidth < 450.dp) {
+            WorkEditorPage.entries.chunked(3).forEach { group ->
+                ViewerTabs(group, page, WorkEditorPage::label, compact = true, enabled = !busy) { page = it }
+            }
+        } else if (studioWidth < 740.dp) tabs()
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { SourceNotice(it, error = true) }
+        error?.takeUnless { review }?.let { SourceNotice(it, error = true) }
         notice?.let { SourceNotice(it) }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    val partIds = listOf(null) + doc.parts.mapNotNull { it.string("id") }
-                    ViewerChoice("النطاق", slot.part, partIds, { key ->
-                        doc.part(key)?.string("title")?.takeIf(String::isNotBlank)
-                            ?: if (key == null) "العمل" else "الإصدار ⁦${doc.part(key)?.string("position").orEmpty()}⁩"
-                    }, Modifier.width(178.dp)) { select(StudioSlot(StudioRole.Poster, it)) }
-                    if (episode != null) WorkButton("صور الحلقات", ViewerGlyph.Back,
-                        { select(StudioSlot(StudioRole.Poster, slot.part)) }, enabled = !busy,
-                        primary = true, neutralPrimary = true)
+        val scroll = if (page == WorkEditorPage.Episodes && episode == null) episodeList
+            else key(page, slot.episode, slot.part) { rememberLazyListState() }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = scroll,
+            contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (page) {
+                WorkEditorPage.Details -> item {
+                    WorkEditorDetails(doc, detail, model, decode, service, draft[StudioSlot(StudioRole.Poster)], fields, busy, ::change) {
+                        artworkScope = StudioSlot(StudioRole.Poster)
+                        page = WorkEditorPage.Artwork
+                    }
                 }
-            }
-            if (standalone && slot.part == null) item { SourceNotice("يستخدم الفيلم صور العمل ما لم يكن له اختيار مستقل.") }
-            item {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val columns = if (maxWidth >= 820.dp) 3 else 1
-                    val previewHeight = if (episode != null) 270.dp else if (columns == 3) 220.dp else 164.dp
-                    val targets = if (episode != null) listOf(slot) else roles.map { StudioSlot(it, slot.part) }
-                    val card: @Composable (StudioSlot, Modifier) -> Unit = { target, modifier ->
-                        val own = studioArtwork(detail, target)
-                        val inherited = studioArtwork(detail, StudioSlot(target.role)).takeIf {
-                            target.part != null && target.episode == null
+                WorkEditorPage.Editorial -> item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WorkButton("وثيقة العمل المتقدمة", ViewerGlyph.Note, { documentMode = WorkDocumentMode.Full },
+                            enabled = !busy && fields.isEmpty() && draft.isEmpty(), filled = true)
+                        WorkEditorialFields(doc, service, fields, busy, ::change)
+                    }
+                }
+                WorkEditorPage.References -> item { WorkEditorReferences(doc, detail, fields, busy, ::change) }
+                else -> item {
+                    val partIds = doc.parts.mapNotNull { it.string("id") }.let {
+                        if (page == WorkEditorPage.Episodes && it.isNotEmpty()) it else listOf(null) + it
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically) {
+                        if (episode != null && page in setOf(WorkEditorPage.Episodes, WorkEditorPage.Media)) {
+                            WorkButton("كل الحلقات", ViewerGlyph.Back, ::backToEpisodes, enabled = !busy, filled = true)
                         }
-                        val art = own ?: inherited
-                        val largePreview = episode != null
-                        val bitmap by rememberCatalogBitmap(art, if (largePreview) 1280 else 640, model, decode)
-                        val pending = draft[target]
-                        val preview = studioDraftPreview(pending, inherited, service, model, decode, largePreview)
-                        Surface(modifier, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, if (pending != null) MaterialTheme.colorScheme.onSurface else viewerLine)) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (largePreview && pending != null) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        StudioTile(target.role, bitmap, "الحالية", "", Modifier.weight(1f), fit = true)
-                                        StudioTile(target.role, preview, "في المسودة", "", Modifier.weight(1f), fit = true)
-                                    }
-                                } else StudioImage(target.role, preview ?: bitmap, Modifier.fillMaxWidth(), fit = !largePreview,
-                                    previewHeight = previewHeight.takeUnless { largePreview })
-                                Text(episode?.displayTitle() ?: target.role.label, style = MaterialTheme.typography.titleLarge)
-                                Text(when {
-                                    pending != null -> "تغيير في المسودة"
-                                    art == null -> "بلا صورة"
-                                    own == null -> "يستخدم صورة العمل"
-                                    else -> "⁦${art.width} × ${art.height}⁩"
-                                }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    WorkButton("مكتبة الصور", ViewerGlyph.Artwork, { select(target); library = true }, enabled = !busy)
-                                    WorkButton("المزوّدون", ViewerGlyph.Search, {
-                                        select(target)
-                                        candidates = null
-                                        task { candidates = service.find(doc, target) }
-                                    }, enabled = !busy)
-                                    if (pickArtwork != null) WorkButton("رفع صورة", ViewerGlyph.Upload,
-                                        { upload(target) }, enabled = !busy)
-                                    if (target.part != null && target.episode == null && doc.path(target) != null) {
-                                        WorkButton("استخدام صورة العمل", ViewerGlyph.Link,
-                                            { draft[target] = StudioDraft.Inherit }, enabled = !busy)
-                                    }
-                                    restored[target]?.takeIf { doc.path(target) == it.saved }?.let { prior ->
-                                        WorkButton("استعادة الصورة السابقة", ViewerGlyph.Reset,
-                                            { draft[target] = StudioDraft.Restore(prior.old) }, enabled = !busy)
-                                    }
-                                    if (pending != null) WorkIconButton("إزالة من المسودة", ViewerGlyph.Close,
-                                        { draft.remove(target) }, Modifier.size(44.dp), enabled = !busy)
-                                }
+                        if (partIds.size > 1 || partDetail != null) ViewerChoice(
+                            "النطاق", slot.part, partIds, { part ->
+                                doc.part(part)?.string("title")?.takeIf(String::isNotBlank)
+                                    ?: if (part == null) "العمل كاملًا" else "الإصدار ⁦${doc.part(part)?.string("position").orEmpty()}⁩"
+                            }, Modifier.width(206.dp), enabled = !busy,
+                        ) {
+                            if (page == WorkEditorPage.Episodes) {
+                                episodeList.requestScrollToItem(0)
+                                showPartFields = false
                             }
+                            select(StudioSlot(if (page == WorkEditorPage.Artwork) slot.role else StudioRole.Poster, it))
                         }
-                    }
-                    if (columns == 3 && targets.size > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            targets.forEach { card(it, Modifier.weight(1f)) }
+                        if (page != WorkEditorPage.Artwork && partDetail?.episodes?.isNotEmpty() == true &&
+                            (page == WorkEditorPage.Media || episode != null)) {
+                            val choices = if (page == WorkEditorPage.Media) listOf(null) + partDetail.episodes else partDetail.episodes
+                            ViewerChoice("الحلقة", episode, choices, { it?.displayTitle() ?: "كل الحلقات" }, Modifier.width(206.dp),
+                                enabled = !busy) { select(StudioSlot(StudioRole.Still, slot.part, it?.id)) }
                         }
-                    } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        targets.forEach { card(it, Modifier.widthIn(max = if (episode != null) 760.dp else 820.dp).fillMaxWidth()) }
+                        if (page == WorkEditorPage.Episodes && episode == null) {
+                            val canEditStructure = !busy && fields.isEmpty() && draft.isEmpty()
+                            WorkButton("أضف إصدارًا", ViewerGlyph.Plus, { documentMode = WorkDocumentMode.Release },
+                                enabled = canEditStructure, filled = true)
+                            if (partDetail?.kind?.value == "season") WorkButton("أضف حلقات", ViewerGlyph.Episodes,
+                                { documentMode = WorkDocumentMode.Episodes }, enabled = canEditStructure, filled = true)
+                        }
+                        if (page == WorkEditorPage.Episodes && episode == null && partDetail?.episodes?.isNotEmpty() == true) {
+                            WorkButton("بيانات الإصدار", ViewerGlyph.Info,
+                                { showPartFields = true }, enabled = !busy, filled = true)
+                        }
                     }
                 }
             }
-            if (partDetail != null && episode == null && partDetail.episodes.isNotEmpty()) {
+            if (page == WorkEditorPage.Media) item {
+                val autoOpen = startVideoImport
+                LaunchedEffect(Unit) { startVideoImport = false }
+                WorkEditorMedia(doc, detail, slot, model, fields, busy, error, ::change, ::task, autoOpen) { notice = it }
+            }
+            if (page == WorkEditorPage.Artwork) {
                 val columns = when {
-                    studioWidth >= 940.dp -> 3
-                    studioWidth >= 510.dp -> 2
+                    studioWidth >= 810.dp -> 3
+                    studioWidth >= 540.dp -> 2
                     else -> 1
                 }
-                val missing = partDetail.episodes.filter { it.still == null }
+                items(roles.chunked(columns), key = { it.first().wire }) { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { role -> key(role) { editArtwork(StudioSlot(role, slot.part), Modifier.weight(1f)) } }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            if (page == WorkEditorPage.Episodes) {
+                if (partDetail == null) item { SourceNotice("لا توجد مواسم أو إصدارات لهذا العمل.") }
+                else if (episode != null || partDetail.episodes.isEmpty()) item {
+                    val metadata: @Composable (Modifier) -> Unit = { modifier ->
+                        ViewerPagePanel(modifier) {
+                            WorkUnitFields(doc, slot, episode?.displayTitle() ?: partDetail.title, fields, busy, ::change)
+                            WorkButton("ملفات الفيديو", ViewerGlyph.Link, {
+                                episodeScope = slot
+                                page = WorkEditorPage.Media
+                            }, enabled = !busy, filled = true)
+                        }
+                    }
+                    if (episode != null && studioWidth >= 770.dp) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            editArtwork(slot, Modifier.weight(1f))
+                            metadata(Modifier.weight(1f))
+                        }
+                    } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        metadata(Modifier.fillMaxWidth())
+                        if (episode != null) editArtwork(slot, Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            if (page == WorkEditorPage.Episodes && partDetail != null && episode == null && partDetail.episodes.isNotEmpty()) {
+                val columns = (studioWidth.value / 200).toInt().coerceIn(1, 4)
+                val missing = partDetail.episodes.filter { entry ->
+                    val target = StudioSlot(StudioRole.Still, partDetail.id, entry.id)
+                    doc.path(target) == null && target !in draft
+                }
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("صور الحلقات", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                        if (missing.isNotEmpty()) WorkButton("ابحث عن الصور الناقصة · ⁦${missing.size}⁩", ViewerGlyph.Search, {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically) {
+                        Text("الحلقات · ⁦${partDetail.episodes.size}⁩", Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium)
+                        ViewerChip(missingOnly, { missingOnly = !missingOnly }, { Text("بلا صورة · ⁦${missing.size}⁩") },
+                            enabled = !busy)
+                        if (missing.isNotEmpty()) WorkButton("ابحث عن الصور الناقصة", ViewerGlyph.Search, {
                             task {
                                 batch = service.batch(doc, partDetail.id)
                                     .filterKeys { number -> missing.any { it.number.toDoubleOrNull() == number.toDouble() } }
@@ -325,74 +387,136 @@ private fun StudioWork(
                                 notice = if (batch.isEmpty()) "لم يُعثر على صور للحلقات الناقصة."
                                     else "وُجدت صور لـ ⁦${batch.size}⁩ من الحلقات الناقصة."
                             }
-                        }, enabled = !busy)
+                        }, enabled = !busy, filled = true)
                     }
+                    if (missingOnly && missing.isEmpty()) SourceNotice("كل حلقات هذا الإصدار لها صور.")
                 }
-                val episodes = partDetail.episodes.sortedBy { it.position }
+                val episodes = (if (missingOnly) missing else partDetail.episodes).sortedBy { it.position }
                 items(episodes.chunked(columns), key = { "episodes:${it.first().id}" }) { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { entry ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { entry ->
+                                val target = StudioSlot(StudioRole.Still, partDetail.id, entry.id)
+                                EpisodeCard(
+                                    EpisodeCardDetails(doc.title, entry.displayTitle(),
+                                        if (target in draft) "صورة في المسودة" else if (doc.path(target) == null) "بلا صورة" else "",
+                                        entry.still, airDate = entry.releaseDate),
+                                    model, decode, emptyList(), Modifier.weight(1f), enabled = !busy, showWatchedBadge = false,
+                                ) { expandedEpisode = entry.id.takeUnless { it == expandedEpisode } }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                        row.firstOrNull { it.id == expandedEpisode }?.let { entry ->
                             val target = StudioSlot(StudioRole.Still, partDetail.id, entry.id)
-                            val number = entry.number.toDoubleOrNull()?.let { n -> n.toInt().takeIf { it.toDouble() == n } }
-                            val found = if (entry.still == null && batchPart == partDetail.id) batch[number] else null
-                            val image by rememberCatalogBitmap(entry.still, 640, model, decode)
-                            val staged = studioDraftPreview(draft[target], null, service, model, decode, false)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                StudioTile(StudioRole.Still, staged ?: image, entry.displayTitle(),
-                                    if (target in draft) "في المسودة" else if (entry.still == null) "بلا صورة" else "تحرير الصورة",
-                                    Modifier.fillMaxWidth(), selected = target in draft, enabled = !busy) { select(target) }
-                                if (found != null && target !in draft) WorkButton("استخدم المقترحة", ViewerGlyph.Plus,
-                                    { draft[target] = StudioDraft.Pick(found) }, enabled = !busy)
+                            val found = if (batchPart == partDetail.id && doc.path(target) == null)
+                                entry.number.toDoubleOrNull()?.let { it.toInt().takeIf { number -> number.toDouble() == it } }?.let { batch[it] } else null
+                            ViewerPagePanel(Modifier.fillMaxWidth()) {
+                                Text(entry.displayTitle(), style = MaterialTheme.typography.titleMedium)
+                                entry.summary.takeIf(String::isNotBlank)?.let {
+                                    Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    WorkButton("تحرير الحلقة وصورتها", ViewerGlyph.Settings, { select(target) }, enabled = !busy, filled = true)
+                                    WorkButton("أضف فيديو", ViewerGlyph.Plus, {
+                                        episodeScope = target
+                                        startVideoImport = true
+                                        page = WorkEditorPage.Media
+                                    }, enabled = !busy, filled = true)
+                                    WorkButton("ملفات الحلقة", ViewerGlyph.Link, {
+                                        episodeScope = target
+                                        page = WorkEditorPage.Media
+                                    }, enabled = !busy, filled = true)
+                                    if (found != null && target !in draft) WorkButton("استخدم الصورة المقترحة", ViewerGlyph.Plus,
+                                        { draft[target] = StudioDraft.Pick(found) }, enabled = !busy, filled = true)
+                                }
                             }
                         }
-                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
         }
-        if (draft.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            WorkButton("راجع التغييرات · ⁦${draft.size}⁩", ViewerGlyph.Check, { review = true },
-                enabled = !busy, primary = true, neutralPrimary = true)
+        val changes = draft.size + fields.size
+        if (changes > 0) Surface(shape = Design.current.shape(SurfaceKind.Card), color = Design.current.colors.panel) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("مسودة · ⁦$changes⁩", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                WorkButton("راجع التغييرات", ViewerGlyph.Check, { review = true },
+                    enabled = !busy && fields.none { (field, value) -> workFieldError(field, value) != null },
+                    primary = true, compact = true)
+            }
         }
     }
-    candidates?.let { results ->
+    documentMode?.let { mode ->
+        WorkDocumentEditor(doc, service, mode, slot.part, { documentMode = null }) {
+            val latest = service.read(id)
+            val updated = service.work(id)
+            snapshot = latest
+            work = updated
+            if (mode == WorkDocumentMode.Full) {
+                episodeScope = StudioSlot(StudioRole.Poster)
+                artworkScope = StudioSlot(StudioRole.Poster)
+            }
+            model.catalogRecordChanged()
+            model.refreshArtworkWork(updated)
+            notice = "حُفظت تغييرات العمل."
+            documentMode = null
+        }
+    }
+    if (showPartFields && partDetail != null && page == WorkEditorPage.Episodes) {
+        ViewerPanelDialog({ showPartFields = false }, Modifier.widthIn(max = 640.dp).fillMaxWidth(.94f)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkUnitFields(doc, StudioSlot(StudioRole.Poster, partDetail.id), partDetail.title, fields, busy, ::change)
+                WorkButton("تمّ", ViewerGlyph.Check, { showPartFields = false }, filled = true)
+            }
+        }
+    }
+    candidates?.let { (slot, results) ->
         key(slot, results) {
             StudioProviderPicker(slot, results, (draft[slot] as? StudioDraft.Pick)?.candidate, service, decode,
                 close = { candidates = null }, select = { draft[slot] = StudioDraft.Pick(it) })
         }
     }
-    if (library) key(slot) {
-        StudioLibraryPicker(slot, doc.path(slot), draft[slot], service, model, decode,
-            close = { library = false }, select = { draft[slot] = StudioDraft.Existing(it) })
+    library?.let { slot ->
+        key(slot) {
+            StudioLibraryPicker(slot, doc.path(slot), draft[slot], service, model, decode,
+                close = { library = null }, select = { draft[slot] = StudioDraft.Existing(it) })
+        }
     }
     if (review) ViewerDialog(onDismissRequest = { if (!busy) review = false }) {
         Surface(Modifier.widthIn(max = 960.dp).fillMaxWidth(.94f).heightIn(max = 720.dp),
             shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.padding(18.dp)) {
-                StudioReview(doc, detail, draft, service, model, decode, busy, error,
+                StudioReview(doc, detail, draft, fields, service, model, decode, busy, error,
                     back = { review = false }, remove = { draft.remove(it) }, apply = {
                         val pending = draft.toMap()
+                        val changes = fields.toMap()
                         task {
                             val latest = service.read(id)
                             if (latest.revision != doc.revision) {
+                                val updated = service.work(id)
+                                val missingOwner = pending.keys.any { runCatching { latest.owner(it) }.isFailure } ||
+                                    changes.keys.any { runCatching { it.value(latest) }.isFailure }
+                                if (missingOwner) error("تغيّرت بنية العمل. بقيت المسودة مفتوحة ولم يُحفظ شيء.")
                                 snapshot = latest
-                                work = service.work(id)
-                                draft.clear()
-                                error("تغيّر العمل. أُعيد تحميله ولم تُحفظ المسودة؛ راجع الصور ثم اختر من جديد.")
+                                work = updated
+                                fields.entries.removeAll { (field, value) -> field.value(latest) == value }
+                                error("تغيّر العمل. حُدّثت المقارنة مع إبقاء المسودة؛ راجع التغييرات مرة أخرى.")
                             }
                             val paths = pending.mapValues { (target, item) ->
                                 service.resolve(item, target.role, doc.title)
                             }.filter { (target, path) -> doc.path(target) != path }
-                            if (paths.isNotEmpty()) {
-                                val saved = service.apply(doc, paths)
+                            if (paths.isNotEmpty() || changes.isNotEmpty()) {
+                                val saved = service.apply(doc, paths, changes)
                                 paths.forEach { (target, path) -> restored[target] = StudioRestore(doc.path(target), path) }
                                 snapshot = saved
                                 draft.clear()
+                                fields.clear()
+                                review = false
+                                model.catalogRecordChanged()
+                                notice = "حُفظت تغييرات العمل."
                                 val updated = service.work(id)
                                 work = updated
                                 model.refreshArtworkWork(updated)
-                                review = false
-                                notice = "حُفظت تغييرات الصور."
                             } else { draft.clear(); review = false; notice = "الصور المحددة معيّنة بالفعل." }
                         }
                     })
@@ -429,21 +553,95 @@ internal fun studioPreview(candidate: StudioCandidate?, service: ArtworkStudioSe
     return image
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WorkUnitFields(
+    doc: StudioSnapshot, slot: StudioSlot, title: String, fields: Map<WorkField, JsonElement>,
+    busy: Boolean, change: (WorkField, JsonElement) -> Unit,
+) {
+    Text(title, style = MaterialTheme.typography.titleMedium)
+    WorkEditorText(doc, WorkField("title", slot.part, slot.episode), fields, busy, change, nullable = slot.episode != null)
+    WorkEditorText(doc, WorkField("summary", slot.part, slot.episode), fields, busy, change, multiline = true)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.widthIn(max = 212.dp)) {
+            WorkEditorText(doc, WorkField("releaseDate", slot.part, slot.episode), fields, busy, change, nullable = true, ltr = true)
+        }
+        Box(Modifier.widthIn(max = 160.dp)) {
+            WorkEditorText(doc, WorkField("runtimeMinutes", slot.part, slot.episode), fields, busy, change, nullable = true, numeric = true, ltr = true)
+        }
+        if (slot.episode == null) WorkEnumField(doc, WorkField("status", slot.part), releaseStatuses, fields, busy, change)
+    }
+    if (slot.episode == null) {
+        var advanced by remember(slot.part) { mutableStateOf(false) }
+        WorkButton(if (advanced) "إخفاء تقييم الإصدار" else "تقييم الإصدار وتصنيفه", ViewerGlyph.Info,
+            { advanced = !advanced }, filled = true)
+        if (advanced) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkEnumField(doc, WorkField("audienceOverride", slot.part), workAudiences, fields, busy, change, inherit = true)
+                WorkEnumField(doc, WorkField("ageOverride", slot.part), workAges, fields, busy, change, inherit = true)
+                listOf("sexualityRisk", "behavioralRisk", "theologyRisk").forEach {
+                    WorkEnumField(doc, WorkField("${it}Override", slot.part), workRisks, fields, busy, change, inherit = true)
+                }
+                editorialLabels.keys.filter { it.startsWith("score.") }.forEach { name ->
+                    Box(Modifier.widthIn(max = 160.dp)) {
+                        WorkEditorText(doc, WorkField(name, slot.part), fields, busy, change, nullable = true, decimal = true, ltr = true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioHeading(title: String, busy: Boolean, close: () -> Unit, tabs: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, Modifier.weight(1f).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleLarge)
+        tabs?.invoke()
+        WorkIconButton("إغلاق محرّر العمل", ViewerGlyph.Close, close, enabled = !busy)
+    }
+}
+
+private fun studioDraftCaption(change: StudioDraft): String = when (change) {
+    StudioDraft.Inherit -> "استخدام صورة العمل"
+    is StudioDraft.Restore -> "استعادة صورة محفوظة"
+    else -> "في المسودة"
+}
+
+@Composable
+internal fun StudioArtworkComparison(
+    role: StudioRole, current: ImageBitmap?, currentStatus: String, proposed: ImageBitmap?, proposedStatus: String?,
+    previewWidth: Dp? = null,
+) {
+    val width = previewWidth ?: if (role == StudioRole.Poster) 132.dp else 284.dp
+    Row(Modifier.widthIn(max = if (proposedStatus == null) width else width * 2 + 8.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StudioTile(role, current, "الحالية", currentStatus, Modifier.weight(1f), fit = true)
+        if (proposedStatus != null) StudioTile(role, proposed, "المقترحة", proposedStatus, Modifier.weight(1f), fit = true)
+    }
+}
+
 @Composable
 internal fun StudioTile(role: StudioRole, bitmap: ImageBitmap?, title: String, detail: String,
     modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, fit: Boolean = false,
-    selectionMark: ViewerGlyph? = null, open: (() -> Unit)? = null) {
+    selectionMark: ViewerGlyph? = null, previewHeight: Dp? = null, open: (() -> Unit)? = null) {
     val theme = MaterialTheme.colorScheme
     val shape = Design.current.shape(SurfaceKind.Card)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val border = BorderStroke(if (selected || focused) 2.dp else 1.dp,
-        if (selectionMark != null) theme.onSurface else if (selected || focused) theme.primary else if (hovered) theme.outline else viewerLine)
+    val hasFocus by interaction.collectIsFocusedAsState()
+    val focused = hasFocus && LocalViewerKeyboardNavigation.current
+    val border = BorderStroke(1.dp, when {
+        focused || selectionMark != null -> theme.onSurface
+        selected -> theme.primary.copy(alpha = .65f)
+        hovered -> theme.outline
+        else -> viewerLine
+    })
     val face: @Composable () -> Unit = {
         Column {
             Box {
-                StudioImage(role, bitmap, Modifier.fillMaxWidth(), fit = fit)
+                StudioImage(role, bitmap, Modifier.fillMaxWidth(), fit = fit, previewHeight = previewHeight)
                 if (selectionMark != null) Surface(
                     Modifier.align(Alignment.TopEnd).padding(7.dp).size(28.dp),
                     shape = CircleShape, color = theme.onSurface, contentColor = theme.surface,
@@ -455,8 +653,9 @@ internal fun StudioTile(role: StudioRole, bitmap: ImageBitmap?, title: String, d
             }
             Text("⁨$title⁩", Modifier.padding(start = 9.dp, end = 9.dp, top = 7.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall)
-            Text(detail, Modifier.padding(start = 9.dp, end = 9.dp, bottom = 8.dp), maxLines = 1,
+            if (detail.isNotBlank()) Text(detail, Modifier.padding(horizontal = 9.dp), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = theme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(8.dp))
         }
     }
     if (open == null) Surface(modifier, shape = shape, color = theme.surface, border = border, content = face)

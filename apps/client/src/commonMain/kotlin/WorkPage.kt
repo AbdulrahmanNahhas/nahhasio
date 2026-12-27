@@ -354,12 +354,33 @@ private fun WorkActionMenu(
                     closeMenu()
                     toggleWatched()
                 }
-                if (openArtwork != null) WorkMenuItem("استوديو الصور", ViewerGlyph.Artwork) { closeMenu(); openArtwork() }
+                if (openArtwork != null) WorkMenuItem("تهيئة العمل", ViewerGlyph.Settings) { closeMenu(); openArtwork() }
                 ViewerDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = viewerLine)
                 if (openDownload != null) WorkMenuItem("تنزيل الفيديو", ViewerGlyph.Download) { closeMenu(); openDownload() }
                 WorkMenuItem(if (isFavorite == true) "إزالة من المفضلة" else "إضافة إلى المفضلة",
                     ViewerGlyph.Heart, enabled = isFavorite != null) { closeMenu(); toggleFavorite() }
             }
+    }
+}
+
+internal enum class WorkIdProvider(val field: String, val label: String, val animeOnly: Boolean, val tint: Color) {
+    Tmdb("tmdbId", "TMDB", false, Color(0xFF72D8AA)),
+    Imdb("imdbId", "IMDb", false, Color(0xFFFFC246)),
+    AniList("anilistId", "AniList", true, Color(0xFF77C8FF)),
+    Mal("malId", "MyAnimeList", true, Color(0xFF77C8FF));
+
+    fun matches(provider: String?): Boolean = provider.equals(field.removeSuffix("Id"), true) || provider.equals(label, true)
+
+    fun url(raw: String?, television: Boolean): String? {
+        val id = raw?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        if (this == Imdb) return id.takeIf { it.matches(Regex("tt[0-9]+")) }?.let { "https://www.imdb.com/title/$it/" }
+        if (id.any { it !in '0'..'9' } || (id.toLongOrNull() ?: 0) <= 0) return null
+        return when (this) {
+            Tmdb -> "https://www.themoviedb.org/${if (television) "tv" else "movie"}/$id"
+            AniList -> "https://anilist.co/anime/$id"
+            Mal -> "https://myanimelist.net/anime/$id"
+            Imdb -> null
+        }
     }
 }
 
@@ -369,17 +390,11 @@ private fun workExternalLinks(work: WorkDetail): List<WorkExternalLink> = buildL
     val first = work.installments.firstOrNull()
     val series = work.installments.any { it.kind.value == "season" }
     fun addIds(ids: io.nahhasio.client.api.model.ExternalIds, television: Boolean) {
-        ids.imdbId?.trim()?.takeIf { it.matches(Regex("tt[0-9]+")) }?.let {
-            add(WorkExternalLink("IMDb", "https://www.imdb.com/title/$it/", Color(0xFFFFC246)))
-        }
-        ids.tmdbId?.takeIf { it > 0 }?.let {
-            add(WorkExternalLink("TMDB", "https://www.themoviedb.org/${if (television) "tv" else "movie"}/$it", Color(0xFF72D8AA)))
-        }
-        ids.anilistId?.takeIf { it > 0 }?.let {
-            add(WorkExternalLink("AniList", "https://anilist.co/anime/$it", Color(0xFF77C8FF)))
-        }
-        ids.malId?.takeIf { it > 0 }?.let {
-            add(WorkExternalLink("MyAnimeList", "https://myanimelist.net/anime/$it", Color(0xFF77C8FF)))
+        listOf(
+            WorkIdProvider.Imdb to ids.imdbId, WorkIdProvider.Tmdb to ids.tmdbId?.toString(),
+            WorkIdProvider.AniList to ids.anilistId?.toString(), WorkIdProvider.Mal to ids.malId?.toString(),
+        ).forEach { (provider, id) ->
+            provider.url(id, television)?.let { add(WorkExternalLink(provider.label, it, provider.tint)) }
         }
     }
     addIds(work.externalIds, series)
@@ -532,7 +547,7 @@ private fun WorkEpisodeTile(
                 add(CardLiftAction(if (watched) "إلغاء علامة المشاهدة" else "تعيين كمُشاهدة", ViewerGlyph.Tick, toggle))
             }
             studio?.let { edit ->
-                add(CardLiftAction("تحرير صورة الحلقة", ViewerGlyph.Artwork) {
+                add(CardLiftAction("تهيئة العمل", ViewerGlyph.Settings) {
                     edit(StudioTarget(detail.id, StudioSlot(StudioRole.Still, part.id, entry.id)))
                 })
             }
@@ -598,9 +613,9 @@ private fun WorkMasthead(
             tone = ActionTone.Ghost, icon = ViewerGlyph.Back)
         if (canEdit && openArtworkStudio != null) {
             val studioModifier = Modifier.align(Alignment.TopEnd).padding(horizontal = gutter, vertical = 16.dp)
-            if (phantom) WorkButton("استوديو الصور", ViewerGlyph.Artwork, { openArtworkStudio(detail.id) },
+            if (phantom) WorkButton("تهيئة العمل", ViewerGlyph.Settings, { openArtworkStudio(detail.id) },
                 studioModifier, enabled = !busy, filled = true)
-            else DesignAction("استوديو الصور", { openArtworkStudio(detail.id) },
+            else DesignAction("تهيئة العمل", { openArtworkStudio(detail.id) },
                 studioModifier.viewerGlass(heroGlass, CircleShape, outlined = false), tone = ActionTone.Ghost, enabled = !busy, icon = ViewerGlyph.Artwork)
         }
         val main: @Composable (Modifier) -> Unit = { modifier ->

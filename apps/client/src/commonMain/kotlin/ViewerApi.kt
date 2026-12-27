@@ -71,6 +71,7 @@ internal enum class ViewerError(val message: String) {
     Forbidden("لا يملك حسابك صلاحية الوصول هنا."),
     RateLimited("كثرت محاولات تسجيل الدخول. انتظر قليلًا ثم أعد المحاولة."),
     NotFound("لم يعد هذا العمل متاحًا في المكتبة."),
+    MediaFileConflict("تغيّر الملف أو ربطه. أغلق هذه النافذة وحدّث قائمة الملفات قبل المحاولة."),
     ServerJobNotFound("لم تظهر العملية في سجل العمليات الأخيرة. يمكنك المحاولة مجددًا."),
     PlanetNotFound("لم يعد هذا الكوكب متاحًا في المكتبة."),
     NoLinkedFile("لا يوجد ملف متاح لهذا الإصدار في مكتبة المنزل."),
@@ -109,6 +110,8 @@ internal enum class ViewerError(val message: String) {
     DownloadFailed("تعذّر تنزيل الملف أو التحقّق منه على هذا الجهاز."),
     SubtitleUnavailable("خدمة الترجمة غير متاحة أو غير مهيّأة لهذا الحساب."),
     SubtitleInvalid("تعذّر قراءة ملف الترجمة أو تطبيقه."),
+    DuplicateWork("يوجد عمل مطابق في الفهرس. راجع العنوان أو المعرّفات قبل الإضافة."),
+    WorkImportUnavailable("تعذّر جلب بيانات العمل. راجع المزوّد والمعرّف ونوع الإصدار."),
     EditorConflict("تغيّر السجل أو أحد الأعمال المرتبطة. لم يُحفظ الطلب؛ أعد فتح المحرّر للمراجعة."),
     AccountConflict("تغيّرت بيانات الحساب. أعد فتح النموذج لتحميل النسخة الحالية."),
     SettingsUnavailable("هذه الصفحة غير متاحة على إصدار الخادم المتصل."),
@@ -230,6 +233,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
     suspend fun browse(
         query: String, page: Int, options: BrowseOptions = BrowseOptions(), includeHidden: Boolean = false,
         pageSize: Int = browsePageSize, includeInstallmentBanner: Boolean = false, includeMatchedAlias: Boolean = false,
+        editorIssue: String? = null, editorWorkflow: String? = null,
     ): CatalogPage =
         request(HttpMethod.Get, "/api/v1/catalog/browse", configure = {
             parameter("view", options.view.value)
@@ -250,7 +254,9 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
             val fixed = options.fixedFacets
             val filters = options.filters
             val keys = (fixed + filters.facets).map { it.key }.distinct()
-            if (keys.isNotEmpty() || filters.count > 0) parameter("filters", buildJsonObject {
+            if (keys.isNotEmpty() || filters.count > 0 || editorIssue != null || editorWorkflow != null) parameter("filters", buildJsonObject {
+                editorIssue?.let { put("editorIssue", it) }
+                editorWorkflow?.let { put("editorWorkflow", it) }
                 put("minimumRating", filters.minimumRating)
                 put("maximumRating", filters.maximumRating)
                 if (filters.minimumScores.isNotEmpty()) putJsonObject("minimumScores") {
@@ -451,19 +457,117 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         return null
     }
 
+    suspend fun serverMediaInventory(
+        page: Int, pageSize: Int, workId: String? = null, installmentId: String? = null, episodeId: String? = null,
+    ): ServerFileInventoryPage {
+        require(workId == null || isServerId(workId))
+        require(installmentId == null || isServerId(installmentId))
+        require(episodeId == null || (installmentId != null && isServerId(episodeId)))
+        return request(HttpMethod.Get, "/api/v1/admin/media", configure = {
+            parameter("page", page)
+            parameter("pageSize", pageSize)
+            workId?.let { parameter("workId", it) }
+            installmentId?.let { parameter("installmentId", it) }
+            episodeId?.let { parameter("episodeIds", it) }
+        }) {
+            decode<ServerFileInventoryPage>(2 * 1024 * 1024).also { result ->
+                if (result.page != page || result.pageSize != pageSize || result.items.size > pageSize || result.total < 0 ||
+                    result.items.any { file ->
+                        (workId != null && workId != file.workId) || (installmentId != null && installmentId != file.installmentId) ||
+                            (episodeId != null && episodeId != file.episodeId)
+                    }) throw ViewerException(ViewerError.InvalidResponse)
+            }
+        }
+    }
+
+    suspend fun serverIncoming(folder: String, page: Int = 1): IncomingVideoPage =
+        request(HttpMethod.Get, "/api/v1/admin/media/incoming", configure = {
+            parameter("q", folder)
+            parameter("page", page)
+            parameter("pageSize", 40)
+        }) { decode(256 * 1024) }
+
+    suspend fun previewYouTubeImport(url: String): String =
+        createMediaJob("/api/v1/admin/media/youtube", buildJsonObject { put("url", url) })
+
+    suspend fun queueVideoImport(workId: String, items: List<MediaImportItem>, requestId: String): String {
+        require(isServerId(workId) && items.isNotEmpty())
+        return createMediaJob("/api/v1/admin/media/jobs", buildJsonObject {
+            put("workId", workId)
+            put("idempotencyKey", requestId)
+            putJsonArray("items") {
+                items.forEach { item ->
+                    addJsonObject {
+                        put("installmentId", item.installmentId)
+                        put("episodeId", item.episodeId)
+                        put("relativePath", item.source.relativePath)
+                        put("byteSize", item.source.byteSize)
+                        put("modifiedSeconds", item.source.modifiedSeconds)
+                        if (item.youtubeId != null) {
+                            put("youtubeId", item.youtubeId)
+                            put("quality", "1080")
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    suspend fun startVideoUpload(name: String, size: Long, sha256: String, key: String): VideoUploadProgress =
+        request(HttpMethod.Post, "/api/v1/admin/media/uploads", configure = {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("name", name)
+                put("byteSize", size)
+                put("sha256", sha256)
+                put("idempotencyKey", key)
+            }.toString())
+        }) { decode(4096) }
+
+    suspend fun sendVideoChunk(id: String, offset: Long, bytes: ByteArray): Long {
+        require(isServerId(id) && offset >= 0 && bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024)
+        return request(HttpMethod.Put, "/api/v1/admin/media/uploads/$id", configure = {
+            parameter("offset", offset)
+            contentType(ContentType.Application.OctetStream)
+            timeout { requestTimeoutMillis = 180_000; socketTimeoutMillis = 180_000 }
+            setBody(bytes)
+        }) { (decode<JsonObject>(4096)["offset"] as? JsonPrimitive)?.content?.toLongOrNull() ?: throw ViewerException(ViewerError.InvalidResponse) }
+    }
+
+    suspend fun completeVideoUpload(id: String): VideoUploadCompletion {
+        require(isServerId(id))
+        return request(HttpMethod.Post, "/api/v1/admin/media/uploads/$id/complete") { decode(4096) }
+    }
+
+    suspend fun replaceServerFile(file: ServerFileRegistration, replacement: ServerFileRegistration): String {
+        require(file.workId == replacement.workId && file.installmentId == replacement.installmentId && file.episodeId == replacement.episodeId)
+        require(isServerId(file.id) && isServerId(replacement.id) && file.id != replacement.id && !file.revision.isNullOrBlank())
+        return createMediaJob("/api/v1/admin/media/${file.id}", buildJsonObject {
+            put("action", "replace")
+            put("expectedRevision", file.revision)
+            put("replacementFileId", replacement.id)
+        })
+    }
+
+    suspend fun reassignServerFile(file: ServerFileRegistration, installmentId: String, episodeId: String?): String {
+        require(!file.isTrashed && isServerId(file.id) && !file.revision.isNullOrBlank())
+        require(isServerId(file.workId) && isServerId(installmentId) && (episodeId == null || isServerId(episodeId)))
+        return createMediaJob("/api/v1/admin/media/${file.id}", buildJsonObject {
+            put("action", "reassign")
+            put("expectedRevision", file.revision)
+            put("workId", file.workId)
+            put("installmentId", installmentId)
+            put("episodeId", episodeId)
+        })
+    }
+
     suspend fun serverMediaFiles(ids: Set<String>): ServerFileLookup {
         require(ids.all(::isServerId))
         val found = mutableMapOf<String, ServerFileRegistration>()
         val pageSize = 100
         // The inventory has no file-ID filter. Bound the scan and distinguish a partial lookup.
         for (page in 1..20) {
-            val result = request(HttpMethod.Get, "/api/v1/admin/media", configure = {
-                parameter("page", page)
-                parameter("pageSize", pageSize)
-            }) { decode<ServerFileInventoryPage>(2 * 1024 * 1024) }
-            if (result.page != page || result.pageSize != pageSize || result.items.size > pageSize || result.total < 0) {
-                throw ViewerException(ViewerError.InvalidResponse)
-            }
+            val result = serverMediaInventory(page, pageSize)
             result.items.filter { it.id in ids }.forEach { found[it.id] = it }
             if (found.size == ids.size || page * pageSize >= result.total) return ServerFileLookup(found, complete = true)
         }
@@ -843,7 +947,9 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
     }
 
     suspend fun artworkEditor(operation: StudioOperation, data: JsonObject): kotlinx.serialization.json.JsonElement =
-        request(HttpMethod.Post, "/api/v1/admin/editor", contextualEditor = operation.isContextual,
+        request(HttpMethod.Post, "/api/v1/admin/editor", contextualEditor = operation.isContextual ||
+            operation in setOf(StudioOperation.Create, StudioOperation.Review, StudioOperation.Save),
+            workEditorOperation = operation.takeIf { it == StudioOperation.Create || it == StudioOperation.WorkImport },
             episodeArtworkLookup = operation == StudioOperation.Season || operation == StudioOperation.EpisodeImages,
             configure = {
                 timeout { requestTimeoutMillis = 50_000 }
@@ -880,6 +986,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
         tracking: Boolean = false,
         contextualEditor: Boolean = false,
         episodeArtworkLookup: Boolean = false,
+        workEditorOperation: StudioOperation? = null,
         accountWrite: Boolean = false,
         serverSettings: Boolean = false,
         configure: HttpRequestBuilder.() -> Unit = {},
@@ -922,6 +1029,7 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                         serverSettings -> ViewerError.SettingsInvalid
                         accountWrite && path == "/api/v1/me/password" -> ViewerError.PasswordRejected
                         episodeArtworkLookup -> it.episodeArtworkError()
+                        workEditorOperation == StudioOperation.WorkImport -> ViewerError.WorkImportUnavailable
                         authenticated -> ViewerError.InvalidResponse
                         else -> ViewerError.InvalidInput
                     }
@@ -940,9 +1048,13 @@ internal class ViewerApi(private val library: SavedLibrary, private val client: 
                     429 -> if (path.startsWith("/api/v1/subtitles/")) ViewerError.SubtitleUnavailable else ViewerError.RateLimited
                     409 -> when {
                         serverSettings -> ViewerError.SettingsConflict
+                        workEditorOperation == StudioOperation.Create && it.errorField("message")
+                            ?.startsWith("يوجد عمل مطابق") == true -> ViewerError.DuplicateWork
                         contextualEditor -> ViewerError.EditorConflict
                         accountWrite -> ViewerError.AccountConflict
                         tracking -> ViewerError.ProgressConflict
+                        method == HttpMethod.Post && path.substringBeforeLast('/') == "/api/v1/admin/media" &&
+                            isServerId(path.substringAfterLast('/')) -> ViewerError.MediaFileConflict
                         expectedStatus == 206 -> ViewerError.InvalidResponse
                         else -> ViewerError.Connection
                     }

@@ -70,5 +70,5 @@ private fun ViewerDestination.placeholderDescription() = when (this) {
     ViewerDestination.Home, ViewerDestination.Browse, ViewerDestination.Search, ViewerDestination.Watch,
     ViewerDestination.Episodes, ViewerDestination.People, ViewerDestination.Studios, ViewerDestination.Planets,
     ViewerDestination.Calendar, ViewerDestination.History, ViewerDestination.Collections, ViewerDestination.Library,
-    ViewerDestination.Settings, ViewerDestination.Profile, ViewerDestination.Awards -> ""
+    ViewerDestination.Settings, ViewerDestination.Admin, ViewerDestination.Profile, ViewerDestination.Awards -> ""
 }

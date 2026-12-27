@@ -288,7 +288,7 @@ internal fun CatalogCard(
                         add(CardLiftAction(label, ViewerGlyph.Check) { confirmWatched = true })
                     }
                     openArtworkStudio?.let { edit ->
-                        add(CardLiftAction("استوديو الصور", ViewerGlyph.Artwork) { edit(work.id) })
+                        add(CardLiftAction("تهيئة العمل", ViewerGlyph.Settings) { edit(work.id) })
                     }
                     if (model.canSaveOffline) {
                         val label = if (saved) "إلغاء حفظ العمل" else "حفظ العمل دون اتصال"

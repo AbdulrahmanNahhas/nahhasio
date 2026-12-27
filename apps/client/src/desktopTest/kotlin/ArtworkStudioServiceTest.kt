@@ -36,6 +36,33 @@ class ArtworkStudioServiceTest {
     })
 
     @Test
+    fun movieArtworkUsesTheSelectedFilmOrTheFirstFilmForTheWork() = runBlocking {
+        val movies = StudioSnapshot("revision", Json.parseToJsonElement("""
+            {
+                "canonicalTitle":"Film collection",
+                "format":"animated",
+                "installments":[
+                    {"id":"special","kind":"special","tmdbId":10},
+                    {"id":"first","kind":"movie","tmdbId":42},
+                    {"id":"second","kind":"movie","tmdbId":84}
+                ]
+            }
+        """.trimIndent()).jsonObject)
+        val requestedIds = mutableListOf<String?>()
+        val service = service { operation, input ->
+            assertEquals(StudioOperation.Search, operation)
+            assertEquals("animated-movie", input.string("kind"))
+            requestedIds += input.string("tmdbId")
+            buildJsonObject { putJsonArray("candidates") {} }
+        }
+
+        service.find(movies, StudioSlot(StudioRole.Poster))
+        service.find(movies, StudioSlot(StudioRole.Poster, "second"))
+
+        assertEquals(listOf<String?>("42", "84"), requestedIds)
+    }
+
+    @Test
     fun episodeFetchUsesExactOwnerAndLoadsPreviewThroughServer() = runBlocking {
         val service = service { operation, input ->
             when (operation) {
@@ -91,5 +118,5 @@ class ArtworkStudioServiceTest {
     }
 
     private fun service(call: suspend (StudioOperation, JsonObject) -> JsonElement) =
-        ArtworkStudioService(call, { _, _ -> error("Not used") }, { error("Not used") })
+        ArtworkStudioService(call, { error("Not used") })
 }

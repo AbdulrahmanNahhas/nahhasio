@@ -1,7 +1,6 @@
 package io.nahhasio.client
 
 import androidx.compose.ui.graphics.ImageBitmap
-import io.nahhasio.client.api.model.CatalogPage
 import io.nahhasio.client.api.model.WorkDetail
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +12,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlin.io.encoding.Base64
 
 internal enum class StudioOperation(val wire: String) {
-    Read("read"), Search("search"), Season("season"), EpisodeImages("episodeImages"),
+    Read("read"), Create("create"), Refs("refs"), Vocabulary("vocabulary"), WorkImport("workImport"), Search("search"), Season("season"), EpisodeImages("episodeImages"),
     Preview("preview"), Ingest("ingest"), Assets("assets"), Upload("upload"), Review("review"), Save("save"),
     EntityDetail("entityContextDetail"), EntitySave("entityContextSave"), EntityOptions("entityContextOptions"),
     EntityImages("entityContextImages"), PlanetDetail("planetContextDetail"), PlanetSave("planetContextSave"),
@@ -32,6 +31,19 @@ internal enum class StudioRole(val wire: String, val label: String, val ratio: F
 }
 
 internal data class StudioSlot(val role: StudioRole, val part: String? = null, val episode: String? = null)
+internal data class WorkField(val name: String, val part: String? = null, val episode: String? = null) {
+    val path get() = studioOwnerPath(part, episode) + name
+    fun value(snapshot: StudioSnapshot): JsonElement =
+        name.split('.').fold(snapshot.owner(StudioSlot(StudioRole.Poster, part, episode)) as JsonElement) { node, key ->
+            (node as? JsonObject)?.get(key) ?: JsonNull
+        }
+}
+
+private fun studioOwnerPath(part: String?, episode: String?) = buildString {
+    part?.let { append("installments[$it].") }
+    episode?.let { append("episodes[$it].") }
+}
+
 internal data class StudioCandidate(val url: String, val preview: String, val provider: String,
     val width: Int?, val height: Int?, val language: String?, val match: String?, val textless: Boolean = false) {
     val dimensions get() = width?.let { w -> height?.let { h -> "⁦$w × $h⁩" } } ?: "دقّة غير معروفة"
@@ -81,7 +93,6 @@ internal fun JsonObject.children(key: String) = (get(key) as? JsonArray).orEmpty
 
 internal class ArtworkStudioService(
     internal val call: suspend (StudioOperation, JsonObject) -> JsonElement,
-    val browse: suspend (String, Int) -> CatalogPage,
     val work: suspend (String) -> WorkDetail,
 ) {
     private val previewLimit = Semaphore(1)
@@ -161,9 +172,14 @@ internal class ArtworkStudioService(
                 put("seriesTitle", snapshot.document.string("canonicalTitle").orEmpty())
                 seasonNumber(snapshot, part)?.let { put("season", it) }
             }
-            val ownTmdb = part?.string("tmdbId")?.toLongOrNull()?.takeIf { it > 0 }
-            (if (movie && part != null) ownTmdb ?: snapshot.provider("tmdb").takeIf { snapshot.parts.size == 1 }
-                else snapshot.provider("tmdb"))?.let { put("tmdbId", it) }
+            val tmdbId = if (movie) {
+                val film = part ?: snapshot.parts.firstOrNull { it.string("kind") == "movie" }
+                film?.string("tmdbId")?.toLongOrNull()?.takeIf { it > 0 }
+                    ?: snapshot.provider("tmdb").takeIf { part == null || snapshot.parts.size == 1 }
+            } else {
+                snapshot.provider("tmdb")
+            }
+            tmdbId?.let { put("tmdbId", it) }
             (part?.string("anilistId")?.toLongOrNull()?.takeIf { it > 0 }
                 ?: snapshot.provider("anilist").takeIf { part == null || snapshot.parts.size == 1 })?.let { put("anilistId", it) }
         }) as? JsonObject ?: throw ViewerException(ViewerError.InvalidResponse)
@@ -266,50 +282,94 @@ internal class ArtworkStudioService(
         return result ?: throw ViewerException(ViewerError.InvalidResponse)
     }
 
-    suspend fun apply(snapshot: StudioSnapshot, paths: Map<StudioSlot, String?>): StudioSnapshot {
-        val projection = studioProjection(snapshot, paths)
+    suspend fun reviewWork(snapshot: StudioSnapshot, edits: JsonObject): JsonObject {
+        val projection = buildJsonObject {
+            put("schemaVersion", 1)
+            putJsonArray("fields") { edits.keys.filterNot { it == "id" }.forEach { add(it) } }
+            putJsonArray("records") {
+                addJsonObject {
+                    edits.forEach { (key, value) -> if (key != "id") put(key, value) }
+                    put("id", snapshot.id)
+                }
+            }
+        }
+        return call(StudioOperation.Review, buildJsonObject {
+            put("json", projection.toString())
+            putJsonArray("originals") { addJsonObject { put("id", snapshot.id); put("revision", snapshot.revision) } }
+        }) as? JsonObject ?: throw ViewerException(ViewerError.InvalidResponse)
+    }
+
+    suspend fun saveReviewedWork(ticket: String) {
+        call(StudioOperation.Save, buildJsonObject { put("ticket", ticket) })
+    }
+
+    suspend fun apply(
+        snapshot: StudioSnapshot, paths: Map<StudioSlot, String?>, fields: Map<WorkField, JsonElement> = emptyMap(),
+    ): StudioSnapshot {
+        val projection = studioProjection(snapshot, paths, fields)
         val reviewed = call(StudioOperation.Review, buildJsonObject {
             put("json", projection.toString())
             putJsonArray("originals") { addJsonObject { put("id", snapshot.id); put("revision", snapshot.revision) } }
         }) as? JsonObject
         val ticket = reviewed?.string("ticket") ?: throw ViewerException(ViewerError.InvalidResponse)
         val records = reviewed.children("records")
-        val expected = paths.mapKeys { (slot, _) -> buildString {
-            slot.part?.let { append("installments[$it].") }
-            slot.episode?.let { append("episodes[$it].") }
-            append("media.${slot.role.wire}")
-        } }
+        val expected = buildMap {
+            paths.forEach { (slot, value) ->
+                put(studioOwnerPath(slot.part, slot.episode) + "media.${slot.role.wire}", value?.let(::JsonPrimitive) ?: JsonNull)
+            }
+            fields.forEach { (field, value) -> put(field.path, value) }
+        }
         val actual = records.singleOrNull()?.takeIf { it.string("id") == snapshot.id }?.children("changes")
             ?: throw ViewerException(ViewerError.InvalidResponse)
-        if (actual.size != expected.size || actual.associate { it.string("path") to it.string("after") } != expected)
-            error("تتضمن المراجعة تغييرات خارج الصور المختارة. لم تُطبَّق التغييرات.")
-        call(StudioOperation.Save, buildJsonObject { put("ticket", ticket) })
+        val trailers = expected["trailers"] as? JsonArray
+        val expectedFields = if (trailers == null) expected else expected - "trailers"
+        val trailerChanges = actual.filter { it.string("path")?.startsWith("trailers[") == true }
+        val remaining = if (trailers == null) actual else actual - trailerChanges.toSet()
+        val received = remaining.associate { it.string("path") to it["after"] }
+        if (remaining.size != expectedFields.size || received.keys != expectedFields.keys ||
+            expectedFields.any { (key, value) -> normalizedWorkValue(key, value) != normalizedWorkValue(key, received[key]) } ||
+            (trailers != null && !trailerReviewMatches(snapshot.document.children("trailers"), trailers, trailerChanges)))
+            error("تتضمن المراجعة تغييرات خارج المسودة. لم تُطبَّق التغييرات.")
+        saveReviewedWork(ticket)
         return read(snapshot.id)
     }
 }
 
-internal fun studioProjection(snapshot: StudioSnapshot, changes: Map<StudioSlot, String?>): JsonObject {
-    require(changes.isNotEmpty())
+internal fun studioProjection(
+    snapshot: StudioSnapshot, changes: Map<StudioSlot, String?>, fields: Map<WorkField, JsonElement> = emptyMap(),
+): JsonObject {
+    require(changes.isNotEmpty() || fields.isNotEmpty())
     changes.keys.forEach(snapshot::owner)
-    fun media(part: String?, episode: String?) = buildJsonObject {
-        changes.forEach { (slot, path) -> if (slot.part == part && slot.episode == episode) {
-            put(slot.role.wire, path?.let(::JsonPrimitive) ?: JsonNull)
-        } }
+    fields.keys.forEach { it.value(snapshot) }
+    val parts = (changes.keys.map { it.part } + fields.keys.map { it.part }).filterNotNull().toSet()
+    val episodeParts = (changes.keys.filter { it.episode != null }.map { it.part } +
+        fields.keys.filter { it.episode != null }.map { it.part }).toSet()
+    fun JsonObjectBuilder.editOwner(part: String?, episode: String?) {
+        fields.forEach { (field, value) ->
+            if (field.part == part && field.episode == episode && !field.name.startsWith("score.")) put(field.name, value)
+        }
+        val scores = fields.filterKeys { it.part == part && it.episode == episode && it.name.startsWith("score.") }
+        if (scores.isNotEmpty()) putJsonObject("score") { scores.forEach { (field, value) -> put(field.name.substringAfter('.'), value) } }
+        // Keep the existing sort title when the original title is edited.
+        if (part == null && WorkField("canonicalTitle") in fields && WorkField("sortTitle") !in fields) {
+            snapshot.document["sortTitle"]?.let { put("sortTitle", it) }
+        }
+        media(changes, part, episode).takeIf { it.isNotEmpty() }?.let { put("media", it) }
     }
     val record = buildJsonObject {
         put("id", snapshot.id)
-        media(null, null).takeIf { it.isNotEmpty() }?.let { put("media", it) }
-        if (changes.keys.any { it.part != null }) putJsonArray("installments") {
+        editOwner(null, null)
+        if (parts.isNotEmpty()) putJsonArray("installments") {
             snapshot.parts.forEach { part ->
                 addJsonObject {
                     val id = part.string("id")
                     put("id", id)
-                    media(id, null).takeIf { it.isNotEmpty() }?.let { put("media", it) }
-                    if (changes.keys.any { it.part == id && it.episode != null }) putJsonArray("episodes") {
+                    if (id in parts) editOwner(id, null)
+                    if (id in episodeParts) putJsonArray("episodes") {
                         part.children("episodes").forEach { episode -> addJsonObject {
                             val episodeId = episode.string("id")
                             put("id", episodeId)
-                            media(id, episodeId).takeIf { it.isNotEmpty() }?.let { put("media", it) }
+                            editOwner(id, episodeId)
                         } }
                     }
                 }
@@ -321,4 +381,45 @@ internal fun studioProjection(snapshot: StudioSnapshot, changes: Map<StudioSlot,
         putJsonArray("fields") { record.keys.filterNot { it == "id" }.forEach { add(it) } }
         putJsonArray("records") { add(record) }
     }
+}
+
+private fun media(changes: Map<StudioSlot, String?>, part: String?, episode: String?) = buildJsonObject {
+    changes.forEach { (slot, value) ->
+        if (slot.part == part && slot.episode == episode) put(slot.role.wire, value?.let(::JsonPrimitive) ?: JsonNull)
+    }
+}
+
+private fun normalizedWorkValue(path: String, value: JsonElement?): JsonElement? {
+    if (path.contains(".score.")) (value as? JsonPrimitive)?.doubleOrNull?.let { return JsonPrimitive(it) }
+    val items = value as? JsonArray ?: return value
+    return when (path) {
+        "aliases", "genres", "tags", "tones", "countries", "planets" -> JsonArray(items.sortedBy { it.toString() })
+        "credits", "relations", "externalIds" -> JsonArray(items.sortedBy { row ->
+            (row as? JsonObject)?.entries?.sortedBy { it.key }?.joinToString() ?: row.toString()
+        })
+        else -> value
+    }
+}
+
+private fun trailerReviewMatches(before: List<JsonObject>, expected: JsonArray, changes: List<JsonObject>): Boolean {
+    val result = before.associateBy { it.string("id").orEmpty() }.toMutableMap()
+    val originals = result.keys.toSet()
+    val fieldPath = Regex("""trailers\[([^]]+)](?:\.([A-Za-z]+))?""")
+    for (change in changes) {
+        val path = fieldPath.matchEntire(change.string("path").orEmpty()) ?: return false
+        val (_, id, field) = path.groupValues
+        if (!isServerId(id)) return false
+        val updated = change["after"] ?: return false
+        if (field.isEmpty()) {
+            if (updated == JsonNull) result.remove(id)
+            else result[id] = updated as? JsonObject ?: return false
+        } else {
+            val row = result[id] ?: return false
+            result[id] = JsonObject(row + (field to updated))
+        }
+    }
+    fun normalized(rows: List<JsonObject>) = rows.map { row ->
+        if (row.string("id") in originals) row else JsonObject(row - "id")
+    }.sortedBy { it.string("position")?.toIntOrNull() }
+    return normalized(result.values.toList()) == normalized(expected.filterIsInstance<JsonObject>())
 }

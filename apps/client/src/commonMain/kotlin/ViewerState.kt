@@ -30,6 +30,7 @@ internal data class TorrentPicker(
 )
 
 internal data class ViewerState(
+    val catalogEditVersion: Int = 0,
     val library: SavedLibrary? = null,
     val choosingLibrary: Boolean = false,
     val offlineOnly: Boolean = false,

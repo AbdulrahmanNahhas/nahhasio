@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.*
 import org.junit.Assume.assumeTrue
 import java.nio.file.Files
 import java.util.UUID
@@ -102,7 +103,7 @@ class DesktopViewerServerTest {
             assertNull(onlineChange.error)
             assertTrue(assertNotNull(onlineChange.savedDetail).pending.isEmpty())
             assertEquals(0, onlineChange.deviceSaved?.single()?.pendingCount)
-            val onlineUnit = assertNotNull(onlineChange.savedDetail?.viewing?.unit(target))
+            val onlineUnit = assertNotNull(onlineChange.savedDetail.viewing.unit(target))
             assertEquals(unit.isPlayed, onlineUnit.isPlayed)
             val peer = ViewerApi(library, desktopHttpClient())
             try {
@@ -132,6 +133,142 @@ class DesktopViewerServerTest {
         }
     }
 
+    @Test
+    fun catalogEditorFiltersBeforePaginationAndSavesDataWithArtwork() = runBlocking {
+        val library = fixtureLibrary()
+        val api = ViewerApi(library, desktopHttpClient())
+        val member = ViewerApi(library, desktopHttpClient())
+        val hiddenId = "97100000-0000-4000-8000-000000000004"
+        try {
+            api.login("admin@demo.local", "demo12345")
+            member.login("offline@demo.local", "demo12345")
+            val all = BrowseOptions(sort = BrowseSort.Title, filters = BrowseFilters(privacy = BrowsePrivacy.All))
+            val privateWorks = all.copy(filters = BrowseFilters(privacy = BrowsePrivacy.Private))
+            val hidden = api.browse("Hidden Film", 1, privateWorks, pageSize = 1, editorIssue = "external-ids",
+                editorWorkflow = "published")
+            assertEquals(1, hidden.total)
+            assertEquals(hiddenId, hidden.items.single().work.id)
+            assertTrue(api.browse("Hidden Film", 1, privateWorks.copy(library = BrowseLibrary.Anime),
+                editorIssue = "external-ids").items.isEmpty())
+            assertTrue(api.browse("Hidden Film", 1, all.copy(filters = BrowseFilters(privacy = BrowsePrivacy.Public)),
+                editorIssue = "external-ids").items.isEmpty())
+            val missingLogos = api.browse("", 1, all, pageSize = 1, editorIssue = "logo")
+            assertTrue(missingLogos.total > 1)
+            assertTrue(api.browse("", 2, all, pageSize = 1, editorIssue = "logo")
+                .items.single().work.id != missingLogos.items.single().work.id)
+            assertEquals(ViewerError.Forbidden, assertFailsWith<ViewerException> {
+                member.browse("", 1, all, editorIssue = "external-ids")
+            }.reason)
+
+            val fixtureWork = api.work("97100000-0000-4000-8000-000000000001")
+            val season = fixtureWork.installments.single { it.id == "97200000-0000-4000-8000-000000000001" }
+            val first = season.episodes.first { it.position == 1 }
+            val second = season.episodes.first { it.position == 2 }
+            val inventory = api.serverMediaInventory(1, 10, fixtureWork.id, season.id, first.id)
+            assertEquals(1, inventory.total)
+            val linked = inventory.items.single()
+            assertEquals("range.mp4", linked.relativePath)
+            assertEquals(ViewerError.Forbidden, assertFailsWith<ViewerException> {
+                member.serverMediaInventory(1, 10, fixtureWork.id, season.id, first.id)
+            }.reason)
+            assertEquals(ViewerError.MediaFileConflict, assertFailsWith<ViewerException> {
+                api.reassignServerFile(linked.copy(revision = "stale"), season.id, second.id)
+            }.reason)
+            val job = api.reassignServerFile(linked, season.id, second.id)
+            assertEquals("queued", api.findServerMediaJob(job)?.status?.value)
+            assertEquals(linked.id, api.serverMediaInventory(1, 10, fixtureWork.id, season.id, first.id).items.single().id)
+
+            val editor = ArtworkStudioService(api::artworkEditor, api::work)
+            val newDocument = buildJsonObject {
+                put("canonicalTitle", "Compose reviewed import fixture")
+                put("titleAr", "عمل جديد تجريبي")
+                put("isPrivate", true)
+                put("workflowStatus", "draft")
+                putJsonArray("installments") {
+                    addJsonObject {
+                        put("kind", "season")
+                        put("title", "موسم تجريبي")
+                        putJsonArray("episodes") { addJsonObject { put("number", 1) } }
+                    }
+                }
+            }
+            val create = buildJsonObject { put("json", newDocument.toString()) }
+            assertEquals(ViewerError.Forbidden, assertFailsWith<ViewerException> {
+                member.artworkEditor(StudioOperation.Create, create)
+            }.reason)
+            val createReview = api.artworkEditor(StudioOperation.Create, create) as JsonObject
+            val signed = buildJsonObject { put("ticket", assertNotNull(createReview.string("ticket"))) }
+            val created = api.artworkEditor(StudioOperation.Save, signed) as JsonObject
+            val newId = assertNotNull(created.string("createdId"))
+            assertEquals(newId, (api.artworkEditor(StudioOperation.Save, signed) as JsonObject).string("createdId"))
+            assertEquals(ViewerError.DuplicateWork, assertFailsWith<ViewerException> {
+                api.artworkEditor(StudioOperation.Create, create)
+            }.reason)
+            val newWork = editor.read(newId)
+            val newPart = assertNotNull(newWork.parts.single().string("id"))
+            val newEpisode = assertNotNull(newWork.parts.single().children("episodes").single().string("id"))
+            val credit = editor.read(fixtureWork.id).document.children("credits").first()
+            val changes = mapOf(
+                WorkField("dubLanguages") to JsonArray(listOf(JsonPrimitive("ar"))),
+                WorkField("audience") to JsonPrimitive("teen"),
+                WorkField("credits") to JsonArray(listOf(credit)),
+                WorkField("relations") to JsonArray(listOf(buildJsonObject {
+                    put("target", fixtureWork.canonicalTitle); put("kind", "related"); put("notes", "")
+                })),
+                WorkField("trailers") to JsonArray(listOf(buildJsonObject {
+                    put("youtubeVideoId", "CCCCCCC0012"); put("title", "مقطع تجريبي"); put("language", JsonNull)
+                    put("position", 0); put("isPrimary", true)
+                })),
+                WorkField("score.story", newPart) to JsonPrimitive(7.5),
+                WorkField("releaseDate", newPart, newEpisode) to JsonPrimitive("2026-05-04"),
+            )
+            val editedWork = editor.apply(newWork, emptyMap(), changes)
+            changes.filterKeys { it.name != "trailers" }.forEach { (field, value) ->
+                assertEquals(value, field.value(editedWork), field.path)
+            }
+            assertEquals("CCCCCCC0012", editedWork.document.children("trailers").single().string("youtubeVideoId"))
+            val structureReview = editor.reviewWork(editedWork, buildJsonObject {
+                putJsonArray("installments") { addJsonObject {
+                    put("id", newPart)
+                    putJsonArray("episodes") {
+                        addJsonObject { put("id", newEpisode) }
+                        addJsonObject { put("number", 2) }
+                    }
+                } }
+            })
+            editor.saveReviewedWork(assertNotNull(structureReview.string("ticket")))
+            assertEquals(listOf(1.0, 2.0), api.work(newId).installments.single().episodes.map { it.number.toDouble() })
+            val sourceEntries = listOf(YouTubeImportEntry("first", "الحلقة ١", true),
+                YouTubeImportEntry("duplicate-first", "Episode 1", true), YouTubeImportEntry("second", "Episode 2", true))
+            assertEquals(mapOf("second" to second.id), suggestYouTubeEpisodeLinks(sourceEntries, season.episodes))
+
+            val snapshot = editor.read(hiddenId)
+            val logo = StudioSlot(StudioRole.Logo)
+            val summary = WorkField("summary")
+            val policy = WorkField("playbackPolicy")
+            val originalPolicy = policy.value(snapshot)
+            val filesOnly = kotlinx.serialization.json.JsonPrimitive("files-only")
+            val originalSummary = summary.value(snapshot)
+            val originalLogo = snapshot.path(logo)
+            val caption = kotlinx.serialization.json.JsonPrimitive("ملخص تحريري تجريبي")
+            val banner = assertNotNull(editor.read("97100000-0000-4000-8000-000000000001").path(StudioSlot(StudioRole.Banner)))
+            val saved = editor.apply(snapshot, mapOf(logo to banner), mapOf(summary to caption, policy to filesOnly))
+            try {
+                assertEquals(caption, summary.value(saved))
+                assertEquals(filesOnly, policy.value(saved))
+                assertEquals("files-only", api.work(hiddenId).playbackPolicy?.value)
+                assertEquals(banner, saved.path(logo))
+                assertTrue(api.browse("Hidden Film", 1, privateWorks, editorIssue = "logo").items.isEmpty())
+            } finally {
+                editor.apply(saved, mapOf(logo to originalLogo), mapOf(summary to originalSummary, policy to originalPolicy))
+            }
+        } finally {
+            api.logout()
+            member.logout()
+            api.close()
+            member.close()
+        }
+    }
     @Test
     fun filtersClipsAndRoundTripsWorkDiscussion() = runBlocking {
         val api = ViewerApi(fixtureLibrary(), desktopHttpClient())

@@ -44,19 +44,33 @@ internal fun studioDraftPreview(
 
 @Composable
 internal fun StudioReview(
-    doc: StudioSnapshot, detail: WorkDetail, draft: Map<StudioSlot, StudioDraft>, service: ArtworkStudioService,
+    doc: StudioSnapshot, detail: WorkDetail, draft: Map<StudioSlot, StudioDraft>,
+    fields: Map<WorkField, kotlinx.serialization.json.JsonElement>, service: ArtworkStudioService,
     model: ViewerViewModel, decode: (ByteArray) -> ImageBitmap?, busy: Boolean, error: String?,
     back: () -> Unit, remove: (StudioSlot) -> Unit, apply: () -> Unit,
 ) {
     val groups = draft.entries.sortedWith(compareBy({ it.key.part != null }, { it.key.part }, { it.key.episode }, { it.key.role }))
         .groupBy { it.key.part to it.key.episode }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("مراجعة صور ⁨${doc.title}⁩", style = MaterialTheme.typography.titleLarge)
+        Text("مراجعة تغييرات ⁨${doc.title}⁩", style = MaterialTheme.typography.titleLarge)
         if (busy) SourceNotice("جارٍ تطبيق التغييرات…", busy = true)
         error?.let { SourceNotice(it, error = true) }
         LazyVerticalGrid(if (draft.size == 1) GridCells.Fixed(1) else GridCells.Adaptive(430.dp),
             Modifier.weight(1f, fill = false),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            fields.forEach { (field, value) ->
+                fullWidth("field:${field.path}") {
+                    io.nahhasio.client.ui.ViewerPagePanel(Modifier.fillMaxWidth()) {
+                        val part = detail.installments.firstOrNull { it.id == field.part }
+                        val episode = part?.episodes?.firstOrNull { it.id == field.episode }
+                        val heading = listOfNotNull(part?.title, episode?.displayTitle(), workFieldLabels[field.name])
+                        Text(heading.joinToString(" · "), style = MaterialTheme.typography.titleMedium)
+                        Text("قبل: ${workFieldDisplay(field.name, field.value(doc))}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("بعد: ${workFieldDisplay(field.name, value)}")
+                    }
+                }
+            }
             groups.forEach { (owner, changes) ->
                 val part = detail.installments.firstOrNull { it.id == owner.first }
                 val episode = part?.episodes?.firstOrNull { it.id == owner.second }
@@ -79,17 +93,11 @@ internal fun StudioReview(
                                 WorkIconButton("إزالة هذا التغيير", ViewerGlyph.Close, { remove(slot) },
                                     Modifier.size(40.dp), enabled = !busy)
                             }
-                            Row(Modifier.widthIn(max = if (slot.role == StudioRole.Poster) 440.dp else 860.dp).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StudioTile(slot.role, currentBitmap, "الحالية",
-                                    if (current == null) "بلا صورة" else if (doc.path(slot) == null) "من العمل" else "",
-                                    Modifier.weight(1f), fit = true)
-                                StudioTile(slot.role, proposed, "المقترحة",
-                                    if (change == StudioDraft.Inherit) "استخدام صورة العمل"
-                                    else if (change is StudioDraft.Restore) "استعادة صورة محفوظة"
-                                    else if (proposed == null) "المعاينة غير متاحة بعد" else "",
-                                    Modifier.weight(1f), fit = true)
-                            }
+                            StudioArtworkComparison(slot.role, currentBitmap,
+                                if (current == null) "بلا صورة" else if (doc.path(slot) == null) "من العمل" else "",
+                                proposed, if (change == StudioDraft.Inherit) "استخدام صورة العمل"
+                                else if (change is StudioDraft.Restore) "استعادة صورة محفوظة"
+                                else if (proposed == null) "المعاينة غير متاحة بعد" else "في المسودة")
                         }
                     }
                 }
@@ -98,10 +106,10 @@ internal fun StudioReview(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             WorkButton("العودة للتحرير", ViewerGlyph.Back, back, enabled = !busy)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text("تبقى الصور السابقة في المكتبة.", style = MaterialTheme.typography.labelMedium)
+                if (draft.isNotEmpty()) Text("تبقى الصور السابقة في المكتبة.", style = MaterialTheme.typography.labelMedium)
             }
-            WorkButton("تطبيق · ⁦${draft.size}⁩", ViewerGlyph.Check, apply,
-                enabled = !busy && draft.isNotEmpty(), primary = true, neutralPrimary = true)
+            WorkButton("تطبيق · ⁦${draft.size + fields.size}⁩", ViewerGlyph.Check, apply,
+                enabled = !busy && (draft.isNotEmpty() || fields.isNotEmpty()), primary = true, neutralPrimary = true)
         }
     }
 }
