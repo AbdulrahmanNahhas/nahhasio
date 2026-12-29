@@ -30,12 +30,10 @@ output.write_text(
     + "];\n"
 )
 subprocess.run(["rustfmt", "--edition", "2024", str(output)], check=True)
-contract = root / "packages/api-contract/openapi.json"
+contract = root / "apps/watch/api/openapi.json"
 document = json.loads(contract.read_text())
 document["components"]["schemas"]["ProfileUpdate"]["properties"]["avatarKey"][
     "enum"
 ] = ["nahhasio-library.svg", "nahhasio-orbit.svg", *keys]
 contract.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n")
-print(
-    f"Updated {len(keys)} shared avatar options. Run pnpm client:generate and rebuild server/client."
-)
+print(f"Updated {len(keys)} shared avatar options. Rebuild the server and clients.")

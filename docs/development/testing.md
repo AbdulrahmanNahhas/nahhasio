@@ -6,16 +6,15 @@ catalog and disposable fixtures for writes. Report source, fixture and installed
 ## Quick checks
 
 ```sh
-devenv shell -- pnpm check
-devenv shell -- pnpm -r test
+devenv shell -- cargo fmt --all -- --check
+devenv shell -- cargo clippy --workspace --all-targets --locked -- -D warnings
 devenv shell -- cargo test --workspace --locked
 devenv shell -- cargo test --locked -p media-transfer --features http
 devenv shell -- python3 tools/docs/check_docs.py
 ```
 
-The recursive pnpm suite includes PostgreSQL schema integration tests. Run it against a disposable
-database with the migrations and test seed applied, as in [CI](../../.github/workflows/ci.yml).
-Use the isolated runners below for server and editor writes.
+The [server CI job](../../.github/workflows/ci.yml) applies the bundled migration history to
+disposable PostgreSQL 17. Use the isolated runners below for server and editor writes.
 
 ## Rust CLI and migration acceptance
 
@@ -26,20 +25,19 @@ devenv shell -- bash bin/test-rust-catalog
 This starts and removes a private socket-only PostgreSQL cluster under `/tmp`; it never uses the
 development/family `DATABASE_URL`. It exercises the bundled migration history, rollback, the shared
 maintenance lock, guarded/audited mutations, reference/scoped lookup, redaction and the actual CLI
-binary's JSON/exit behavior. Separate empty fixture databases prove Rust → Drizzle and Drizzle →
-Rust continuation of the same ledger without replaying migrations. The ignored Rust integration
+binary's JSON/exit behavior. It compares applied hashes and timestamps to the historical journal,
+checks that reapplication is a no-op, and rejects altered or missing ledgers. The ignored Rust integration
 test requires `NAHHASIO_TEST_DATABASE_URL` and refuses databases outside its named socket fixture.
 Do not set that variable to the family catalog. These checks are local runtime acceptance, not
 production migration, Fedora installation, native desktop or independent-backup acceptance.
 
-The same script runs `apps/server/tests/editor_postgres.rs` with private artwork storage and no
-usable Node worker. It covers Planets, People/Studios, credits, JSON reviews, work create/review/save,
+The same script runs `apps/server/tests/editor_postgres.rs` with private artwork storage.
+It covers Planets, People/Studios, credits, JSON reviews, work create/review/save,
 reference lookup, image upload/deduplication/assignment/rename/unlink/deletion, stale/tampered tickets,
 retained files and old image paths, authorization, rollback and composite foreign-key deletion guards.
-It compares Rust and legacy TypeScript exports of the same persisted fixture and exercises the
-compiled CLI's whole-work merge import and rollback. It also compares all ten report presets,
-checks typed aggregation/discovery, explicit missing-reference creation, native media commands
-and guarded purge with retained files. All migrations use the single Drizzle ledger.
+It compares the work export and all ten report presets with captured synthetic reference results.
+It also checks whole-work merge import and rollback, typed aggregation, explicit
+missing-reference creation, and native media commands including guarded purge with retained files.
 By default this script makes no live provider requests. For an explicit provider smoke check,
 run `devenv shell -- env NAHHASIO_LIVE_PROVIDER_ACCEPTANCE=1 bash bin/test-rust-catalog`
 with the optional credentials described in [Environment configuration](getting-started.md#environment-configuration).
@@ -59,9 +57,9 @@ Compose build. The server image recipe enables `torrent-playback`; separately ve
 image, private cache setup and add-on configuration. Request `Prefer: include=torrent-playback` on
 `GET /api/v1/server/info` for the configured capability without changing the legacy response.
 
-TypeScript regeneration and the Compose compatibility comparison test the declared contract,
-not all Rust response behavior. The disposable viewer runner validates login, viewer state,
-media redaction and range delivery against the real Rust server with generated TypeScript schemas.
+The Compose compatibility comparison checks OpenAPI against the numbered release baseline.
+The disposable viewer runner validates login, viewer state, media redaction and range delivery
+against the real Rust server. Rust tests validate JSON responses directly against OpenAPI.
 It covers shared and private-only artwork, authorized 304s and denied conditional requests.
 It also checks that a member cannot access admin inventory and that merged media routes emit
 template-based traces. Keep Android assembly, Android playback and physical TV input as separate

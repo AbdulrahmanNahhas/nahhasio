@@ -222,7 +222,8 @@ if [[ "$mode" == --public-peer ]]; then
   exit
 fi
 python3 bin/test-torrent-sources.py check "$root" "$origin"
-NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" node packages/api-contract/tests/viewer-server.fixture.mts
+NAHHASIO_COMPOSE_VIEWER_TEST_ORIGIN="$origin" \
+  cargo test --locked -p nahhasio-server --test viewer_http -- --ignored
 python3 - "$root/server.log" <<'PY'
 import re
 import sys

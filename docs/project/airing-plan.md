@@ -43,7 +43,7 @@ before changing those rules.
   playback source. An elapsed date can make a unit eligible under the release rule. It cannot
   establish a playable file, change source permissions, or publish editorial work.
 - Decide what **Today**, **Upcoming**, **Airing**, **On hiatus**, **Completed**, and unknown dates
-  should mean. The [stored release statuses](../../packages/database/src/schema.ts) are
+  should mean. The [stored release statuses](../../crates/catalog-core/migrations/0000_current_catalog.sql) are
   announced, airing, completed, and unknown. Add a stored state only when a real workflow
   needs one. Choose a shared server date boundary and preserve the source's
   date precision and market when they affect interpretation.

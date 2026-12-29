@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
-const JOURNAL: &str = include_str!("../../../packages/database/drizzle/meta/_journal.json");
+const JOURNAL: &str = include_str!("../migrations/meta/_journal.json");
 const SOURCES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 
 #[derive(Deserialize)]
@@ -125,8 +125,8 @@ pub async fn status(connection: &mut PgConnection, history: &[Migration]) -> Res
     check(history, &applied)
 }
 
-/// Must run in a caller-owned READ WRITE transaction. The maintenance lock is shared with
-/// the existing Node runner; a rollback removes all SQL and ledger inserts together.
+/// Must run in a caller-owned READ WRITE transaction. Keep the historical maintenance lock;
+/// a rollback removes all SQL changes and ledger inserts together.
 pub async fn apply(connection: &mut PgConnection, history: &[Migration]) -> Result<Status> {
     let acquired = sqlx::query_scalar::<_, bool>("select pg_try_advisory_xact_lock(23103,1000)")
         .fetch_one(&mut *connection)

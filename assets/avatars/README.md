@@ -11,9 +11,8 @@ filenames (at most 512 KiB), then run:
 
 ```sh
 devenv shell -- python3 bin/update-avatar-catalog
-devenv shell -- pnpm client:generate
 ```
 
-Rebuild both server and client after catalog changes. The UI discovers these assets with Vite;
-the server accepts only entries in its generated embedded allowlist. No database migration or
+Rebuild the server and clients after catalog changes. The server accepts only entries
+in its generated embedded allowlist. No database migration or
 local image-directory configuration is required. Rebuild installed Flatpaks separately for distribution.

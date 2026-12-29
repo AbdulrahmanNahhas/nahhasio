@@ -8,8 +8,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-CONTRACT = "packages/api-contract/openapi.json"
+CONTRACT = Path(__file__).with_name("openapi.json")
 BASELINE = "a0029edf90f6495a945b9267f0cc1e9ba6063ef3"
+BASELINE_CONTRACT = "packages/api-contract/openapi.json"
 VIEWER_PATHS = (
     "/api/v1/server/info",
     "/api/v1/auth/login",
@@ -179,9 +180,9 @@ def viewer_contract(document):
 
 def main():
     baseline = json.loads(subprocess.check_output(
-        ["git", "show", f"{BASELINE}:{CONTRACT}"], cwd=ROOT, text=True,
+        ["git", "show", f"{BASELINE}:{BASELINE_CONTRACT}"], cwd=ROOT, text=True,
     ))
-    current = json.loads((ROOT / CONTRACT).read_text())
+    current = json.loads(CONTRACT.read_text())
     old_contract = viewer_contract(baseline)
     new_contract = viewer_contract(current)
     if old_contract != new_contract:

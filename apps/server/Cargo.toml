@@ -37,7 +37,8 @@ media-transfer = { path = "../../crates/media-transfer", features = ["http"], op
 tempfile = "3"
 
 [dev-dependencies]
-tower.workspace = true
+jsonschema = { version = "0.56", default-features = false }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "query"] }
 
 [lints]
 workspace = true

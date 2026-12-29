@@ -51,13 +51,23 @@ jobs:
           apps/client/gradlew -p apps/client --no-daemon -Pnahhasio.android=true :androidApp:assembleDebug
 
   interface:
-    name: Interface, contracts and database fixtures
+    name: OpenAPI and documentation compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The viewer contract check reads the numbered 0.2.0 baseline.
+      - name: Documentation links and skill metadata
+        run: python3 tools/docs/check_docs.py
+      - name: Compose viewer contract compatibility
+        run: python3 apps/watch/api/check_compose_compatibility.py
+      - name: Private catalog snapshots
+        run: python3 tools/fixtures/test_catalog_lists.py
+  server:
+    name: Rust server and operator CLI
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:23102/nahhasio_ci
-      ARCADIA_SEED_DEMO_ACCOUNTS: "true"
-      NODE_ENV: test
     services:
       postgres:
         image: postgres:17
@@ -72,41 +82,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # The viewer contract check reads the numbered 0.2.0 baseline.
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          version: 12.9.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Lint and formatting
-        run: pnpm lint && pnpm format:check
-      - name: Documentation links and skill metadata
-        run: python3 tools/docs/check_docs.py
-      - name: Contract drift and TypeScript
-        run: |
-          python3 packages/api-contract/scripts/check_compose_compatibility.py
-          python3 packages/api-contract/scripts/generate.py
-          git diff --exit-code -- packages/api-contract/src/generated.ts
-          pnpm typecheck
-      - name: Bootstrap disposable database fixtures
-        run: |
-          pnpm db:migrate
-          pnpm db:seed
-      - name: TypeScript and contract tests
-        run: pnpm -r test
-      - name: Build interface and shared tooling
-        run: pnpm -r build
-  server:
-    name: Rust server and operator CLI
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
@@ -128,6 +103,12 @@ jobs:
         run: cargo test --locked -p nahhasio-server -p nahhasio-cli -p nahhasio-catalog
       - name: Build installed Rust binaries
         run: cargo build --locked -p nahhasio-server -p nahhasio-cli
+      - name: Verify the bundled migration history on disposable PostgreSQL
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:23102/nahhasio_ci
+        run: |
+          target/debug/nahhasio migrate apply --write --json
+          target/debug/nahhasio migrate status --json | python3 -c 'import json, sys; s = json.load(sys.stdin); assert s["applied"] > 0 and not s["pending"], s'
 
   release:
     name: Release trust and signed repository metadata

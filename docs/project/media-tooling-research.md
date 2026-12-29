@@ -68,9 +68,9 @@ platform surface; do not send embed URLs to the native byte-stream player.
 
 | Area                     | Nuvio Desktop                                                                                                   | Nahhasio                                                                                                                                                    |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop UI and packaging | Kotlin Multiplatform with Compose Multiplatform. Gradle builds a desktop JVM app for Linux, macOS, and Windows. | React, TypeScript, TanStack, and UI SDK in a Rust GTK4/libadwaita shell with WebKitGTK. The Linux release ships as a Flatpak.                               |
-| Client services          | Gradle declares Coil for image loading, Ktor for networking, and Supabase SDK modules.                          | TanStack Query and the typed native bridge connect the viewer and admin UI to a family-run Rust/Axum service. PostgreSQL owns the catalog and account data. |
-| Playback                 | Desktop releases use native libmpv.                                                                             | Native media and torrent paths use libmpv. Provider embeds run on a separate WebKit surface.                                                                |
+| Desktop UI and packaging | Kotlin Multiplatform with Compose Multiplatform. Gradle builds a desktop JVM app for Linux, macOS, and Windows. | The Kotlin/Compose desktop app ships as a Linux Flatpak. |
+| Client services          | Gradle declares Coil for image loading, Ktor for networking, and Supabase SDK modules.                          | The client connects to a family-run Rust/Axum service. PostgreSQL owns the catalog and account data. |
+| Playback                 | Desktop releases use native libmpv.                                                                             | Native media and torrent paths use libmpv. |
 
 [Nuvio Desktop source](https://github.com/NuvioMedia/NuvioDesktop) ·
 [Gradle dependencies](https://github.com/NuvioMedia/NuvioDesktop/blob/Dev/gradle/libs.versions.toml) ·

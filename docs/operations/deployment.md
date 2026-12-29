@@ -23,7 +23,7 @@ independent interface/backend/native jobs; its hosted result must be checked aft
 
 ### Release version inputs
 
-The root `Cargo.toml` owns the Rust release version. Keep `package.json`, Compose's
+The root `Cargo.toml` owns the Rust release version. Keep Compose's
 `nahhasioVersion` in `apps/client/gradle.properties`, the production AppStream metadata, and
 `HOST_TOOLS_VERSION` in `packaging/operations/operations.py` aligned. Refresh `Cargo.lock` for a
 version bump. The manually dispatched release workflow prepares a numbered, signed draft on the

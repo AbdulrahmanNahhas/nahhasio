@@ -8,8 +8,7 @@ Read [PROJECT](../project/overview.md) for intent and [ROADMAP](../project/roadm
 
 ## Schema and inspection
 
-The active schema is defined in `packages/database` and the sole migration history in
-`packages/database/drizzle`. The [current baseline](migration-baseline.md) preserves the catalog and its
+The ordered SQL in `crates/catalog-core/migrations` defines the active schema. The [current baseline](migration-baseline.md) preserves the catalog and its
 ledger. Historical row counts are in Git; use explicit read-only CLI inspection for current counts.
 [Schema service ownership](service-ownership.md) maps the tables to their consumers. A basic table
 view does not imply implemented writes, jobs or stored-media delivery.
@@ -92,7 +91,7 @@ is required to browse data already saved on the device.
 Use the nahhasio-db skill. Routine authorized family edits start with the
 [HTTPS catalog editor](../operations/catalog-operator.md). Raw CLI SQL is read-only by default. Do not export session/password
 rows or log secrets during inspection. PostgreSQL is canonical; the sole schema history is
-`packages/database/drizzle/`.
+`crates/catalog-core/migrations/`.
 
 Before moving the live database/artwork: independent backups, checksum/restore verification,
 counts/content/constraint checks, artwork containment/link checks, then approved cutover.

@@ -163,12 +163,16 @@ def import_pack(args):
     source_identity = (source.port or 5432, urllib.parse.unquote(source.path))
     target_identity = (target.port or 5432, urllib.parse.unquote(target.path))
     query = urllib.parse.parse_qs(target.query)
+    target_host = query.get("host", [target.hostname or "localhost"])[0]
+    target_sslmode = query.get("sslmode", ["prefer"])[0]
     database = urllib.parse.unquote(target.path.removeprefix("/"))
     if source_url == target_url or source_identity == target_identity:
         raise ValueError("Development target must differ from the source database")
     if (target.hostname not in (None, "localhost", "127.0.0.1", "::1")
             or set(query) - {"host", "sslmode"}
-            or any(not (host.startswith("/") or host in ("localhost", "127.0.0.1", "::1")) for host in query.get("host", []))
+            or any(len(values) != 1 for values in query.values())
+            or (target_host not in ("localhost", "127.0.0.1", "::1")
+                and not (target_host.startswith("/") and "," not in target_host))
             or not re.fullmatch(r"nahhasio_dev_[a-z0-9_]+", database)
             or args.confirm_empty_database != database):
         raise ValueError("Target must be an explicitly confirmed local nahhasio_dev_* database")
@@ -193,6 +197,30 @@ def import_pack(args):
     args.artwork_root.mkdir(mode=0o700, parents=True)
     cli.call("migrate", "apply", "--dry-run")
     cli.call("migrate", "apply", "--write")
+    environment = clean_environment(target_url, args.artwork_root)
+    environment.update({
+        "PGDATABASE": database,
+        "PGHOST": target_host,
+        "PGPORT": str(target.port or 5432),
+        "PGSSLMODE": target_sslmode,
+    })
+    # Match the connection already checked and used by the Rust CLI.
+    for key, value in (("PGUSER", target.username), ("PGPASSWORD", target.password)):
+        if value is not None:
+            environment[key] = urllib.parse.unquote(value)
+    seed_accounts = subprocess.run(
+        [sys.executable, str(ROOT / "bin/development-fixtures.py"), "--accounts-sql"],
+        capture_output=True, timeout=30, check=True,
+    ).stdout
+    result = subprocess.run(
+        ["psql", "-Xq", "--single-transaction", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+        env=environment,
+        input=b"SET TRANSACTION READ WRITE;\n"
+              + (ROOT / "packaging/development/taxonomy.sql").read_bytes() + seed_accounts,
+        capture_output=True, timeout=180, check=False,
+    )
+    if result.returncode:
+        raise RuntimeError("Development vocabulary or account seeding failed")
     for resource in ("role", "planet", "genre", "tone", "tag", "country", "entity"):
         for record in pack["references"][resource]:
             conditions = ["--where", "name=" + record["name"], "--where", "kind=" + record["kind"]] if resource == "entity" else ["--where", "slug=" + record["slug"]]
@@ -214,22 +242,19 @@ def import_pack(args):
     with tempfile.TemporaryDirectory(prefix="nahhasio-development-") as temporary:
         for document in pack["works"]:
             for record in objects(document):
+                if record is not document:
+                    # Child IDs belong to the original work. The editor allocates IDs for new children.
+                    record.pop("id", None)
                 for role, path in list(record.get("media", {}).items()):
                     if path is not None:
                         record["media"][role] = mapping[path]
+            for field in ("awards", "trailers"):
+                for record in document.get(field, []):
+                    record.pop("id", None)
             path = Path(temporary) / (str(uuid.UUID(document["id"])) + ".json")
             write_json(path, document)
             cli.call("work", "apply", "--file", str(path), "--create-only", "--create-missing", "--dry-run")
             cli.call("work", "apply", "--file", str(path), "--create-only", "--create-missing", "--write")
-    environment = clean_environment(target_url, args.artwork_root)
-    environment["ARCADIA_SEED_DEMO_ACCOUNTS"] = "true"
-    # Explicit development operation after the empty-target guard. The existing seeder owns
-    # compatible password hashes and test identities; production auth rows are never exported.
-    result = subprocess.run(["pnpm", "--filter", "@arcadia/database", "db:seed"], cwd=ROOT,
-                            env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            timeout=180, check=False)
-    if result.returncode:
-        raise RuntimeError("Development account seeding failed; the original source database was untouched")
     write_json(args.artwork_root.parent / "development-pack-import.json",
                {"purpose": "development-only", "database": database,
                 "workIds": [work["id"] for work in pack["works"]], "artworkRoot": str(args.artwork_root)})

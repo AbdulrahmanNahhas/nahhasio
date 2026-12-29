@@ -1,15 +1,12 @@
 .git
 .devenv*
 .direnv
-node_modules
-**/node_modules
 target
 data
 dist
 .env*
 **/.env*
 test-results
-playwright-report
 
 # Project-local SDKs and review data are not server build inputs.
 .flatpak*
@@ -22,7 +19,6 @@ devenv.local.*
 catalog-lists
 **/dist
 **/test-results
-**/.playwright-build
 **/*.pem
 **/*.key
 .beads*

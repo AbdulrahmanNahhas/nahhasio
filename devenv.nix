@@ -6,17 +6,6 @@
 }:
 
 {
-  languages.javascript = {
-    enable = true;
-    package = pkgs.nodejs_24;
-    npm.enable = false;
-    pnpm = {
-      enable = true;
-      package = pkgs.pnpm_12;
-      install.enable = true;
-    };
-  };
-  languages.typescript.enable = true;
   languages.rust.enable = true;
   languages.rust.channel = "stable";
   dotenv.enable = true;
@@ -114,16 +103,18 @@
   };
 
   enterTest = ''
-    pnpm check
+    set -e
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo test --workspace --locked
+    python3 tools/docs/check_docs.py
+    python3 apps/watch/api/check_compose_compatibility.py
+    python3 tools/fixtures/test_catalog_lists.py
   '';
 
   scripts.env-versions.exec = ''
     set -eu
     printf 'Project: %s\n' "$DEVENV_ROOT"
-    command -v node
-    node --version
-    command -v pnpm
-    pnpm --version
     command -v rustc
     rustc --version
     command -v cargo
@@ -133,8 +124,6 @@
   scripts.env-check.exec = ''
     set -eu
     env-versions
-    test "$(node -p 'process.versions.node.split(".")[0]')" = 24
-    case "$(pnpm --version)" in 12.*) ;; *) echo "Expected pnpm 12" >&2; exit 1 ;; esac
     rustc --version | grep -Eq '^rustc [0-9]+\.[0-9]+\.[0-9]+ '
   '';
 }

@@ -123,11 +123,6 @@ async fn rust_planet_api_preserves_authorization_revisions_and_atomicity() {
         Some("nahhasio_test_rust_migrations")
     );
     assert!(options.get_socket().is_some());
-    assert_eq!(
-        std::env::var("NAHHASIO_EDITOR_ROOT").as_deref(),
-        Ok("/nonexistent-rust-editor-fixture"),
-        "Node fallback must be unusable for this test"
-    );
     let pool = database_pool(&url).unwrap();
     setup(&pool).await;
     let api = router(pool.clone());

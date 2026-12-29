@@ -1,18 +1,16 @@
 # Nahhasio API contract
 
-`openapi.json` is the single versioned OpenAPI 3.1 contract. The generated TypeScript
-schemas and client live in `src/generated.ts`. Kotlin models are generated into the
-[Compose client](../../apps/client/README.md) build. Regenerate both from the same document.
+`openapi.json` is the versioned OpenAPI 3.1 contract. Gradle generates Kotlin models for the
+[Compose client](../../client/README.md) directly from this document.
 
 ```sh
-devenv shell -- pnpm --filter @nahhasio/api-contract generate
-devenv shell -- python3 packages/api-contract/scripts/check_compose_compatibility.py
-devenv --profile compose shell -- gradle -p apps/client desktopTest
+devenv shell -- python3 apps/watch/api/check_compose_compatibility.py
+devenv shell -- cargo test --locked -p nahhasio-server --test viewer_http
+devenv --profile compose shell -- apps/client/gradlew -p apps/client desktopTest
 ```
 
-Native Rust owns bounded HTTP transport and session secrets. Desktop UI validates native
-replies using generated schemas and feature-owned boundary schemas. No private local-admin
-credential belongs in the client. The server enforces current account/admin access per operation.
+Native Rust owns bounded HTTP transport and session secrets. Server integration tests
+validate JSON directly against this contract. The server enforces account/admin access per operation.
 
 The Compose compatibility check compares the current viewer endpoints and their referenced
 schemas with the numbered 0.2.0 candidate baseline. It normalizes OpenAPI nullability and explicit
@@ -21,8 +19,7 @@ expanding the migration. Rolling upgrade and rollback remain separate installed 
 
 ## Contract rules
 
-- Use parsed, typed input/output; update OpenAPI and its generator together for new model shapes.
-- Current generator supports objects, refs, arrays, unions, nullable values, records and JSON.
+- Update OpenAPI and the affected Rust types together when changing public model shapes.
 - Keep stable catalog IDs, bounded pagination, deterministic sorting and cancellation.
 - Separate viewer data, private editorial/admin fields, file identity and actual playback access.
 - Asset URLs/IDs do not expose server filesystem paths; fetch registered artwork with native auth.
@@ -33,9 +30,8 @@ expanding the migration. Rolling upgrade and rollback remain separate installed 
 - `hasMediaFile` is a recorded mapping, not proof that a file exists or is currently playable.
 - Work/part/episode ancestry and account ownership remain server-enforced.
 - Viewing progress, manually watched state and offline/job state are distinct records.
-- Full-document editor operations use authenticated Rust services shared with the local operator
-  CLI; no private Node worker is installed.
+- Full-document editor operations use authenticated Rust services shared with the local operator CLI.
 
 Detailed current models and endpoints are in OpenAPI/source rather than repeated field tables.
-Read [PROJECT](../../docs/project/overview.md), [DEVELOPMENT](../../docs/development/getting-started.md) and
-[TESTING](../../docs/development/testing.md) for product scope, transport and acceptance limits.
+Read [PROJECT](../../../docs/project/overview.md), [DEVELOPMENT](../../../docs/development/getting-started.md) and
+[TESTING](../../../docs/development/testing.md) for product scope, transport and acceptance limits.

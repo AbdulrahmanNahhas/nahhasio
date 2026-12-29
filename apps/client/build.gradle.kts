@@ -64,7 +64,7 @@ val generateClientVersion = tasks.register("generateClientVersion") {
 }
 
 val generatedContract = layout.buildDirectory.dir("generated/nahhasio-contract")
-val openApi = layout.projectDirectory.file("../../packages/api-contract/openapi.json")
+val openApi = layout.projectDirectory.file("../watch/api/openapi.json")
 openApiGenerate {
     generatorName.set("kotlin")
     library.set("multiplatform")

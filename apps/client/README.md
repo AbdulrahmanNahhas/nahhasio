@@ -5,7 +5,7 @@ point, and an opt-in [Android app host](../../docs/project/android.md#assemble-t
 Install the published Linux app using the [Flatpak guide](../../packaging/flatpak/README.md#install-and-update).
 The [desktop follow-up](../../docs/project/desktop-follow-up.md) lists changes after 0.5.0.
 The library picker can test, save, reopen, switch and remove connections. It uses the generated
-[OpenAPI](../../packages/api-contract/openapi.json) model, Ktor, kotlinx.serialization, and an
+[OpenAPI](../watch/api/openapi.json) model, Ktor, kotlinx.serialization, and an
 Arabic RTL Compose screen backed by ViewModel and StateFlow.
 The screen follows the React Add Library dialog's panel and connection-test controls. Continue
 from a verified library to sign in by email, then search Browse, open a work and inspect an episode.

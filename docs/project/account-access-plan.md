@@ -21,7 +21,7 @@ account workspace can add additional policy controls after the server boundary i
   The [write guard](../../apps/server/src/auth/write.rs) also checks and locks the unrestricted
   policy for viewer mutations. Replacing the blanket denial requires real scoped reads and
   writes across every affected entry point.
-- The [schema](../../packages/database/src/schema.ts) has account capabilities, content policies,
+- The [schema](../../crates/catalog-core/migrations/0000_current_catalog.sql) has account capabilities, content policies,
   admin restrictions, and title/tag/genre/entity/planet block tables. Verify enforcement before
   exposing a control for any of these finer-grained policies.
 - The existing native client scopes remembered sessions and offline state to a server and

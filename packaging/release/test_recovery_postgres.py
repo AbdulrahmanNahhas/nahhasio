@@ -65,15 +65,15 @@ class PostgreSQLRecovery(unittest.TestCase):
         (worker.config_root / "owner-password").write_text("disposable-fixture")
         (worker.data / "data/media-operations").mkdir(parents=True)
         (worker.data / "data/media-operations/receipt.json").write_text('{"fixture":"retained"}')
-        journal = json.loads((ROOT / "packages/database/drizzle/meta/_journal.json").read_text())
+        journal = json.loads((ROOT / "crates/catalog-core/migrations/meta/_journal.json").read_text())
         sql = "BEGIN; SET ROLE nahhasio_owner;\n"
         entries = journal["entries"][:through_migration + 1]
         for entry in entries:
-            source = (ROOT / "packages/database/drizzle" / (entry["tag"] + ".sql")).read_text()
+            source = (ROOT / "crates/catalog-core/migrations" / (entry["tag"] + ".sql")).read_text()
             sql += source + "\n"
         sql += "CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations(id serial primary key,hash text not null,created_at bigint);\n"
         for entry in entries:
-            digest = hashlib.sha256((ROOT / "packages/database/drizzle" / (entry["tag"] + ".sql")).read_bytes()).hexdigest()
+            digest = hashlib.sha256((ROOT / "crates/catalog-core/migrations" / (entry["tag"] + ".sql")).read_bytes()).hexdigest()
             sql += f"INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES('{digest}',{entry['when']});\n"
         sql += "UPDATE server_instance SET id='00112233-4455-4677-8899-aabbccddeeff' WHERE singleton; INSERT INTO titles(id,canonical_title,sort_title,summary) VALUES('00112233-4455-4677-8899-aabbccddee01','Recovery fixture','Recovery fixture','Retained summary');\n"
         artwork = b"retained-artwork-fixture"
@@ -87,7 +87,7 @@ class PostgreSQLRecovery(unittest.TestCase):
         with patch.object(operations.subprocess, "run", side_effect=self.transport):
             fingerprint = worker.operator(release["server"]["image"], worker.config["database"], ["migrate", "fingerprint"])["schemaVersion"]
             digest = hashlib.sha256()
-            history = ROOT / "packages/database/drizzle"
+            history = ROOT / "crates/catalog-core/migrations"
             for source in sorted([*history.glob("*.sql"), history / "meta/_journal.json"]):
                 digest.update(source.relative_to(history).as_posix().encode() + b"\0")
                 digest.update(source.read_bytes() + b"\0")

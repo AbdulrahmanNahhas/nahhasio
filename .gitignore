@@ -1,24 +1,14 @@
-node_modules
 .DS_Store
 dist
 dist-ssr
 *.local
 .env*
 !.env.example
-.tanstack
-.wrangler
-.output
-.vinxi
-test-results/
-playwright-report/
 __unconfig*
 todos.json
 
 # Native processes can leave large ELF core dumps in their working directory.
 core.*
-
-# typescript
-*.tsbuildinfo
 
 # Native workspace and build artifacts.
 /target/

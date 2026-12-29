@@ -5,8 +5,8 @@ It uses the compiled Rust CLI's real `work export`, `work apply`, typed referenc
 artwork ingest. It does not copy authentication tables, sessions, tracking, provider keys or host
 configuration. It never resets, shrinks, truncates or deletes the current laptop catalog.
 
-This is preparation tooling; no pack was exported and no database was created while implementing
-it. Runtime acceptance uses disposable data after the deployment code is complete.
+The export and initialization flow is verified with a synthetic source and an empty,
+disposable target. Use the production backup tooling for recovery.
 
 ## Export a selected sample
 
@@ -30,8 +30,9 @@ python3 packaging/development/development-pack.py export \
 
 The new private directory contains `pack.json` and copied, checksum-addressed images. It is not
 a disaster-recovery backup: it omits most episodes, non-primary artwork, cross-work relations,
-award ceremony links and private curator notes. Selected work/part/episode IDs and primary
-artwork bytes remain useful for development. Referenced vocabulary/planet/role/entity records
+award ceremony links and private curator notes. The imported sample retains work IDs and primary
+artwork bytes; the editor assigns fresh installment, episode, trailer and recognition IDs.
+Referenced vocabulary/planet/role/entity records
 are included without account data. Do not commit private exported packs.
 
 ## Initialize a separate empty local database
@@ -49,16 +50,15 @@ devenv shell -- python3 packaging/development/development-pack.py initialize \
   --confirm-empty-database nahhasio_dev_local
 ```
 
-Run through `devenv shell` so the existing pnpm development seeder is available. Both URL
+Run through `devenv shell` for Cargo and PostgreSQL tools. Both URL
 environment variables remain required for the explicit source/target refusal boundary. During
 initialization only the target is contacted. URLs and upstream command output are not printed.
 
 Initialization applies the canonical bundled migration chain to the empty target, giving it a
 new server UUID. It imports selected reference records, ingests copied artwork and remaps paths,
-then dry-runs and applies each whole work through the guarded CLI. Finally the existing explicitly
-development-only seeder creates its local test identities with compatible password hashes. No
-production password or account record is copied. Its standard demo credentials belong only in
-this isolated local database; do not use the development seeder on the family server.
+then dry-runs and applies each whole work through the guarded CLI. The pack uses the same
+synthetic accounts as the local stack: `admin@demo.local` and `friend@demo.local` initially
+use `demo12345`. No production password or account record is copied.
 
 A partial failure leaves the new development database/files for inspection; the script never
 automatically drops a database or overwrites an existing artwork root. Use another newly created

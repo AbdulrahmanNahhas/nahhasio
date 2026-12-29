@@ -9,10 +9,10 @@ artwork records, viewing history or database functions/constraints were replaced
 
 ## Active migration history
 
-`packages/database/drizzle/0000_current_catalog.sql` is the new starting point. Its SQL captures
+`crates/catalog-core/migrations/0000_current_catalog.sql` is the new starting point. Its SQL captures
 the adopted structure, including functions, triggers, indexes and constraints. The baseline
-snapshot matched `schema.ts` at adoption. Subsequent migrations are ordered by the
-[active journal](../../packages/database/drizzle/meta/_journal.json). PostgreSQL 17 or
+snapshot matched the schema at adoption. Subsequent migrations are ordered by the
+[active journal](../../crates/catalog-core/migrations/meta/_journal.json). PostgreSQL 17 or
 newer is required. Keep `pg_trgm` available for the existing search index.
 
 An empty installation applies this baseline. It creates a new server identity and the 16 controlled
@@ -22,8 +22,8 @@ SQL and retains its original server identity and data.
 
 The previous 31 SQL files/snapshots are retired from the active checkout. They remain in Git and
 in the private backup. There is one migration tree and one ledger, not parallel old/new runners.
-Future changes add migrations after `0000`; do not change the baseline once adopted. Rust and
-Drizzle both validate applied timestamps/checksums and reject inconsistent or unbaselined populated
+Future changes append migrations; do not change applied SQL. The Rust runner
+validates applied timestamps/checksums and rejects inconsistent or unbaselined populated
 databases. Application startup never migrates, imports, seeds or cleans data.
 
 ## Recovery checkpoint
@@ -73,10 +73,10 @@ Normal operators use the compiled tool with an explicitly selected database:
 ./bin/nahhasio migrate apply --dry-run --json
 ```
 
-For a future schema change: generate an additive migration, review its SQL and any hand-owned
-functions/triggers, back up, rehearse on a restored copy, verify preservation/compatibility, then
-apply the approved migration explicitly. Source snapshots alone do not include every database
-function/trigger; preserve those SQL definitions in the same history.
+For a future schema change, add an ordered SQL file and a matching entry with a strictly
+increasing timestamp in the active journal. Review SQL and functions/triggers, back up,
+rehearse on a restored copy, verify compatibility, then apply the migration explicitly.
+Historical snapshots remain with the ledger; PostgreSQL and the ordered SQL define the schema.
 
 The one-time baseline-adoption helper and its private rehearsal helper are retired from the
 checkout after completed adoption; Git retains their exact sources. Do not repeat adoption on an

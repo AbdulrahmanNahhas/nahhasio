@@ -22,8 +22,8 @@ media jobs, and enabled maintenance operations. Browser routing is not authoriza
 
 The [historical GTK parental guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/work/parental-guide.tsx)
 showed **الألفاظ النابية والكحول** as **غير مقيّم** in its full view.
-[PostgreSQL](../../packages/database/src/schema.ts) and the
-[domain classification](../../packages/domain/src/classification.ts) store three dimensions.
+[PostgreSQL](../../crates/catalog-core/migrations/0000_current_catalog.sql) and the Rust
+[work document schema](../../crates/catalog-core/src/editor/contracts.json) store three dimensions.
 Each has four severity values. The missing piece is the **fourth dimension**, currently represented
 by the profanity and alcohol row.
 

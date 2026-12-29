@@ -4,16 +4,15 @@
 
 ## Repository map
 
-| Path                                          | Responsibility                                                        |
-| --------------------------------------------- | --------------------------------------------------------------------- |
-| [apps/client](../../apps/client/README.md)    | Compose on Linux and opt-in Android                                   |
-| apps/server                                   | Rust API, authorization, HTTP media and media worker                  |
-| crates/catalog-core, crates/cli               | Shared operations and direct-database operator binary                 |
-| crates/media-transfer, crates/torrent-sources | Server-owned torrent playback and provider requests                   |
-| packages/api-contract                         | OpenAPI and generated client contracts                                |
-| packages/database                             | PostgreSQL schema, sole Drizzle migration ledger and recovery tools   |
-| tools/catalog-reference                       | Disposable export/report comparison fixtures                          |
-| packaging                                     | Compose test Flatpak, server packaging and installed-release recovery |
+| Path                                                                          | Responsibility                                                        |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [apps/client](../../apps/client/README.md)                      | Compose client on Linux and opt-in Android                         |
+| apps/server                                                             | Watch Rust API, authorization, HTTP media and media worker            |
+| crates/catalog-core, crates/cli                                               | Shared operations and direct-database operator binary                 |
+| crates/media-transfer, crates/torrent-sources                                 | Server-owned torrent playback and provider requests                   |
+| apps/watch/api                                                         | Versioned OpenAPI contract and compatibility check                   |
+| crates/catalog-core/migrations                                                     | Versioned PostgreSQL migrations and historical ledger metadata       |
+| packaging                                                                     | Compose test Flatpak, server packaging and installed-release recovery |
 
 ## Run/build
 
@@ -27,18 +26,19 @@ PostgreSQL listens on 23102, the Rust API on 23103, and the media worker follows
 Only the guarded development launcher bootstraps the local catalog. New catalogs start without
 works; `admin@demo.local` and `friend@demo.local` initially use `demo12345`. Passwords and catalog
 data persist. The database is in `.devenv/state/development-postgres` and server files live under
-`data/development-local/demo/`. For live UI iteration use [Compose Hot Reload](compose-hot-reload.md).
+`data/development-local/demo/`. With development PostgreSQL already running and the API stopped,
+`devenv shell -- bash bin/nahhasio-dev-server --existing` requires the development identity and
+skips migrations and seeding. Use `http://127.0.0.1:23103` in Compose. See [Compose Hot Reload](compose-hot-reload.md) for UI iteration.
 
 ## Environment configuration
 
 See [`.env.example`](../../.env.example) for private local overrides and the
-[operations runbook](../operations/runbook.md) for server configuration. Node and pnpm support
-contract generation and database tooling. The installed server and operator CLI are Rust binaries.
+[operations runbook](../operations/runbook.md) for server configuration. Cargo builds the server and the operator CLI. Gradle generates the Compose models from OpenAPI.
 
 ## Direct-database operator CLI
 
 Build with `devenv shell -- cargo build --locked -p nahhasio-cli`; the executable is
-`target/debug/nahhasio`. It runs outside the checkout and needs no Node process. To install a
+`target/debug/nahhasio`. It runs outside the checkout. To install a
 release binary on the operator's PATH, use `cargo install --locked --path crates/cli` in the
 development environment. `DATABASE_URL` is required; no database is implicitly selected.
 
@@ -67,17 +67,17 @@ contracts with the server. Editor audit identity requires `NAHHASIO_CLI_ACTOR`; 
 review/save additionally needs the same private 32-byte hex `NAHHASIO_EDITOR_SECRET` across commands.
 Server tickets instead use a process-local random key and expire after 15 minutes. Do not print
 these environment values. The public `bin/nahhasio` and workspace scripts invoke the
-compiled Rust tool, without an implicit database or Node fallback. Build the debug binary first;
+compiled Rust tool with an explicitly selected database. Build the debug binary first;
 `NAHHASIO_CLI_BIN` selects another installed/release binary. `help --json` describes commands and
 flags; `schema --resources` lists resource aliases. `work template/schema` and help need no database.
 `media ingest <file-or-approved-provider-url>`, `media assign <asset>` and `media purge` share server
 artwork guards. Media commands require `--write`/`--dry-run`; purge commits additionally need
 `--yes` and retain physical files for recovery. Dry runs roll back database changes but may leave
 recoverable orphan image bytes. Actor references resolve by UUID, slug or display name.
-The former TypeScript CLI entry point and editors are removed. `tools/catalog-reference` retains
-only the export/report oracle and acceptance helpers; it is never shipped or used by the server.
+The [verification suite](testing.md#rust-cli-and-migration-acceptance) checks work exports and
+reports against expected results captured from the previous reference implementation.
 
-Migrations embed the sole `packages/database/drizzle/` history in the binary, compare applied
+Migrations embed the sole `crates/catalog-core/migrations/` history in the binary, compare applied
 hashes/timestamps, refuse gaps/unknown/newer histories and unjournalled nonempty databases, and
 use the existing `(23103,1000)` PostgreSQL maintenance lock. No `_sqlx_migrations` ledger is added.
 They run only through `nahhasio migrate apply --dry-run` or `--write`, never application startup.
@@ -100,15 +100,16 @@ Rust provider operations use TMDB, Fanart and AniList. See
 precedence and storage. Provider HTTPS requests have fixed endpoints, no redirects, time and size
 limits, and a shared connection pool. Uploads need `NAHHASIO_MEDIA_ROOT` and optional
 `NAHHASIO_PUBLIC_MEDIA_ROOT` in deployment; checkout-relative defaults are development convenience.
-Input schemas are checked-in generated data from the existing Zod contracts, with semantic guards
-in Rust. `pnpm typecheck` checks schema drift; regenerate with
-`pnpm --filter @arcadia/contracts generate:rust-editor`. Old open reviews must reload after this transition.
+The editor validates against the checked-in [input schemas](../../crates/catalog-core/src/editor/contracts.json)
+and applies semantic guards in Rust. When changing a public editor operation, update its
+input schema and the [OpenAPI contract](../../apps/watch/api/README.md) together.
 
 ## Build and verification
 
 ```sh
 devenv shell -- cargo build --locked -p nahhasio-server -p nahhasio-cli
-devenv shell -- pnpm check
+devenv shell -- cargo fmt --all -- --check
+devenv shell -- cargo clippy --workspace --all-targets --locked -- -D warnings
 devenv --profile compose shell -- apps/client/gradlew -p apps/client desktopTest
 ```
 
@@ -118,4 +119,4 @@ See the [verification guide](testing.md) for isolated server and Compose integra
 
 Start with [AGENTS.md](../../AGENTS.md), the relevant [Beads issue](tracker.md), and its owning
 source and verification command. Use the catalog skills for record and editorial changes.
-Compose UI review uses [Hot Reload](compose-hot-reload.md) with one window owner.
+Use [the Compose UI skill](../../.agents/skills/nahhasio-compose-ui/SKILL.md) for shared controls and UI review.

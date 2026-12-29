@@ -12,7 +12,7 @@ inspection and a disposable restored database. No change to the live catalog is 
 The schema still stores `titles.dub_languages` and `titles.dubbing_notes`. They are carried
 by work projections and editor documents. The Work UI still shows dubbing detail and legacy
 filter links, and the editor reads old dub data as a fallback when editorial languages are absent.
-The newer [editorial language migration](../../packages/database/drizzle/0002_editorial_languages.sql)
+The newer [editorial language migration](../../crates/catalog-core/migrations/0002_editorial_languages.sql)
 adds work languages, installment overrides and contribution languages. These have distinct
 semantics from actual audio/video tracks and playback policy. Trace the current
 [work editor](../../crates/catalog-core/src/editor/work.rs),
@@ -46,7 +46,7 @@ semantics from actual audio/video tracks and playback policy. Trace the current
 | Access, invitations and account rules           | Several tables have inspection without full enforcement. Reuse the tables with planned owners in [family access](../project/account-access-plan.md), or record why a specific unused alternative should be retired.                     |
 | Lists, follows, saved views and notifications   | Compare actual read/write routes with the requirements for My Library, account Home, and airing. Reuse supported records where semantics and scope match. Give remaining placeholders a decision and owner before expanding the schema. |
 | Family events, recommendations and reactions    | Check account activity, visibility and authorized write paths before deciding whether to keep, implement a focused feature, or retire. An inspection row alone is insufficient evidence either way.                                     |
-| Old compatibility fields and dev/recovery paths | Check OpenAPI, generated types, Rust and TypeScript reference tools, importer fixtures, Nix/package workflows and existing backups. A recovery-only consumer is a documented reason to retain a reader even after UI migration.         |
+| Old compatibility fields and dev/recovery paths | Check OpenAPI, generated Compose models, Rust operator tools, importer fixtures, Nix/package workflows and existing backups. A recovery-only consumer is a documented reason to retain a reader even after UI migration.         |
 
 For each candidate record the owner, runtime reader/writer, relationship constraints, row coverage,
 decision, replacement and verification. Keep actionable tasks with the [private tracker](../development/tracker.md).

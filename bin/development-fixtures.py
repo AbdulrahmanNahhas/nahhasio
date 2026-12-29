@@ -2,10 +2,10 @@
 """Synthetic development fixtures only; never import a family catalog."""
 from pathlib import Path
 import hashlib, struct, zlib, sys
-if '--accounts-only' not in sys.argv[2:] and '--automated-test' not in sys.argv[2:]:
+
+accounts_sql = sys.argv[1:] == ['--accounts-sql']
+if not accounts_sql and '--accounts-only' not in sys.argv[2:] and '--automated-test' not in sys.argv[2:]:
  raise SystemExit('Synthetic works are restricted to isolated automated tests.')
-root=Path(sys.argv[1]).resolve()
-(root/'artwork').mkdir(exist_ok=True)
 def png(name,w,h,rows):
  def chunk(t,d):return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
  data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows)))+chunk(b'IEND',b'')
@@ -32,6 +32,11 @@ def finish(name):
 for n,(email,role,kind,label) in enumerate([('admin@demo.local','owner','admin','المشرف التجريبي'),('friend@demo.local','member','family','حساب الصديق')],1):
  uid=f'demo-user-{n}'; aid=f'97000000-0000-4000-8000-{n:012}'
  sql += [f"INSERT INTO auth_users(id,name,email,role) VALUES('{uid}','{label}','{email}','{role}');",f"INSERT INTO accounts(id,auth_user_id,kind,status,display_name,avatar_key,slug) VALUES('{aid}','{uid}','{kind}','active','{label}','anon-{n}.png','demo-{n}');",f"INSERT INTO auth_accounts(id,account_id,provider_id,user_id,password) VALUES('{uid}','{uid}','credential','{uid}','{hash}');",f"INSERT INTO account_content_policies(account_id,audience,age,sexuality_risk,behavioral_risk,theology_risk) VALUES('{aid}','adult','18+','high','high','high');"]
+if accounts_sql:
+ print('\n'.join(sql[2:]))
+ sys.exit()
+root=Path(sys.argv[1]).resolve()
+(root/'artwork').mkdir(exist_ok=True)
 if '--accounts-only' in sys.argv[2:]:
  finish('مكتبة التطوير المحلية')
  sys.exit()

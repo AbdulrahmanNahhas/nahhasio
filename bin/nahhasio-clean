@@ -10,9 +10,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHES = (
-    "node_modules/.cache",
-    "node_modules/.vite",
-    "node_modules/.vite-temp",
     "tools/docs/__pycache__",
     "packaging/flatpak/__pycache__",
     "packaging/operations/__pycache__",

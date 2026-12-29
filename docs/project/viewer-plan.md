@@ -117,7 +117,7 @@ make every day and keep optional controls close to the job they affect.
   entity search or pagination. Keep Arabic aliases,
   mixed-script queries, and exact matches in the acceptance examples.
 - **Make personal collections worth revisiting.** Reuse the existing
-  [collections and ordered items](../../packages/database/src/schema.ts) for manual lists if
+  [collections and ordered items](../../crates/catalog-core/migrations/0000_current_catalog.sql) for manual lists if
   their permissions fit. Offer **Add to list** from a work and a useful list cover assembled from
   its posters. Put recent progress, completed works, and favorites in My Library, with history
   and optional personal notes and ratings one step deeper. Any family sharing should be an

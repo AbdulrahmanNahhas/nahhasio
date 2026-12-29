@@ -27,7 +27,7 @@ def release_channel(version):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--schema-root", type=Path, default=Path("packages/database/drizzle"))
+    parser.add_argument("--schema-root", type=Path, default=Path("crates/catalog-core/migrations"))
     parser.add_argument("--fingerprint", action="store_true")
     parser.add_argument("--channel-for")
     parser.add_argument("--version")
