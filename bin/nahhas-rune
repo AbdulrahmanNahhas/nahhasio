@@ -47,11 +47,17 @@ print(rune["git"], rune["rev"])
     exec cargo run --locked -p nahhas-watch -- "$@"
     ;;
   test-player)
+    test_mode=1
+    if [[ ${2-} == --torrent-only ]]; then
+      test_mode=torrent
+      shift
+    fi
+    [[ $# == 1 ]] || { echo 'Usage: nahhas-rune test-player [--torrent-only]' >&2; exit 2; }
     command -v weston >/dev/null || { echo 'Use devenv --profile rune-test shell' >&2; exit 1; }
     [[ -x "$cli" ]] || { echo 'Run nahhas-rune setup first' >&2; exit 1; }
     runtime="$(mktemp -d)"
     trap 'rm -rf -- "$runtime"' EXIT
-    export XDG_RUNTIME_DIR="$runtime" NAHHAS_NATIVE_PLAYBACK=1 NAHHAS_TEST_DISPLAY=weston-1280x900
+    export XDG_RUNTIME_DIR="$runtime" NAHHAS_NATIVE_PLAYBACK="$test_mode" NAHHAS_TEST_DISPLAY=weston-1280x900
     unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
     weston --no-config --backend=headless --renderer=gl --fake-seat \
       --width=1280 --height=900 --idle-time=0 --log="$runtime/weston.log" \

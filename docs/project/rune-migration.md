@@ -147,6 +147,13 @@ linked-file and torrent cases. Local JSON reports, including failures, are saved
 CPU/RSS, subtitles, audible track changes, recovery and fullscreen with Compose before accepting
 media parity.
 
+The focused torrent smoke passed through the live Rune window on Shadow: the loopback provider
+returned a source, playback opened an HTTPS lease, the video pixels changed, and closing returned
+to the episode. The first unique GPU completion was 2.079 s after starting the playback worker,
+including lease preparation. The native pointer attempt timed out before a source appeared; the
+passing run selected it through Rune's accessibility action. Real provider, peer and pointer
+behavior remain separate acceptance checks.
+
 ## Unified MCP and follow-up
 
 Create the Nahhas MCP adapter with the [official Rust SDK](https://github.com/modelcontextprotocol/rust-sdk)

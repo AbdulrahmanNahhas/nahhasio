@@ -9,14 +9,17 @@ import time
 import tomllib
 
 
-def exercise(binary, root, env, sign_in, catalog, tree):
+def exercise(binary, root, env, sign_in, catalog, tree, *, torrent_only):
     socket = root / "watch.sock"
     cli = Path("target/nahhas-rune/bin/rune")
     episodes = list(dict.fromkeys(
         e["key"] for e in tree["elements"] if (e.get("key") or "").startswith("episode-")
     ))
     options = dict(env, NAHHAS_PLAYER_MUTE="1", NAHHAS_PLAYER_METRICS="1")
-    options["NAHHAS_WATCH_FILE"] = str(root / "library/motion.mp4")
+    if torrent_only:
+        options.pop("NAHHAS_WATCH_FILE", None)
+    else:
+        options["NAHHAS_WATCH_FILE"] = str(root / "library/motion.mp4")
     results = Path("target/nahhas-rune/benchmarks")
     results.mkdir(parents=True, exist_ok=True)
     report = results / f"playback-{time.time_ns()}.json"
@@ -27,6 +30,7 @@ def exercise(binary, root, env, sign_in, catalog, tree):
         "binary_sha256": digest,
         "software": "NAHHAS_PLAYER_SOFTWARE" in options,
         "display": options.get("NAHHAS_TEST_DISPLAY", "desktop"),
+        "scope": "torrent smoke" if torrent_only else "full playback",
         "fixture": "480x270 h264 30fps, 18s, AAC x2, Arabic mov_text",
         "samples": {},
         "passed": False,
@@ -47,14 +51,28 @@ def exercise(binary, root, env, sign_in, catalog, tree):
                                 input=payload, capture_output=True, timeout=25)
         if result.returncode:
             if args[0] == "wait":
-                print("Watch status:", [(e["key"],e.get("text")) for e in inspect("tree")["tree"]["elements"]
-                     if e.get("key") in {"player-time","player-error","resume","pause","replay","preparing","watch-error","play-0","home-page"}
-                     or (e.get("text") or "").startswith(("الصوت ·", "الترجمة ·"))])
+                status_keys = {
+                    "player-time", "player-error", "resume", "pause", "replay", "preparing",
+                    "watch-error", "watch-loading", "play-0", "home-page", "work-page",
+                    "episode-details", "torrent-sources",
+                }
+                print("Watch status:", [
+                    (node.get("key"), node.get("text"))
+                    for node in inspect("tree")["tree"]["elements"]
+                    if node.get("key") in status_keys or (node.get("text") or "").startswith(
+                        ("الصوت ·", "الترجمة ·", "لا توجد مصادر")
+                    )
+                ])
             raise AssertionError(f"{args[0]}: {result.stderr[:300]}")
         return json.loads(result.stdout)
 
     def wait(key):
         inspect("wait", "--key", key, "--timeout", "18")
+
+    def click(key):
+        wait(key)
+        revision = inspect("tree")["revision"]
+        inspect("action", "--revision", str(revision), "--key", key, "click")
 
     def tap(key):
         wait(key)
@@ -63,8 +81,7 @@ def exercise(binary, root, env, sign_in, catalog, tree):
         except AssertionError as exc:
             if "is not shown" not in str(exc):
                 raise
-            revision = inspect("tree")["revision"]
-            inspect("action", "--revision", str(revision), "--key", key, "click")
+            click(key)
 
     def run(actions):
         for kind, value in actions:
@@ -93,6 +110,11 @@ def exercise(binary, root, env, sign_in, catalog, tree):
         tap("pause")
         wait("resume")
         assert first != frame(), "static video"
+        if torrent_only:
+            tap("close-player")
+            wait("episode-details")
+            print("Watch native torrent: source discovery, lease, moving frames and close passed.")
+            return
         subtitle_region = "crop=iw/2:ih/6:iw/4:ih/2"
         subtitled = frame(subtitle_region)
         tap("subtitles")
@@ -126,12 +148,17 @@ def exercise(binary, root, env, sign_in, catalog, tree):
             deadline = time.monotonic() + 8
             while not socket.exists() and time.monotonic() < deadline and proc.poll() is None:
                 time.sleep(0.05)
-            play("device")
+            if not torrent_only:
+                play("device")
             run(sign_in + catalog)
-            for episode, key in [(episodes[1], "linked-files"), (episodes[0], "torrent-sources")]:
-                tap(episode)
-                tap(key)
-                tap("play-0")
+            sources = [(episodes[0], "torrent-sources")]
+            activate = click if torrent_only else tap
+            if not torrent_only:
+                sources.insert(0, (episodes[1], "linked-files"))
+            for episode, key in sources:
+                activate(episode)
+                activate(key)
+                activate("play-0")
                 play(key)
             measurements["passed"] = True
         finally:

@@ -61,6 +61,17 @@ The Rune journey uses a fresh socket-only PostgreSQL cluster and an explicitly t
 It exercises the current Rust server, and rejects a wrong hostname, unknown CA and changed
 server UUID. This test does not require a desktop session or the Compose profile.
 
+For native playback in a separate Weston session:
+
+```sh
+devenv --profile rune-test shell -- nahhas-rune test-player
+devenv --profile rune-test shell -- nahhas-rune test-player --torrent-only
+```
+
+The torrent smoke check covers source discovery, lease startup, moving video and close with a
+loopback seeder. It runs independently of device-file, subtitle and fullscreen checks. Real
+providers and public peers require separate acceptance.
+
 ## Compose and server contract gates
 
 Run the [Compose desktop suite and disposable viewer runner](../../apps/watch/compose/README.md).

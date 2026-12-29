@@ -97,13 +97,14 @@ check(
     "تسجيل الدخول",
 )
 saved = config / "nahhas-watch" / "server.json"
-if os.getenv("NAHHAS_NATIVE_PLAYBACK") == "1":
+playback_mode = os.getenv("NAHHAS_NATIVE_PLAYBACK")
+if playback_mode in ("1", "torrent"):
     from playback import exercise
-    exercise(binary, root, env, sign_in, catalog, tree)
+    exercise(binary, root, env, sign_in, catalog, tree, torrent_only=playback_mode == "torrent")
 enrollment = json.loads(saved.read_text())
 assert set(enrollment) == {"origin", "server_id", "ca_der"}
 assert enrollment["ca_der"]
 enrollment["server_id"] = "97900000-0000-4000-8000-000000000099"
 saved.write_text(json.dumps(enrollment))
 check("reject-changed-identity", [("wait", "watch-error")], "تغيّرت هوية الخادم")
-print("Rune: trusted HTTPS, hostname/CA rejection, enrollment and UUID recheck, sign-in, Home, Browse, Arabic Search, Work, season/episode details, profile and sign-out passed.")
+print("Rune: trusted HTTPS, hostname/CA rejection, enrollment and UUID recheck, sign-in, Home, Browse, Arabic Search, Work, season/episode details, watched state, favorites filter, profile and sign-out passed.")
