@@ -1,6 +1,6 @@
 # Viewer and shared UI plan
 
-[Roadmap](roadmap.md) · [Compose viewer guide](../../apps/client/README.md) ·
+[Roadmap](roadmap.md) · [Compose viewer guide](../../apps/watch/compose/README.md) ·
 [Design rules](../desktop/design-rules.md) · [Client architecture](../desktop/architecture.md)
 
 This plan describes viewer ideas and acceptance criteria. For implemented desktop behavior and
@@ -57,8 +57,8 @@ data, permission checks, and business actions with the feature that owns them.
 | **My Library · مكتبتي**           | Watchlist, progress, completed works, favorites and personal lists. Reuse existing tracking and collection data where its semantics fit. |
 | **Device Library · مكتبة الجهاز** | Offline work snapshots, downloaded video and transfers on the current device.                                                            |
 
-[Compose Home](../../apps/client/src/commonMain/kotlin/HomeScreen.kt) uses built-in shelves.
-[Browse display preferences](../../apps/client/README.md) are device-local and scoped by server
+[Compose Home](../../apps/watch/compose/src/commonMain/kotlin/HomeScreen.kt) uses built-in shelves.
+[Browse display preferences](../../apps/watch/compose/README.md) are device-local and scoped by server
 and account. Save the proposed Home configuration, private list definitions, and poster logo
 preference to the signed-in account on its server. This includes stable section
 identity, name, order, visibility, and query settings. Scope any offline copy to the same account and
@@ -110,7 +110,7 @@ make every day and keep optional controls close to the job they affect.
   preview and a way to reset or duplicate a shelf. Keep richer include/exclude combinations in
   the existing Browse filter builder. Only offer rules whose data and scope the server can
   evaluate, and show when a saved filter references something that was removed.
-- **Find a work, then do something with it.** Extend [Global Search](../../apps/client/src/commonMain/kotlin/SearchPage.kt)
+- **Find a work, then do something with it.** Extend [Global Search](../../apps/watch/compose/src/commonMain/kotlin/SearchPage.kt)
   with recent searches and a clear-history action,
   direct entry into My Library or Saved Works searches, and a handoff into Browse with the query
   and compatible scope preserved. Measure directory facet payloads before changing server
@@ -123,7 +123,7 @@ make every day and keep optional controls close to the job they affect.
   and optional personal notes and ratings one step deeper. Any family sharing should be an
   explicit action with a visible audience and an authorization check for every included item.
 - **Make the calendar personal.** Start with a **Following** view over the
-  [calendar release projection](../../apps/server/src/catalog/releases.rs).
+  [calendar release projection](../../apps/watch/server/src/catalog/releases.rs).
   Give each item its known date, installment or episode, and a deep link. Keep unknown dates,
   a work being released, and a playable source as distinct states. Consider in-app reminders
   later with account preferences and a clear way to dismiss or unfollow. The
@@ -210,7 +210,7 @@ round trip and first visible frame. [Acceptance guide](https://github.com/Abdulr
   Put detailed diagnostics behind an explicit action and reuse the current redaction rules.
   Accept this with a failed lookup, working fallback, disconnected server, and a resumed
   multi-episode title. See [Compose playback and transfers](compose-migration.md#playback-ownership).
-- **Explain what works offline.** Extend the [device library](../../apps/client/src/commonMain/kotlin/DeviceSavedPage.kt)
+- **Explain what works offline.** Extend the [device library](../../apps/watch/compose/src/commonMain/kotlin/DeviceSavedPage.kt)
   with a compact
   status and a useful way back to Saved Works or device video. Distinguish a saved metadata pack,
   playable downloaded video, and queued progress. A Home shelf may use cached results when

@@ -1,11 +1,11 @@
 # Nahhasio Compose client
 
 This Gradle project contains the shared Kotlin Multiplatform client, the Linux desktop entry
-point, and an opt-in [Android app host](../../docs/project/android.md#assemble-the-phone-host).
-Install the published Linux app using the [Flatpak guide](../../packaging/flatpak/README.md#install-and-update).
-The [desktop follow-up](../../docs/project/desktop-follow-up.md) lists changes after 0.5.0.
+point, and an opt-in [Android app host](../../../docs/project/android.md#assemble-the-phone-host).
+Install the published Linux app using the [Flatpak guide](../../../packaging/flatpak/README.md#install-and-update).
+The [desktop follow-up](../../../docs/project/desktop-follow-up.md) lists changes after 0.5.0.
 The library picker can test, save, reopen, switch and remove connections. It uses the generated
-[OpenAPI](../watch/api/openapi.json) model, Ktor, kotlinx.serialization, and an
+[OpenAPI](../api/openapi.json) model, Ktor, kotlinx.serialization, and an
 Arabic RTL Compose screen backed by ViewModel and StateFlow.
 The screen follows the React Add Library dialog's panel and connection-test controls. Continue
 from a verified library to sign in by email, then search Browse, open a work and inspect an episode.
@@ -18,7 +18,7 @@ without moving the grid. F6 moves focus between navigation and page content. The
 the viewer destinations, and the account menu opens the full page directory on compact screens. Search groups work, people, studio, planet,
 and page results. Ctrl+K focuses Search on desktop, and Back returns to the previous result list.
 Unmigrated pages are explicitly labeled as coming soon.
-At compact widths the [floating glass bar](../../docs/project/compose-migration.md#adaptive-navigation-direction)
+At compact widths the [floating glass bar](../../../docs/project/compose-migration.md#adaptive-navigation-direction)
 supports tapping or dragging between Home, Browse, and Search.
 Browse can show works or seasons and releases, in cards or a table. Its toolbar includes library
 categories, watch state, sorting and grouping. The filters dialog adds server-provided facets
@@ -37,8 +37,8 @@ or press Escape to return the card to its original position.
 From the repository root, use the declared Compose development profile:
 
 ```sh
-devenv --profile compose shell -- gradle -p apps/client desktopTest
-devenv --profile compose shell -- gradle -p apps/client run
+devenv --profile compose shell -- gradle -p apps/watch/compose desktopTest
+devenv --profile compose shell -- gradle -p apps/watch/compose run
 ```
 
 In the desktop window, choose **أضف مكتبة**, enter the address of a disposable development
@@ -82,7 +82,7 @@ Verify the chooser and legacy credential handling in the packaged build before r
 Administrators can use the development build's Catalog workspace and Configure Work for reviewed
 work edits, artwork, and media imports against a matching server. Settings owns accounts,
 providers, devices and server health; Downloads shows server jobs. The Rust API and operator
-CLI provide the underlying operations. See [product ownership](../../docs/project/overview.md#product-ownership).
+CLI provide the underlying operations. See [product ownership](../../../docs/project/overview.md#product-ownership).
 
 Home shows featured works, recent releases, personalized viewing and episode shelves,
 recommendations and upcoming releases. Continue Watching includes films and episodes.
@@ -153,7 +153,7 @@ over the video; choosing another torrent source releases the old server lease be
 one for the selection. Space pauses or resumes, the arrow keys seek when the controls aren't
 focused, F11 toggles fullscreen, and Escape dismisses an open drawer before leaving fullscreen.
 Plain Gradle `run` does not stage the native player. Use the playback launcher or Flatpak. The
-[renderer guide](../../docs/desktop/player-production.md) tracks integrated GPU and hardware checks.
+[renderer guide](../../../docs/desktop/player-production.md) tracks integrated GPU and hardware checks.
 
 The main Watch action uses the episode or film’s saved position, next unwatched episode, or
 first episode of a new season. It plays an available device or home file, or opens
@@ -197,7 +197,7 @@ client restarts or devices.
 
 In the subtitle drawer, open a local SRT, ASS, SSA, or VTT file, or explicitly download a matching
 SRT from OpenSubtitles or the optional per-account SubDL integration. The selected file is retained
-for its catalog film or episode. See [server provider configuration](../../packaging/server/README.md#provider-credentials).
+for its catalog film or episode. See [server provider configuration](../../../packaging/server/README.md#provider-credentials).
 
 ### Manual review with Shadow's persistent catalog
 
@@ -222,7 +222,7 @@ toolkit initialized, but Skiko failed to lock the window drawing surface, so it 
 ### Visual review
 
 For Compose UI implementation and agent-driven inspection in Rune, use the
-[JetBrains Hot Reload MCP workflow](../../docs/development/compose-hot-reload.md).
+[JetBrains Hot Reload MCP workflow](../../../docs/development/compose-hot-reload.md).
 
 All application previews, agent-driven visual reviews and screenshots use Shadow's persistent
 local catalog via the [manual review launch](#manual-review-with-shadows-persistent-catalog).
@@ -261,7 +261,7 @@ Gradle validates the canonical OpenAPI 3.1 document and generates the connection
 catalog models used by the preview. Add models to the generator selection as new API flows land.
 The pinned Kotlin generator still reports its upstream OpenAPI 3.1 beta warning.
 
-The [migration checkpoint](../../docs/project/compose-migration.md#progress-checkpoint) records
+The [migration checkpoint](../../../docs/project/compose-migration.md#progress-checkpoint) records
 what works and what still blocks cutover.
 
 ## Linux playback proof
@@ -302,4 +302,4 @@ private cache when `NAHHASIO_SERVER_TORRENT_ADDONS` or `NAHHASIO_TORRENT_ADDON_H
 at launch. Exporting either in a
 different terminal or reloading Compose does not change the running API. Coordinate any
 restart with the owner of the development stack. A `true` capability does not prove that
-peers are reachable. For installed servers use the [server packaging guide](../../packaging/server/README.md#provider-credentials).
+peers are reachable. For installed servers use the [server packaging guide](../../../packaging/server/README.md#provider-credentials).

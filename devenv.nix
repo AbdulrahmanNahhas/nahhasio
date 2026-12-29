@@ -24,12 +24,29 @@
   env.NAHHASIO_BIND = "127.0.0.1:23103";
   env.NAHHASIO_CONFIG_ROOT = "${config.devenv.root}/data/development-local/demo/server-config";
 
+  # Rune opens the Linux windowing and Vulkan libraries by SONAME at runtime.
+  enterShell = lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+    export LD_LIBRARY_PATH="${
+      lib.makeLibraryPath [
+        pkgs.vulkan-loader
+        pkgs.wayland
+        pkgs.libxcb
+        pkgs.libxkbcommon
+      ]
+    }''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    if [ -d /run/opengl-driver/share/vulkan ]; then
+      export XDG_DATA_DIRS="/run/opengl-driver/share:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+    fi
+  '';
+
   packages = with pkgs; [
     beads # Original bd, pinned by devenv.lock.
     typos
     pkg-config
     openssl
     mpv
+    libglvnd.dev
+    libgbm
     ffmpeg
     yt-dlp
     deno
@@ -40,6 +57,7 @@
     zstd
     gnupg
     python3
+    util-linux
     noto-fonts-color-emoji
     libtorrent-rasterbar
     libtorrent-rasterbar.dev
@@ -74,6 +92,12 @@
   scripts.nahhasio-tasks.exec = ''
     exec bash "${config.devenv.root}/bin/nahhasio-tasks" "$@"
   '';
+  scripts.nahhas-rune.exec = ''
+    exec bash "${config.devenv.root}/bin/nahhas-rune" "$@"
+  '';
+
+  # A private Wayland output keeps native frame tests independent of desktop occlusion.
+  profiles.rune-test.module.packages = [ pkgs.weston ];
 
   profiles.compose.module = {
     scripts.nahhasio-compose-local.exec = ''
@@ -86,8 +110,6 @@
     packages = [
       pkgs.jdk21
       pkgs.gradle_9
-      pkgs.util-linux
-      pkgs.libglvnd.dev
       pkgs.libsecret
     ];
     env.JAVA_HOME = "${pkgs.jdk21}/lib/openjdk";

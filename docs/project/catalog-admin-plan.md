@@ -46,7 +46,7 @@ by the profanity and alcohol row.
 
 ## Provider-assisted Add Work
 
-[Compose Add Work](../../apps/client/src/commonMain/kotlin/AddCatalogWork.kt) builds a private
+[Compose Add Work](../../apps/watch/compose/src/commonMain/kotlin/AddCatalogWork.kt) builds a private
 draft manually or from a supported ID. The [Rust provider operations](../../crates/catalog-core/src/editor/providers.rs)
 prepare provider data, and the work editor owns review, duplicate checks and save. Keep structured
 fields, document editing and CLI on that same work document. Next, let the same draft open from

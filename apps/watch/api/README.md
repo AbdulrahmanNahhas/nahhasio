@@ -1,12 +1,13 @@
 # Nahhasio API contract
 
-`openapi.json` is the versioned OpenAPI 3.1 contract. Gradle generates Kotlin models for the
-[Compose client](../../client/README.md) directly from this document.
+`openapi.json` is the versioned OpenAPI 3.1 contract. Rune Watch uses native Rust transport
+and typed models for its current endpoints. Gradle generates Kotlin models for the
+[Compose reference](../compose/README.md) directly from this document.
 
 ```sh
 devenv shell -- python3 apps/watch/api/check_compose_compatibility.py
 devenv shell -- cargo test --locked -p nahhasio-server --test viewer_http
-devenv --profile compose shell -- apps/client/gradlew -p apps/client desktopTest
+devenv --profile compose shell -- apps/watch/compose/gradlew -p apps/watch/compose desktopTest
 ```
 
 Native Rust owns bounded HTTP transport and session secrets. Server integration tests

@@ -13,7 +13,7 @@ exec devenv --profile compose shell -- bash -c '
   jbr_home=${NAHHASIO_JBR_HOME:?JetBrains Runtime missing from compose profile}
   mkdir -p "$state"
   export NAHHASIO_COMPOSE_HOT=1 NAHHASIO_COMPOSE_BUILD_DIR="$state/build"
-  cd apps/client
+  cd apps/watch/compose
   # With headless tools disabled the MCP only needs the running app pidfile.
   exec flock -n -E 75 "$state/mcp.lock" \
     ./gradlew --no-daemon --quiet --console=plain --project-cache-dir "$state/mcp-cache" \

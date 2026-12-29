@@ -7,7 +7,7 @@ JBR 25 to Hot Reload; Gradle and the app's compilation toolchain stay on JDK 21.
 desktop tests, and packaged runs do not apply the Hot Reload plugin.
 
 1. Reuse Shadow's running persistent development API at `http://127.0.0.1:23103`. If it is
-   not running, follow the [persistent catalog setup](../../apps/client/README.md#manual-review-with-shadows-persistent-catalog).
+   not running, follow the [persistent catalog setup](../../apps/watch/compose/README.md#manual-review-with-shadows-persistent-catalog).
    Never start a second stack over an occupied port or use the family server as a substitute.
 2. Agree on one controller for the checkout. In a separate terminal, launch the normal
    `io.nahhasio.client.Nahhasio` desktop entry point in local-catalog mode:

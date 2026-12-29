@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+
+tooling="$PWD/target/nahhas-rune"
+cli="$tooling/bin/rune"
+
+# Mesa's Panfrost ICD tries to connect to a virtual Mali device even on
+# physical AMD/NVIDIA machines. Keep the loader's normal adapter selection.
+if [[ $(uname -m) == x86_64 && -d /run/opengl-driver/share/vulkan/icd.d &&
+      -z ${VK_DRIVER_FILES-}${VK_ICD_FILENAMES-}${VK_LOADER_DRIVERS_SELECT-}${VK_LOADER_DRIVERS_DISABLE-} &&
+      -d /sys/bus/pci/drivers/amdgpu && ! -d /sys/bus/virtio/drivers/virtio_gpu ]]; then
+  export VK_LOADER_DRIVERS_DISABLE='panfrost*'
+fi
+
+case "${1:-}" in
+  setup)
+    read -r upstream revision < <(python3 -c '
+import tomllib
+with open("Cargo.toml", "rb") as manifest:
+    rune = tomllib.load(manifest)["workspace"]["dependencies"]["rune"]
+print(rune["git"], rune["rev"])
+')
+    cargo install --locked --debug --git "$upstream" --rev "$revision" --root "$tooling" rune-cli >&2
+    for checkout in "${CARGO_HOME:-$HOME/.cargo}"/git/checkouts/rune-*/*; do
+      if [[ -f "$checkout/skills/rune/SKILL.md" ]] &&
+        [[ "$(git -C "$checkout" rev-parse HEAD)" == "$revision" ]]; then
+        if [[ -L "$tooling/source" || ! -e "$tooling/source" ]]; then
+          ln -sfnT "$(realpath -- "$checkout")" "$tooling/source"
+        fi
+        if [[ ! -e .agents/skills/rune && ! -L .agents/skills/rune ]]; then
+          ln -s ../../target/nahhas-rune/source/skills/rune .agents/skills/rune
+        fi
+        [[ .agents/skills/rune/SKILL.md -ef "$checkout/skills/rune/SKILL.md" ]]
+        exit
+      fi
+    done
+    printf 'The pinned Rune source checkout was not found.\n' >&2
+    exit 1
+    ;;
+  watch)
+    shift
+    if [[ ${1-} == --play ]]; then
+      export NAHHAS_WATCH_FILE="${2:?Specify a local video file}"
+      shift 2
+    fi
+    exec cargo run --locked -p nahhas-watch -- "$@"
+    ;;
+  test-player)
+    command -v weston >/dev/null || { echo 'Use devenv --profile rune-test shell' >&2; exit 1; }
+    [[ -x "$cli" ]] || { echo 'Run nahhas-rune setup first' >&2; exit 1; }
+    runtime="$(mktemp -d)"
+    trap 'rm -rf -- "$runtime"' EXIT
+    export XDG_RUNTIME_DIR="$runtime" NAHHAS_NATIVE_PLAYBACK=1 NAHHAS_TEST_DISPLAY=weston-1280x900
+    unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
+    weston --no-config --backend=headless --renderer=gl --fake-seat \
+      --width=1280 --height=900 --idle-time=0 --log="$runtime/weston.log" \
+      -- bash -ec 'bash bin/test-compose-viewer --rune && touch "$XDG_RUNTIME_DIR/passed"'
+    [[ -f "$runtime/passed" ]] || { tail -20 "$runtime/weston.log" >&2; exit 1; }
+    ;;
+  gallery)
+    shift
+    exec cargo run --locked -p nahhas-ui --example gallery -- "$@"
+    ;;
+  dev|inspector|inspect)
+    command=$1
+    shift
+    if [[ ! -x "$cli" ]]; then
+      printf 'Run devenv shell -- nahhas-rune setup first.\n' >&2
+      exit 1
+    fi
+    socket="${XDG_RUNTIME_DIR:?A local desktop runtime directory is required}/nahhas-rune-$(stat -Lc '%d-%i' .)"
+    install -d -m 700 -- "$socket"
+    socket="$socket/inspect.sock"
+    case "$command" in
+      dev)
+        # Offer input and screenshots only for a disposable development session.
+        export XDG_CONFIG_HOME="$tooling/dev/config" XDG_DATA_HOME="$tooling/dev/data"
+        export XDG_CACHE_HOME="$tooling/dev/cache"
+        exec flock -n "${socket}.lock" "$cli" dev --manifest-path apps/watch/client/Cargo.toml \
+          --mode restart -- --inspect-socket "$socket" "$@"
+        ;;
+      inspector) exec "$cli" inspect mcp --socket "$socket" ;;
+      inspect) exec "$cli" inspect --socket "$socket" "$@" ;;
+    esac
+    ;;
+  cli)
+    shift
+    exec "$cli" "$@"
+    ;;
+  *)
+    printf 'Usage: nahhas-rune {setup|watch|gallery|test-player|dev|inspect|cli}\n' >&2
+    exit 2
+    ;;
+esac

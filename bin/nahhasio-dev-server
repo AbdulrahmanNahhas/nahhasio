@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Explicit development orchestration; the application server never migrates or seeds.
 set -euo pipefail
+if [[ $# -gt 1 || ($# == 1 && $1 != --existing) ]]; then
+  echo 'Usage: nahhasio-dev-server [--existing]' >&2
+  exit 2
+fi
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_root"
 export PGUSER="${PGUSER:-$USER}"
@@ -26,8 +30,15 @@ if test "$tables" != 0; then
   fi
   seed=0
 fi
-cargo build --locked -p nahhasio-cli
-"${CARGO_TARGET_DIR:-target}/debug/nahhasio" migrate apply --write >/dev/null
+if [[ ${1-} == --existing ]]; then
+  if [[ $seed == 1 ]]; then
+    echo 'No existing development catalog. Skipping initialization.' >&2
+    exit 1
+  fi
+else
+  cargo build --locked -p nahhasio-cli
+  "${CARGO_TARGET_DIR:-target}/debug/nahhasio" migrate apply --write >/dev/null
+fi
 if test "$seed" = 1; then
   python3 bin/development-fixtures.py "$fixture_root" --accounts-only
   psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -f "$fixture_root/seed.sql"

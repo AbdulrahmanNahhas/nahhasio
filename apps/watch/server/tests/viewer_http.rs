@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 const WORK: &str = "97100000-0000-4000-8000-000000000001";
 const SHARED_ART: &str = "/api/v1/artwork/97300000-0000-4000-8000-000000000001";
 const PRIVATE_ART: &str = "/api/v1/artwork/97300000-0000-4000-8000-000000000004";
-const OPENAPI: &str = include_str!("../../watch/api/openapi.json");
+const OPENAPI: &str = include_str!("../../api/openapi.json");
 
 struct Contract(Value);
 

@@ -1,0 +1,20 @@
+[package]
+name = "nahhas-watch"
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.99.1"
+license.workspace = true
+
+[dependencies]
+nahhas-ui.workspace = true
+watch-mpv = { path = "native" }
+reqwest = { workspace = true, features = ["blocking", "json", "rustls"] }
+rune.workspace = true
+rune-kit.workspace = true
+rustls-pki-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+
+[lints]
+workspace = true

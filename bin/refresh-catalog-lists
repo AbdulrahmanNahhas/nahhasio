@@ -113,7 +113,7 @@ def category(work):
 
 
 def units(work, playback, today):
-    # Match apps/server/src/catalog/tracking.rs: specials count once, seasons by episode.
+    # Match apps/watch/server/src/catalog/tracking.rs: specials count once, seasons by episode.
     result = []
     for part in work["installments"]:
         members = part["episodes"] if part["kind"] == "season" else [None]

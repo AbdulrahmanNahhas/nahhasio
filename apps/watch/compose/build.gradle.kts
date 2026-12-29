@@ -64,7 +64,7 @@ val generateClientVersion = tasks.register("generateClientVersion") {
 }
 
 val generatedContract = layout.buildDirectory.dir("generated/nahhasio-contract")
-val openApi = layout.projectDirectory.file("../watch/api/openapi.json")
+val openApi = layout.projectDirectory.file("../api/openapi.json")
 openApiGenerate {
     generatorName.set("kotlin")
     library.set("multiplatform")
@@ -181,7 +181,7 @@ kotlin {
 }
 
 tasks.named<Copy>("desktopProcessResources") {
-    from("../../assets") {
+    from("../../../assets") {
         include("brand/nahhasio.png", "fonts/IBMPlexSansArabic-*.ttf", "fonts/OFL.txt")
     }
 }

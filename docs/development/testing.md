@@ -31,7 +31,7 @@ test requires `NAHHASIO_TEST_DATABASE_URL` and refuses databases outside its nam
 Do not set that variable to the family catalog. These checks are local runtime acceptance, not
 production migration, Fedora installation, native desktop or independent-backup acceptance.
 
-The same script runs `apps/server/tests/editor_postgres.rs` with private artwork storage.
+The same script runs `apps/watch/server/tests/editor_postgres.rs` with private artwork storage.
 It covers Planets, People/Studios, credits, JSON reviews, work create/review/save,
 reference lookup, image upload/deduplication/assignment/rename/unlink/deletion, stale/tampered tickets,
 retained files and old image paths, authorization, rollback and composite foreign-key deletion guards.
@@ -46,9 +46,24 @@ environment returns no candidates. Real artwork downloads, broad catalog-shape p
 Fedora/container/native UI and production transfer require separate acceptance. No live catalog
 mutation is authorized by this script.
 
+## Rune Watch gates
+
+Run the [pinned Rune tools](../project/rune-migration.md#rune-development) to check native
+windows, element trees, scripted input, screenshots and accessibility. Test trusted HTTPS and
+the authenticated viewer against the same disposable catalog used by Compose:
+
+```sh
+devenv shell -- bash bin/test-compose-viewer --rune
+devenv shell -- cargo test --locked -p nahhas-watch -p nahhas-ui --all-targets
+```
+
+The Rune journey uses a fresh socket-only PostgreSQL cluster and an explicitly trusted test CA.
+It exercises the current Rust server, and rejects a wrong hostname, unknown CA and changed
+server UUID. This test does not require a desktop session or the Compose profile.
+
 ## Compose and server contract gates
 
-Run the [Compose desktop suite and disposable viewer runner](../../apps/client/README.md).
+Run the [Compose desktop suite and disposable viewer runner](../../apps/watch/compose/README.md).
 The runner exercises the Kotlin transport with a synthetic Rust/PostgreSQL server and a loopback
 seeder; it does not prove public-peer availability or installed playback. Use
 `devenv shell -- bash bin/test-compose-viewer --server-only` for HTTP and torrent cases without
@@ -80,11 +95,11 @@ The Compose CI job runs the desktop tests and a lightweight Kotlin whitespace ch
 locally with JDK 21:
 
 ```sh
-devenv --profile compose shell -- apps/client/gradlew -p apps/client desktopTest
-devenv shell -- python3 apps/client/gradle/check-kotlin-format.py
+devenv --profile compose shell -- apps/watch/compose/gradlew -p apps/watch/compose desktopTest
+devenv shell -- python3 apps/watch/compose/gradle/check-kotlin-format.py
 ```
 
-Declared versions live in `apps/client/gradle/libs.versions.toml`. The wrapper verifies its
+Declared versions live in `apps/watch/compose/gradle/libs.versions.toml`. The wrapper verifies its
 distribution checksum; desktop compile/test runtime configurations use `gradle.lockfile`.
 Refresh it intentionally with `desktopTest --write-locks` on Linux. Android transitives and
 Gradle plugin artifacts are not covered by this desktop lock. Kotlin 2.5.0 passed desktop

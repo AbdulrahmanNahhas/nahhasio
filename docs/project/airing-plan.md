@@ -32,10 +32,10 @@ reusing them; timestamps and `published` do not imply refresh protection.
 
 ## Consistent release behavior
 
-The [calendar](../../apps/server/src/catalog/releases.rs) reads catalog dates and installment
-status. [Tracking](../../apps/server/src/catalog/tracking.rs) already treats a dated installment
+The [calendar](../../apps/watch/server/src/catalog/releases.rs) reads catalog dates and installment
+status. [Tracking](../../apps/watch/server/src/catalog/tracking.rs) already treats a dated installment
 or episode on or before the database date as released and uses completed status for some
-undated records. [Home](../../apps/server/src/catalog/home.rs) has both shared tracking lookups
+undated records. [Home](../../apps/watch/server/src/catalog/home.rs) has both shared tracking lookups
 and its own release predicates. Establish which surfaces disagree using the same fixtures
 before changing those rules.
 

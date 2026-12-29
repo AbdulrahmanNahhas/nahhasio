@@ -16,8 +16,8 @@ The newer [editorial language migration](../../crates/catalog-core/migrations/00
 adds work languages, installment overrides and contribution languages. These have distinct
 semantics from actual audio/video tracks and playback policy. Trace the current
 [work editor](../../crates/catalog-core/src/editor/work.rs),
-[viewer projection](../../apps/server/src/catalog/queries.rs), and
-[Browse filter](../../apps/server/src/catalog/browse.rs) through their contracts and clients.
+[viewer projection](../../apps/watch/server/src/catalog/queries.rs), and
+[Browse filter](../../apps/watch/server/src/catalog/browse.rs) through their contracts and clients.
 
 1. Produce a coverage report with work and installment IDs for empty, duplicated, conflicting
    and legacy-only evidence. Compare the old dub values and notes with work and installment

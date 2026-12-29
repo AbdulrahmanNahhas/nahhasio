@@ -19,7 +19,7 @@ a draft. Only the publication workflow promotes it and the matching server manif
 
 Published GTK clients use `~/.var/app/io.nahhasio.Linux` and the separate Videos/nahhasio
 media root. Preserve them during rollback or device migration. The Compose connection importer
-copies only verified server enrollment; see the [client guide](../../apps/client/README.md).
+copies only verified server enrollment; see the [client guide](../../apps/watch/compose/README.md).
 
 ### Torrent addon configuration
 

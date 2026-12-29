@@ -19,12 +19,12 @@ for key in keys:
         b"\x89PNG\r\n\x1a\n"
     ):
         raise ValueError(f"Expected a PNG under 512 KiB: {key}")
-output = root / "apps/server/src/auth/avatar_catalog.rs"
+output = root / "apps/watch/server/src/auth/avatar_catalog.rs"
 output.write_text(
     "// Curated shared avatars. Regenerate with bin/update-avatar-catalog.\n"
     "pub(super) const AVATARS: &[(&str, &[u8])] = &[\n"
     + "".join(
-        f'    ("{key}", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/avatars/{key}"))),\n'
+        f'    ("{key}", include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../assets/avatars/{key}"))),\n'
         for key in keys
     )
     + "];\n"

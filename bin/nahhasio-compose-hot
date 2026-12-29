@@ -33,7 +33,7 @@ if [[ $# == 0 ]]; then
   bash "$root/bin/build-compose-player" "$state/libnahhasio-playback-proof.so"
 fi
 
-cd "$root/apps/client"
+cd "$root/apps/watch/compose"
 # The JetBrains recompiler inherits these settings when it invokes ./gradlew.
 export NAHHASIO_COMPOSE_HOT=1 NAHHASIO_COMPOSE_BUILD_DIR="$build"
 export GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.projectcachedir=\"$state/reload-cache\""

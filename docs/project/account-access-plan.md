@@ -1,7 +1,7 @@
 # Family account access and remote browsing
 
 [Release policy](roadmap.md) · [Project scope](overview.md) ·
-[Authorization ownership](../catalog/service-ownership.md) · [Compose viewer guide](../../apps/client/README.md)
+[Authorization ownership](../catalog/service-ownership.md) · [Compose viewer guide](../../apps/watch/compose/README.md)
 
 Give the operator an easy way to answer two questions. What can this account see, and what can it
 do at home or away? Keep the family catalog, preferences, tracking, and grants on the home server.
@@ -13,12 +13,12 @@ account workspace can add additional policy controls after the server boundary i
 
 ## Server enforcement today
 
-- The [viewer guard](../../apps/server/src/auth/mod.rs) currently accepts unrestricted viewers,
+- The [viewer guard](../../apps/watch/server/src/auth/mod.rs) currently accepts unrestricted viewers,
   protects private work reads and denies restricted policies until filtering exists. The artwork
   handler checks asset visibility before reading bytes or returning a 304. A member can see an
   asset shared with a visible work, but not a private-only or unassigned asset. HTTP caches
   must revalidate before reuse; device or offline storage has its own policy.
-  The [write guard](../../apps/server/src/auth/write.rs) also checks and locks the unrestricted
+  The [write guard](../../apps/watch/server/src/auth/write.rs) also checks and locks the unrestricted
   policy for viewer mutations. Replacing the blanket denial requires real scoped reads and
   writes across every affected entry point.
 - The [schema](../../crates/catalog-core/migrations/0000_current_catalog.sql) has account capabilities, content policies,

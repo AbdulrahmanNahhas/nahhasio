@@ -6,8 +6,9 @@
 
 | Path                                                                          | Responsibility                                                        |
 | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [apps/client](../../apps/client/README.md)                      | Compose client on Linux and opt-in Android                         |
-| apps/server                                                             | Watch Rust API, authorization, HTTP media and media worker            |
+| [apps/watch/client](../project/rune-migration.md#rune-development), crates/ui | Rune Watch client and shared Nahhas design system/gallery             |
+| [apps/watch/compose](../../apps/watch/compose/README.md)                      | Compose reference on Linux and opt-in Android                         |
+| apps/watch/server                                                             | Watch Rust API, authorization, HTTP media and media worker            |
 | crates/catalog-core, crates/cli                                               | Shared operations and direct-database operator binary                 |
 | crates/media-transfer, crates/torrent-sources                                 | Server-owned torrent playback and provider requests                   |
 | apps/watch/api                                                         | Versioned OpenAPI contract and compatibility check                   |
@@ -19,6 +20,8 @@
 ```sh
 devenv up
 # In a separate terminal:
+devenv shell -- nahhas-rune watch
+# Compose regression reference:
 devenv --profile compose shell -- nahhasio-compose-local
 ```
 
@@ -28,12 +31,14 @@ works; `admin@demo.local` and `friend@demo.local` initially use `demo12345`. Pas
 data persist. The database is in `.devenv/state/development-postgres` and server files live under
 `data/development-local/demo/`. With development PostgreSQL already running and the API stopped,
 `devenv shell -- bash bin/nahhasio-dev-server --existing` requires the development identity and
-skips migrations and seeding. Use `http://127.0.0.1:23103` in Compose. See [Compose Hot Reload](compose-hot-reload.md) for UI iteration.
+skips migrations and seeding. Use `http://127.0.0.1:23103` in Watch. For UI iteration see
+[Rune development](../project/rune-migration.md#rune-development) and [Compose Hot Reload](compose-hot-reload.md).
 
 ## Environment configuration
 
 See [`.env.example`](../../.env.example) for private local overrides and the
-[operations runbook](../operations/runbook.md) for server configuration. Cargo builds the server and the operator CLI. Gradle generates the Compose models from OpenAPI.
+[operations runbook](../operations/runbook.md) for server configuration. Cargo builds Watch,
+the server and the operator CLI. Gradle generates the Compose reference models from OpenAPI.
 
 ## Direct-database operator CLI
 
@@ -110,7 +115,7 @@ input schema and the [OpenAPI contract](../../apps/watch/api/README.md) together
 devenv shell -- cargo build --locked -p nahhasio-server -p nahhasio-cli
 devenv shell -- cargo fmt --all -- --check
 devenv shell -- cargo clippy --workspace --all-targets --locked -- -D warnings
-devenv --profile compose shell -- apps/client/gradlew -p apps/client desktopTest
+devenv --profile compose shell -- apps/watch/compose/gradlew -p apps/watch/compose desktopTest
 ```
 
 See the [verification guide](testing.md) for isolated server and Compose integration suites.
@@ -119,4 +124,4 @@ See the [verification guide](testing.md) for isolated server and Compose integra
 
 Start with [AGENTS.md](../../AGENTS.md), the relevant [Beads issue](tracker.md), and its owning
 source and verification command. Use the catalog skills for record and editorial changes.
-Use [the Compose UI skill](../../.agents/skills/nahhasio-compose-ui/SKILL.md) for shared controls and UI review.
+Use [nahhas-ui](../../.agents/skills/nahhas-ui/SKILL.md) for shared controls and Watch UI review.

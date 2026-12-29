@@ -702,7 +702,7 @@ fn representative_live_work_payload_sizes() -> TestResult {
             "Set NAHHASIO_RUN_VIEWER_READONLY_REPORT=1 for read-only catalog reporting".into(),
         );
     }
-    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
     assert!(detail_sql::FILTER.contains("not t.is_private"));
     let summary = detail_sql::summary();
     let detail = detail_sql::DETAIL;

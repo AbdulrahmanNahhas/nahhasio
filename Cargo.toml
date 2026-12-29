@@ -1,7 +1,17 @@
 [workspace]
 resolver = "3"
 members = [
-  "apps/server",
+  "apps/watch/client",
+  "apps/watch/client/native",
+  "apps/watch/server",
+  "crates/catalog-core",
+  "crates/cli",
+  "crates/media-transfer",
+  "crates/torrent-sources",
+  "crates/ui",
+]
+default-members = [
+  "apps/watch/server",
   "crates/catalog-core",
   "crates/cli",
   "crates/media-transfer",
@@ -16,9 +26,17 @@ license = "MIT"
 
 [workspace.dependencies]
 axum = "0.8.9"
+media-transfer = { path = "crates/media-transfer" }
+nahhasio-catalog = { path = "crates/catalog-core" }
+nahhasio-torrent-sources = { path = "crates/torrent-sources" }
+nahhas-ui = { path = "crates/ui" }
+reqwest = { version = "0.13.5", default-features = false }
+rune = { git = "https://github.com/anomalyco/rune", rev = "92441e307d74ddaff757e115fd5c47d59cd5cce2" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "92441e307d74ddaff757e115fd5c47d59cd5cce2", default-features = false }
 getrandom = "0.4"
 hex = "0.4"
 rustix = { version = "1", features = ["fs", "process"] }
+rustls-pki-types = "1"
 scrypt = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -35,6 +53,7 @@ tower-http = { version = "0.6", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1"
+uuid = "1"
 
 [workspace.lints.clippy]
 all = "warn"

@@ -68,7 +68,7 @@ platform surface; do not send embed URLs to the native byte-stream player.
 
 | Area                     | Nuvio Desktop                                                                                                   | Nahhasio                                                                                                                                                    |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop UI and packaging | Kotlin Multiplatform with Compose Multiplatform. Gradle builds a desktop JVM app for Linux, macOS, and Windows. | The Kotlin/Compose desktop app ships as a Linux Flatpak. |
+| Desktop UI and packaging | Kotlin Multiplatform with Compose Multiplatform. Gradle builds a desktop JVM app for Linux, macOS, and Windows. | Rune Watch is in development. The Kotlin/Compose reference ships as a Linux Flatpak. |
 | Client services          | Gradle declares Coil for image loading, Ktor for networking, and Supabase SDK modules.                          | The client connects to a family-run Rust/Axum service. PostgreSQL owns the catalog and account data. |
 | Playback                 | Desktop releases use native libmpv.                                                                             | Native media and torrent paths use libmpv. |
 

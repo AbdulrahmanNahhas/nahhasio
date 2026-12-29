@@ -20,7 +20,7 @@ Linux has a software libmpv path and Rust-owned torrent leases, with online revi
 The signed production Flatpak and the side-by-side test package have separate app IDs. Installed
 playback, upgrade, and rollback need evidence on the target device. Android has an opt-in host
 without Media3 playback.
-See [viewer commands](../../apps/client/README.md) and [verification](../development/testing.md).
+See [viewer commands](../../apps/watch/compose/README.md) and [verification](../development/testing.md).
 
 ## Contextual desktop editors
 
@@ -117,7 +117,7 @@ shared OpenAPI contract. The Rust API and worker own catalog authorization and s
 [Media3 formats](https://developer.android.com/media/media3/exoplayer/supported-formats) ·
 [AVPlayer](https://developer.apple.com/documentation/avfoundation/avplayer)
 
-Start with one Gradle project under [apps/client](../../apps/client/README.md). Extract a module
+Start with one Gradle project under [apps/watch/compose](../../apps/watch/compose/README.md). Extract a module
 when a real platform boundary or build dependency needs it. Keep the existing contract and
 account identifiers across the transition. Add dependencies along with the first feature that
 uses them.

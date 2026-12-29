@@ -39,7 +39,7 @@ jobs:
           with open("Cargo.toml", "rb") as stream:
               if tomllib.load(stream)["workspace"]["package"]["version"] != version:
                   raise SystemExit("Rust workspace version mismatch")
-          client_versions = [line.partition("=")[2].strip() for line in open("apps/client/gradle.properties")
+          client_versions = [line.partition("=")[2].strip() for line in open("apps/watch/compose/gradle.properties")
                              if line.startswith("nahhasioVersion=")]
           if client_versions != [version]:
               raise SystemExit("Compose client version mismatch")

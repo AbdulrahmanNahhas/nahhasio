@@ -1,6 +1,6 @@
 # Client architecture
 
-[Compose client](../../apps/client/README.md) · [Component map](compose-ui.md) ·
+[Compose client](../../apps/watch/compose/README.md) · [Component map](compose-ui.md) ·
 [Player](player-production.md) · [Product ownership](../project/overview.md#product-ownership)
 
 Compose owns navigation, account-scoped device data, contextual editing and playback presentation.

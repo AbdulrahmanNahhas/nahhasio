@@ -18,7 +18,7 @@ CACHES = (
 )
 OUTPUTS = (
     "target",
-    "apps/client/build",
+    "apps/watch/compose/build",
     "dist",
     ".flatpak/source",
     ".flatpak/build",
@@ -27,7 +27,7 @@ OUTPUTS = (
     "data/previews",
     ".devenv/account-tmp",
 )
-BUILD_OUTPUTS = ("target", "apps/client/build")
+BUILD_OUTPUTS = ("target", "apps/watch/compose/build")
 
 
 def safe_path(relative):

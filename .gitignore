@@ -24,8 +24,12 @@ core.*
 /apps/client/.gradle/
 /apps/client/.kotlin/
 /apps/client/local.properties
+/apps/watch/compose/.gradle/
+/apps/watch/compose/.kotlin/
+/apps/watch/compose/local.properties
 
 # Local library state (created on first run)
+data
 data/*.db
 data/*.db-*
 data/media/*
@@ -84,3 +88,4 @@ apps/*/src/**/.claude/
 .ruff_cache/
 __pycache__/
 *.pyc
+.agents/skills/rune

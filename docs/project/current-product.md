@@ -60,14 +60,14 @@ inspection, supported actions and tested recovery.
 
 | Layer                  | Current stack                                                                                                                                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desktop client         | Kotlin Multiplatform, Compose, Ktor, and OpenAPI models. |
+| Watch desktop          | Rust 2024, Rune and shared controls in `crates/ui`. Watch is early in migration; the released Kotlin/Compose app remains the reference. |
 | Server and catalog     | Rust, Axum, Tokio, SQLx, PostgreSQL 17 or newer with `pg_trgm`, shared catalog/editor services, versioned OpenAPI and one migration ledger. |
 | Playback and transfers | libmpv, libtorrent via Rust/C++ bindings, and server FFmpeg/ffprobe and yt-dlp for enabled media tasks. |
-| Tooling and delivery   | Cargo, Nix/devenv, Gradle for the Compose app, Rust and PostgreSQL integration tests, GitHub Actions, Flatpak and rootless Podman. |
+| Tooling and delivery   | Cargo, Nix/devenv, Gradle for the reference app, Rust and PostgreSQL integration tests, GitHub Actions, Flatpak and rootless Podman. |
 | Experimental Android  | Kotlin Multiplatform and Compose, OpenAPI models and Media3 ExoPlayer. Phone first, with TV separately accepted. |
 
-The [Compose project](../../apps/client/README.md) became the Linux client in
-[0.5.0](../releases/0.5.0.md). See the [Compose feature baseline](compose-migration.md#linux-feature-baseline).
+The [Compose project](../../apps/watch/compose/README.md) became the Linux client in
+[0.5.0](../releases/0.5.0.md). See the [Rune migration](rune-migration.md) for current Watch progress.
 
 See the [Rust workspace](../../Cargo.toml),
 [development environment](../../devenv.nix), [architecture](../desktop/architecture.md), and

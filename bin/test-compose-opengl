@@ -8,7 +8,7 @@ fi
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/nahhasio-compose-gl.XXXXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 cc -std=c11 -O2 -Wall -Wextra -Werror \
-  $(pkg-config --cflags egl gl mpv) apps/client/src/desktopMain/native/playback_gl_probe.c \
+  $(pkg-config --cflags egl gl mpv) apps/watch/compose/src/desktopMain/native/playback_gl_probe.c \
   $(pkg-config --libs egl gl mpv) -o "$scratch/probe"
 ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=30 -t 10 \
   -c:v libx264 -pix_fmt yuv420p "$scratch/motion.mp4"

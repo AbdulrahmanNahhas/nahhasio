@@ -1,0 +1,6 @@
+[
+  { "t": 0.1, "focus_key": "input" },
+  { "t": 0.2, "type": "type", "text": "http://watch.example", "every": 0.01 },
+  { "t": 0.8, "type": "key", "name": "Enter" },
+  { "t": 0.9, "type": "key-up", "name": "Enter" }
+]

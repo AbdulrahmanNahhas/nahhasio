@@ -1,0 +1,163 @@
+# Nahhas workspace and Watch migration
+
+Compose remains the installed Watch client and the regression reference. The Rune preview on
+Linux supports one saved server, private CA enrollment, temporary sessions, basic Home/Browse/Search,
+work/season/episode details, and a read-only account page with sign-out. It also has favorites,
+watched state, basic Browse filters, explicit progress saving, and an integrated native player.
+The current screens are a functional preview. Release requires verified parity with the
+supported Compose workflows and a desktop review of the Rune experience.
+
+## Ownership
+
+| Location                                                                               | Role                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/watch/client`                                                                    | Watch workflows and Rune presentation. Start with separate pure/networking modules inside the app; extract typed Rust operations when a second entry point needs them. |
+| `apps/watch/compose`                                                                   | Existing Gradle client, player and Android preview; keep its build and package identity available.                                                                     |
+| `apps/watch/server`                                                                    | Existing Rust API, auth and media worker. Keep package and binary names, server/account/catalog IDs, API version and the Drizzle history.                              |
+| `crates/ui`                                                                            | Nahhas tokens, typography, shared components and one ecosystem gallery; depends on Rune and rune-kit.                                                                  |
+| `crates/catalog-core`, `crates/media-transfer`, `crates/torrent-sources`, `crates/cli` | Reuse current catalog, transfer and operator libraries. Split reusable service contracts from their implementations only when Watch, Books or MCP prove a shared need. |
+| `apps/watch/api`, `crates/catalog-core/migrations`                                           | Canonical wire schemas and the single Watch migration history. Extend generation to Rust client types as the wire surface grows.                                       |
+
+Give Books its own client/server and domain when it starts. Storage, sync, search and auth
+crates should earn their boundaries through real consumers, not be empty packages. Apps should
+not depend on each other's schemas or UI. CLI and MCP are adapters to application operations.
+Device-specific trust, secure storage and media presentation stay in platform adapters.
+
+## Screen-by-screen delivery
+
+Start with **Home and Work Details**, on the same real navigation path. Home establishes the
+Watch shell, artwork and shelves; Work Details establishes headings, detailed metadata, season
+and episode selection, and the handoff to playback. Use Compose to inventory each screen's
+content, actions and navigation, and use native Rune layouts and interactions for the design.
+Review the two screens at compact and wide desktop sizes, in Arabic RTL and both themes, with
+keyboard and pointer. Exercise loading, empty and error states and confirm that Back restores
+focus and scroll. Use the disposable viewer for writes and the local catalog for visual review.
+
+`crates/ui` owns theme tokens and reusable primitives such as buttons, fields, tabs, menus,
+dialogs, focus states and feedback. Build on rune-kit and add gallery examples as the two screens
+need them. Watch owns the navigation shell, work and episode cards, shelves, artwork treatments,
+playback overlays and associated effects. Keep complete application screens out of the gallery.
+
+After the reference screens pass review, ship one working journey at a time: Browse/Search and
+My Library; the rest of the viewing and discovery routes; then settings, downloads and catalog
+administration. Track each Compose screen and its workflows against the parity gates below.
+Treat live torrent playback as a separate gate: reproduce source discovery and first moving
+frames before debugging tracks, progress or fullscreen. Keep the installed Compose client
+available until parity and rollback are accepted.
+
+## Parity gates
+
+1. **Connection and account.** Verify anonymous discovery, pinned server identity, home CA
+   enrollment, sign-in, account/device selection, renewal and authorization against both supported
+   server generations. Keep credentials and user data outside the gallery.
+2. **Viewer.** Verify complete Home, Browse and Search, filters, details, directories, Planets, awards,
+   releases, activity, favorites, progress, reviews and discussion. Share disposable fixtures
+   with Compose. Verify incremental pages, virtualized collections and back/focus restoration.
+3. **Media and offline.** Keep the existing native media engine. Qualify its Rune surface early:
+   linked file and torrent ranges, device files, subtitles, dub/alternate tracks, seek, settings,
+   fullscreen, downloads and recovery. Verify saved works, offline permissions and progress across
+   a restart. A headless frame does not verify GPU playback or native accessibility.
+4. **Administration.** Cover reviewed Add/Configure Work, releases, metadata and art edits,
+   references, artwork providers, downloads/imports, account/access controls, server settings and
+   audit/conflict behavior. Keep server-side review/save and authorization in one implementation.
+5. **Release.** Compare every supported Compose workflow. Check Arabic RTL, mixed-direction text,
+   text scaling, keyboard, assistive technology, dark/light, compact/wide, startup,
+   memory and real playback. Verify side-by-side installation, upgrade and rollback on existing
+   user data; keep the Compose artifacts until parity and rollback are accepted.
+
+The [Compose desktop checklist](desktop-follow-up.md#review-checklist) is the existing acceptance
+baseline. Phone and TV still have [separate gates](android.md).
+
+## Rune development
+
+The workspace pins both Rune crates to
+[`92441e307d74ddaff757e115fd5c47d59cd5cce2`](https://github.com/anomalyco/rune/commit/92441e307d74ddaff757e115fd5c47d59cd5cce2).
+`setup` installs the official CLI into the project's ignored `target/nahhas-rune` directory
+and links `.agents/skills/rune` to the Cargo checkout of the exact pinned revision. Load the
+`rune` skill in OpenCode and resolve relative links from `realpath .agents/skills/rune`; the
+[upstream skill](https://github.com/anomalyco/rune/blob/92441e307d74ddaff757e115fd5c47d59cd5cce2/skills/rune/SKILL.md)
+is used directly. Verify new APIs against pinned source and runnable examples. Run setup again
+after a Rune pin update. The gallery uses the generic rune-kit controls and Nahhas tokens.
+
+```sh
+devenv shell -- nahhas-rune setup
+devenv shell -- nahhas-rune watch
+devenv shell -- nahhas-rune gallery
+devenv shell -- nahhas-rune dev
+devenv shell -- nahhas-rune inspect a11y-audit --contrast
+devenv shell -- nahhas-rune watch --scene arabic-dark --size 360x520 --tree /tmp/opencode/watch-rtl.json --snap /tmp/opencode/watch-rtl.png --settle
+devenv shell -- nahhas-rune watch --script apps/watch/client/tests/ui/reject-insecure-origin.json --tree /tmp/opencode/watch-input.json --settle
+```
+
+`dev` uses `rune dev --mode restart` and a separate development client profile in
+`target/nahhas-rune/dev`. The Inspector listens on one private Unix socket per checkout under
+`$XDG_RUNTIME_DIR`; `watch-inspector` in `opencode.json` starts the official local stdio adapter
+without running Cargo or loading the development `.env`. Run `opencode mcp list`, then call
+`rune_windows`, `rune_tree`, or `rune_a11y_audit` under `watch-inspector` to verify it reaches the
+running window. Use a disposable catalog with the Inspector. The ordinary application and
+gallery commands do not enable inspection.
+
+The Rune crates use Rust 1.99.1; the existing production server/CLI toolchain remains a separate
+compatibility gate. Slow I/O uses a worker and wakes Rune on completion. Start with semantic
+trees, scripted input and screenshots; test native desktop integration separately. Keep captures
+outside Git.
+
+Renovate can propose one grouped update of all Rune declarations after the private dashboard
+approves it. Before merging, regenerate `Cargo.lock` with `cargo check -p nahhas-watch`, run
+`rune check --pins-only --a11y` using `rune-cli` built from the candidate revision, and verify
+the Rune, backend and Compose CI jobs. Review the toolkit changelog and repeat headless and
+native smoke tests after each bump. Use upstream `rune pins sync` when the upstream patch
+requirements change.
+
+## Shadow feasibility checkpoint
+
+- Native Wayland and XWayland opened Watch; the gallery also opened natively. Devenv resolves
+  Vulkan, Wayland, XCB and xkbcommon. OpenCode loaded the upstream skill and invoked the local
+  Inspector against Watch. Structural/contrast audits reported no issues for the tested initial
+  Watch and gallery screens. This is separate from assistive-technology testing.
+- The [disposable viewer fixture](../development/testing.md#rune-watch-gates) passed trusted
+  HTTPS, rejection of an unknown root and a wrong hostname, enrollment and server UUID checking,
+  sign-in, Home, Browse, Arabic Search, work/season/episode navigation, account and sign-out.
+- On the same generated 480×270 H.264 clip, a separate native Rune probe rendered changing
+  frames from libmpv for a local file, an authorized linked HTTPS file and an authorized HTTPS
+  lease backed by the loopback torrent seeder. It sought to 8 seconds, switched to audio track 2,
+  and displayed the Arabic subtitle. Audio output was muted in the probe. libmpv seek-to-frame
+  took 32–36 ms; those times exclude compositor presentation and are not full player benchmarks.
+  The three continuous cases used software decoding and CPU uploads to Rune.
+- A separate hardware probe imported a libmpv-rendered frame into Rune through an explicitly
+  linear GBM DMA-BUF on the AMD render node (`Direct` import), using `vulkan-copy` hardware decode.
+  A normal EGL texture export advertised an implicit modifier, which Rune correctly rejected.
+  The successful import is evidence for GPU presentation; it does not qualify continuous
+  hardware playback or zero-copy decoding. The Compose native playback smoke drew motion before,
+  during and after fullscreen with the same clip.
+
+For a rough launch baseline, three fresh-profile XWayland runs per build on Shadow measured
+median time from process launch to a mapped window: 164 ms for Rune's debug preview and 2.17 s
+for the Compose development distribution. After three seconds, median RSS was 328 MiB / 325 MiB
+and PSS was 269 MiB / 286 MiB (Rune / Compose). These are initial-window figures with unequal
+feature sets and do not measure first usable frame, responsiveness during real work, or release
+performance.
+
+Rune Watch now integrates libmpv with a bounded DMA-BUF pool and a CPU-upload fallback. A native
+Weston device-file run on Shadow observed the first unique GPU completion at 537 ms, 86 unique
+completions by 3.392 s and a maximum gap of 43 ms before pause. These measure GPU completion,
+not display presentation. That run stopped at the paused-subtitle pixel assertion, before the
+linked-file and torrent cases. Local JSON reports, including failures, are saved under
+`target/nahhas-rune/benchmarks/`. Compare first presented frame, input latency, sustained pacing,
+CPU/RSS, subtitles, audible track changes, recovery and fullscreen with Compose before accepting
+media parity.
+
+## Unified MCP and follow-up
+
+Create the Nahhas MCP adapter with the [official Rust SDK](https://github.com/modelcontextprotocol/rust-sdk)
+over local stdio. Start with scoped Watch reads and structured errors. Reuse the server's
+catalog services for validation, review, revisions and audit. When the offline replica exists,
+allow MCP and Rune to share durable local proposals. Upload or apply only an explicitly reviewed
+proposal, rechecking actor, scope, server identity and revision; retain conflicts for review.
+Do not expose database credentials, arbitrary SQL or host maintenance through it. See the
+[catalog operator plan](../operations/catalog-operator.md#proposed-scoped-mcp-for-ai).
+
+The private tracker records Add Work/review queues and catalog protection, the authorized
+offline catalog/artwork replica, offline MCP proposals, and playback without a home server via
+a local Rust service. These follow-ups extend Watch rather than gating the parity of workflows it
+already has.
