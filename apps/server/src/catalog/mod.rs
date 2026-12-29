@@ -1,5 +1,16 @@
-// Shared work-level status for Browse and administration; t is the title alias.
-pub(crate) const WORK_RELEASE_STATUS: &str = "coalesce((select case when bool_and(x.status='completed') then 'completed' when bool_or((x.release_date<=current_date or (x.release_date is null and x.status='completed')) or x.status='airing') and bool_or(x.status in ('announced','airing')) then 'ongoing' when not bool_or((x.release_date<=current_date or (x.release_date is null and x.status='completed')) or x.status='airing') and bool_or(x.status='announced') then 'announced' else 'unknown' end from installments x where x.title_id=t.id),'unknown')";
+// Shared status of known installments for Browse and administration; t is the title alias.
+pub(crate) const WORK_RELEASE_STATUS: &str = "coalesce((
+    select case
+        when bool_and(status='completed') then 'completed'
+        when bool_or(started) and bool_or(status in ('announced','airing')) then 'ongoing'
+        when not bool_or(started) and bool_or(status='announced') then 'announced'
+        else 'unknown'
+    end
+    from (
+        select x.status, coalesce(x.release_date<=current_date, x.status='completed') or x.status='airing' as started
+        from installments x where x.title_id=t.id
+    ) known
+),'unknown')";
 
 mod artwork;
 mod awards;

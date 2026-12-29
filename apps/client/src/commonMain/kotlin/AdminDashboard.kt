@@ -56,6 +56,14 @@ private enum class CatalogFormat(val wire: String?, val label: String) {
     All(null, "كل الصيغ"), Animated("animated", "رسوم متحركة"), LiveAction("live-action", "تمثيل حي"),
 }
 
+private enum class CatalogRelease(val wire: String?, val label: String) {
+    All(null, "كل حالات الإصدار"),
+    Completed("completed", "اكتملت الإصدارات المعروفة"),
+    Ongoing("ongoing", "قيد العرض أو له إصدارات قادمة"),
+    Announced("announced", "مُعلن ولم يبدأ عرضه"),
+    Unknown("unknown", "حالة الإصدار غير محدّدة"),
+}
+
 internal enum class EditorialState(val wire: String?, val label: String) {
     All(null, "كل حالات التحرير"), Draft("draft", "مسودة"), InReview("in_review", "قيد المراجعة"),
     Approved("approved", "معتمد"), Published("published", "منشور"), Archived("archived", "مؤرشف"),
@@ -71,6 +79,7 @@ internal fun AdminDashboard(
     var library by rememberSaveable { mutableStateOf(BrowseLibrary.All) }
     var privacy by rememberSaveable { mutableStateOf(BrowsePrivacy.All) }
     var format by rememberSaveable { mutableStateOf(CatalogFormat.All) }
+    var release by rememberSaveable { mutableStateOf(CatalogRelease.All) }
     var issue by rememberSaveable { mutableStateOf(CatalogIssue.All) }
     var workflow by rememberSaveable { mutableStateOf(EditorialState.All) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -78,20 +87,23 @@ internal fun AdminDashboard(
     var posters by rememberSaveable { mutableStateOf(false) }
     var more by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    var result by remember(api, query, library, privacy, format, issue, workflow, page) { mutableStateOf<CatalogPage?>(null) }
+    var result by remember(api, query, library, privacy, format, release, issue, workflow, page) { mutableStateOf<CatalogPage?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val grid = rememberLazyGridState()
     fun changePage(next: Int = 1) {
         page = next
         grid.requestScrollToItem(0)
     }
-    LaunchedEffect(api, query, library, privacy, format, issue, workflow, page, retry, editVersion) {
+    LaunchedEffect(api, query, library, privacy, format, release, issue, workflow, page, retry, editVersion) {
         error = null
         delay(150)
         runStudio({ error = it }) {
             val options = BrowseOptions(sort = if (query.isBlank()) BrowseSort.Updated else BrowseSort.Title,
                 library = library, filters = BrowseFilters(privacy = privacy,
-                    facets = listOfNotNull(format.wire?.let { BrowseFacet("formats", include = listOf(it)) })))
+                    facets = listOfNotNull(
+                        format.wire?.let { BrowseFacet("formats", include = listOf(it)) },
+                        release.wire?.let { BrowseFacet("releaseStatuses", include = listOf(it)) },
+                    )))
             val loaded = api.browse(query.trim(), page, options, editorIssue = issue.wire, editorWorkflow = workflow.wire)
             if (loaded.items.isEmpty() && page > 1) {
                 val last = ((loaded.total.toLong() + loaded.pageSize - 1) / loaded.pageSize).toInt().coerceAtLeast(1)
@@ -141,6 +153,10 @@ internal fun AdminDashboard(
                     privacy = it
                     changePage()
                 }
+                ViewerChoice("حالة الإصدار", release, CatalogRelease.entries, { it.label }, Modifier.width(230.dp)) {
+                    release = it
+                    changePage()
+                }
                 BrowseToolbarButton(if (active.isEmpty()) "خيارات المراجعة" else "خيارات المراجعة · ⁦${active.size}⁩",
                     { more = true }, leading = ViewerGlyph.Settings)
                 ViewerTabs(listOf(false, true), posters, { if (it) "الملصقات" else "القائمة" },
@@ -161,7 +177,7 @@ internal fun AdminDashboard(
                             format = it
                             changePage()
                         }
-                        ViewerLabeledChoice("النواقص", issue, CatalogIssue.entries, { it.label }, Modifier.fillMaxWidth()) {
+                        ViewerLabeledChoice("نواقص الفهرس والملفات", issue, CatalogIssue.entries, { it.label }, Modifier.fillMaxWidth()) {
                             issue = it
                             changePage()
                         }
@@ -202,6 +218,8 @@ internal fun AdminDashboard(
                     val image by rememberCatalogBitmap(work.poster, if (posters) 320 else 160, model, decode)
                     val title = work.titleAr?.takeIf(String::isNotBlank) ?: work.canonicalTitle
                     val visibility = if (work.isPrivate == true) "خاص" else "عام"
+                    val releaseLabel = CatalogRelease.entries.firstOrNull { it.wire == row.status }?.label
+                        ?: CatalogRelease.Unknown.label
                     val metadata = listOfNotNull(visibility, work.releaseYear?.let { "⁦$it⁩" },
                         EditorialState.entries.firstOrNull { it.wire == work.workflowStatus?.value }?.label).joinToString(" · ")
                     val open = {
@@ -219,8 +237,10 @@ internal fun AdminDashboard(
                         }
                         openWork(StudioTarget(work.id, StudioSlot(role), editorPage, missingStills = issue == CatalogIssue.Stills))
                     }
-                    if (posters) WorkPosterCard(title, metadata, image, onClickLabel = "تهيئة العمل", open = open)
-                    else CatalogAdminRow(work, title, metadata, image, open)
+                    if (posters) {
+                        val shortStatus = statusLabel(row.status) ?: "غير محدّد"
+                        WorkPosterCard(title, "الإصدار: $shortStatus · $metadata", image, onClickLabel = "تهيئة العمل", open = open)
+                    } else CatalogAdminRow(work, title, releaseLabel, metadata, image, open)
                 }
             }
             if (catalog != null && (page > 1 || page.toLong() * catalog.pageSize < catalog.total)) {
@@ -236,7 +256,9 @@ internal fun AdminDashboard(
 }
 
 @Composable
-private fun CatalogAdminRow(work: WorkSummary, title: String, metadata: String, image: ImageBitmap?, open: () -> Unit) {
+private fun CatalogAdminRow(
+    work: WorkSummary, title: String, releaseLabel: String, metadata: String, image: ImageBitmap?, open: () -> Unit,
+) {
     val design = Design.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -252,6 +274,7 @@ private fun CatalogAdminRow(work: WorkSummary, title: String, metadata: String, 
             StudioImage(StudioRole.Poster, image, Modifier.width(37.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(releaseLabel, style = MaterialTheme.typography.labelMedium)
                 val format = when (work.format.value) {
                     "animated" -> "رسوم متحركة"
                     "live-action" -> "تمثيل حي"

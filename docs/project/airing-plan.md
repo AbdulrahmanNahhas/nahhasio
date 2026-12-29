@@ -3,6 +3,33 @@
 [Release policy](roadmap.md) · [Provider plan](provider-plan.md) ·
 [Viewer plan](viewer-plan.md#discovery-and-library-ideas)
 
+## Release status and catalog readiness
+
+The database stores `announced`, `airing`, `completed`, and `unknown` on each season, film,
+or special (`installments.status`). The server summarizes known installments for Browse and
+Catalog. Add Work and Configure Work edit the installment status separately from editorial
+workflow. If a new season or film belongs to the same work, add an announced installment;
+Related Works link separate catalog records and do not change each other's release status.
+
+| Catalog release filter           | Meaning                                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Known releases complete          | Every recorded installment is marked complete. This does not predict future installments or certify metadata and artwork. |
+| Airing or more releases expected | At least one installment has started and a recorded installment is airing or announced.                                   |
+| Announced, not started           | A release is announced and none has started. A date is optional.                                                          |
+| Unknown                          | The catalog has no installments or insufficient release evidence for the other groups.                                    |
+
+Use the release filter together with editorial status and the missing-field/artwork filters.
+For example, **Announced, not started** + **Missing poster** finds upcoming works to revisit.
+An ongoing series can have reviewed artwork; a completed film can still need an Arabic synopsis.
+
+**Proposed next:** Add an explicit, reversible **Reviewed and protected** marker for metadata and
+artwork. Keep it independent of release status, visibility and publication. Apply it only after
+an editor reviews the actual fields and artwork; old records start unreviewed. Provider jobs
+should skip protected content or present a diff, and a human can reopen the record for a
+correction. An announced new installment can be reviewed without replacing existing curated
+metadata or artwork. Verify how `verified_at` and `verified_by_account_id` are used before
+reusing them; timestamps and `published` do not imply refresh protection.
+
 ## Consistent release behavior
 
 The [calendar](../../apps/server/src/catalog/releases.rs) reads catalog dates and installment

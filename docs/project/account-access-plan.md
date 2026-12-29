@@ -112,7 +112,7 @@ reads and writes can both be verified. Expand the granularity one action at a ti
 Propose a **remote browsing pilot**. Start with sign-in, approved catalog metadata, artwork, and
 read-only navigation for explicitly granted accounts. Keep remote streaming, Direct Watch, device
 downloads, admin and maintenance actions outside the first pilot. Where routine remote editing is
-needed later, follow the [scoped operator CLI plan](../operations/catalog-operator.md#022-scoped-operator-cli)
+needed later, follow the [scoped operator plan](../operations/catalog-operator.md#proposed-scoped-mcp-for-ai)
 and review it independently of family viewer access.
 
 - Compare an operator-managed private network and a private authenticated gateway under the

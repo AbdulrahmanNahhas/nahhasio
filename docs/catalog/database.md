@@ -31,6 +31,11 @@ features. Inspect ownership/links and define migrations before adding duplicates
 
 ## Actual inspected definitions
 
+`installments.status` records the release state of a season, film or special. Browse and Catalog
+derive a work-level status from known installments. `titles.workflow_status` tracks editorial
+workflow, while `titles.is_private` controls privacy. See
+[release status and catalog readiness](../project/airing-plan.md#release-status-and-catalog-readiness).
+
 `account_title_states` already has `is_favorite`, `personal_rating`, `notes` and `saved_offline`.
 A saved flag is account-level intent, not a video download or a proof of per-device cached files.
 

@@ -144,10 +144,16 @@ class DesktopViewerServerTest {
             member.login("offline@demo.local", "demo12345")
             val all = BrowseOptions(sort = BrowseSort.Title, filters = BrowseFilters(privacy = BrowsePrivacy.All))
             val privateWorks = all.copy(filters = BrowseFilters(privacy = BrowsePrivacy.Private))
+            fun BrowseOptions.withRelease(status: String) =
+                copy(filters = filters.copy(facets = listOf(BrowseFacet("releaseStatuses", include = listOf(status)))))
             val hidden = api.browse("Hidden Film", 1, privateWorks, pageSize = 1, editorIssue = "external-ids",
                 editorWorkflow = "published")
             assertEquals(1, hidden.total)
             assertEquals(hiddenId, hidden.items.single().work.id)
+            assertEquals("completed", api.browse("Hidden Film", 1, privateWorks.withRelease("completed"))
+                .items.single().status)
+            assertEquals("ongoing", api.browse("Forest Letters", 1, all.withRelease("ongoing"))
+                .items.single().status)
             assertTrue(api.browse("Hidden Film", 1, privateWorks.copy(library = BrowseLibrary.Anime),
                 editorIssue = "external-ids").items.isEmpty())
             assertTrue(api.browse("Hidden Film", 1, all.copy(filters = BrowseFilters(privacy = BrowsePrivacy.Public)),
@@ -207,8 +213,11 @@ class DesktopViewerServerTest {
             val newWork = editor.read(newId)
             val newPart = assertNotNull(newWork.parts.single().string("id"))
             val newEpisode = assertNotNull(newWork.parts.single().children("episodes").single().string("id"))
+            val newTitle = "Compose reviewed import fixture"
+            assertEquals(newId, api.browse(newTitle, 1, privateWorks.withRelease("unknown")).items.single().work.id)
             val credit = editor.read(fixtureWork.id).document.children("credits").first()
             val changes = mapOf(
+                WorkField("status", newPart) to JsonPrimitive("announced"),
                 WorkField("dubLanguages") to JsonArray(listOf(JsonPrimitive("ar"))),
                 WorkField("audience") to JsonPrimitive("teen"),
                 WorkField("credits") to JsonArray(listOf(credit)),
@@ -223,6 +232,8 @@ class DesktopViewerServerTest {
                 WorkField("releaseDate", newPart, newEpisode) to JsonPrimitive("2026-05-04"),
             )
             val editedWork = editor.apply(newWork, emptyMap(), changes)
+            val announced = api.browse(newTitle, 1, privateWorks.withRelease("announced"), editorIssue = "logo")
+            assertEquals("announced", announced.items.single { it.work.id == newId }.status)
             changes.filterKeys { it.name != "trailers" }.forEach { (field, value) ->
                 assertEquals(value, field.value(editedWork), field.path)
             }

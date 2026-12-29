@@ -16,12 +16,12 @@ installed playback and offline/device state, and supported upgrade and rollback.
 
 ## Delivery order
 
-| Phase                      | Outcome                                                                                                                          |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Linux desktop              | Verify the Compose viewer, editor, playback, and installed upgrade/rollback. Preserve the published GTK artifacts for recovery.  |
-| Native NixOS hosting       | Package the Rust API, operator CLI, media worker, and PostgreSQL services. Rehearse restore and rollback before any host change. |
-| Scoped operator interface  | Add authenticated, bounded reads and reviewed, audited writes over the Rust API and CLI.                                         |
-| Standalone admin dashboard | Reuse the same Rust operations. Svelte is a candidate; dashboard work follows desktop acceptance, hosting, and operator tools.   |
+| Phase                      | Outcome                                                                                                                                                                             |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux desktop              | Verify the Compose viewer, editor, playback, and installed upgrade/rollback. Preserve the published GTK artifacts for recovery.                                                     |
+| Native NixOS hosting       | Package the Rust API, operator CLI, media worker, and PostgreSQL services. Rehearse restore and rollback before any host change.                                                    |
+| Scoped operator interface  | Start with [read-only MCP](../operations/catalog-operator.md#proposed-scoped-mcp-for-ai) over the Rust API; add reviewed writes later. Keep the local CLI for recovery and scripts. |
+| Standalone admin dashboard | Reuse the same Rust operations. Svelte is a candidate; dashboard work follows desktop acceptance, hosting, and operator tools.                                                      |
 
 [Android phone and TV](android.md) proceed on their own gates. Phone assembly and device sign-in
 come before Media3 playback. TV needs a separate remote-control and legibility review.

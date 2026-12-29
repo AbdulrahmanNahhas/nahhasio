@@ -177,8 +177,8 @@ for this release. No live cutover or remote release publication is implied by th
 
 ## Catalog operator access
 
-Use [catalog editing over HTTPS](catalog-operator.md) for the available family editor workflow
-and the planned scoped operator CLI. Host maintenance still uses the direct PostgreSQL operator.
+Use [catalog editing over HTTPS](catalog-operator.md) for the available family editor workflow.
+Host maintenance still uses the direct PostgreSQL operator.
 
 ## Coordinated server and host-tool updates
 

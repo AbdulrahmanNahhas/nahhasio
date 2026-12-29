@@ -53,6 +53,7 @@ internal fun AddCatalogWork(service: ArtworkStudioService, close: () -> Unit, cr
     var summary by remember { mutableStateOf("") }
     var year by remember { mutableStateOf("") }
     var date by remember { mutableStateOf("") }
+    var releaseStatus by remember { mutableStateOf("unknown") }
     var count by remember { mutableStateOf("") }
     var releaseTitle by remember { mutableStateOf("") }
     var animated by remember { mutableStateOf(false) }
@@ -103,7 +104,7 @@ internal fun AddCatalogWork(service: ArtworkStudioService, close: () -> Unit, cr
                 put("kind", if (kind == ImportKind.Series) "season" else "movie")
                 put("title", releaseTitle.trim().ifBlank { if (kind == ImportKind.Series) "الموسم الأول" else titleAr.trim().ifBlank { title.trim() } })
                 put("releaseDate", date.trim().takeIf(String::isNotBlank))
-                draftRelease?.get("status")?.let { put("status", it) }
+                put("status", releaseStatus)
                 draftRelease?.get("runtimeMinutes")?.let { put("runtimeMinutes", it) }
                 val episodes = if (kind == ImportKind.Series) count.toIntOrNull() ?: 0 else 0
                 if (episodes > 0) putJsonArray("episodes") { (1..episodes).forEach { addJsonObject { put("number", it) } } }
@@ -152,6 +153,7 @@ internal fun AddCatalogWork(service: ArtworkStudioService, close: () -> Unit, cr
                             kind = if (draftRelease?.string("kind") == "movie") ImportKind.Movie else ImportKind.Series
                             releaseTitle = if (kind == ImportKind.Movie) draftRelease?.string("title").orEmpty() else ""
                             date = draftRelease?.string("releaseDate").orEmpty()
+                            releaseStatus = draftRelease?.string("status")?.takeIf { it in releaseStatuses } ?: "unknown"
                             count = doc.string("episodeCount")?.toIntOrNull()?.takeIf { it in 1..500 }?.toString().orEmpty()
                             // Provider genres are suggestions; keep only entries present in this catalog's vocabulary.
                             val labels = (result["genres"] as? JsonArray).orEmpty().filterIsInstance<JsonPrimitive>()
@@ -194,6 +196,8 @@ internal fun AddCatalogWork(service: ArtworkStudioService, close: () -> Unit, cr
                     ViewerField(releaseTitle, { releaseTitle = it.take(300) }, Modifier.fillMaxWidth(), label = "اسم الإصدار", enabled = !busy,
                         style = ViewerFieldStyle.Editor)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ViewerLabeledChoice("حالة الإصدار", releaseStatus, releaseStatuses.keys.toList(), releaseStatuses::getValue,
+                            Modifier.width(152.dp), enabled = !busy) { releaseStatus = it }
                         ViewerField(date, { date = it.take(10) }, Modifier.width(175.dp), label = "تاريخ الإصدار", placeholder = "YYYY-MM-DD",
                             enabled = !busy, style = ViewerFieldStyle.Editor, error = "تاريخ غير صالح".takeIf { invalidDate })
                         if (kind == ImportKind.Series) ViewerField(count, { count = it.take(3) }, Modifier.width(140.dp), label = "عدد الحلقات",
@@ -208,7 +212,13 @@ internal fun AddCatalogWork(service: ArtworkStudioService, close: () -> Unit, cr
                 doc.string("summary")?.takeIf(String::isNotBlank)?.let { Text(it) }
                 ImportProvider.entries.forEach { source -> doc.string(source.field)?.let { Text("⁦${source.label}: $it⁩") } }
                 doc.children("installments").forEach { release ->
-                    Text("${release.string("title")} · ${release.children("episodes").size} حلقة")
+                    val details = listOfNotNull(
+                        release.string("title"),
+                        releaseStatuses[release.string("status")],
+                        release.string("releaseDate"),
+                        "${release.children("episodes").size} حلقة".takeIf { release.string("kind") == "season" },
+                    )
+                    Text(details.joinToString(" · "))
                 }
                 Text("فحص الخادم التكرار. راجع البيانات قبل إنشاء المسودة.", color = Design.current.colors.muted)
             }

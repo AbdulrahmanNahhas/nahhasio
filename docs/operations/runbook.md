@@ -84,8 +84,8 @@ command interface. Recovery tools remain usable if the API cannot start. Full in
 failed-update/restore behavior must be accepted on isolated data before production activation.
 
 Use the [HTTPS catalog editor](catalog-operator.md) for routine authorized family catalog
-operations. The scoped remote CLI is planned for 0.2.2. The host `operator` uses direct database
-credentials for separately authorized maintenance.
+operations. The host `operator` uses direct database credentials for separately authorized
+maintenance.
 
 ## Private provider configuration
 
