@@ -2,8 +2,9 @@
 
 Compose remains the installed Watch client and the regression reference. The Rune preview on
 Linux supports one saved server, private CA enrollment, temporary sessions, basic Home/Browse/Search,
-work/season/episode details, and a read-only account page with sign-out. It also has favorites,
-watched state, basic Browse filters, explicit progress saving, and an integrated native player.
+work/season/episode details, and Settings for appearance, connection checks, password changes
+and sign-out. It also has favorites, watched state, basic Browse filters, explicit progress saving,
+and an integrated native player.
 The current screens are a functional preview. Release requires verified parity with the
 supported Compose workflows and a desktop review of the Rune experience.
 
@@ -25,10 +26,16 @@ Device-specific trust, secure storage and media presentation stay in platform ad
 
 ## Screen-by-screen delivery
 
-Start with **Home and Work Details**, on the same real navigation path. Home establishes the
-Watch shell, artwork and shelves; Work Details establishes headings, detailed metadata, season
-and episode selection, and the handoff to playback. Use Compose to inventory each screen's
-content, actions and navigation, and use native Rune layouts and interactions for the design.
+First review sign-in, server enrollment and switching, the right-side Arabic navigation and
+its compact menu, and Settings. Watch uses Rune Kit's `Sidebar`, `SplitView`, `Toolbar`, `Page`,
+and form controls with `rune-theme-opencode`. Settings includes administrator-only status views
+for server health, maintenance, accounts, restrictions, devices, providers and torrent add-ons.
+Saved-library selection, remembered accounts, and administrative editing and maintenance actions
+still need Compose parity. Browse, Search, work/episode details and playback stay reachable.
+
+After the shell and Settings review, build reusable Watch cards for works, people, studios and
+episodes. Verify them on the real navigation path through **Home and Work Details**, including
+the handoff to playback. Use Compose to inventory screen content, actions and navigation.
 Review the two screens at compact and wide desktop sizes, in Arabic RTL and both themes, with
 keyboard and pointer. Exercise loading, empty and error states and confirm that Back restores
 focus and scroll. Use the disposable viewer for writes and the local catalog for visual review.
@@ -39,11 +46,11 @@ need them. Watch owns the navigation shell, work and episode cards, shelves, art
 playback overlays and associated effects. Keep complete application screens out of the gallery.
 
 After the reference screens pass review, ship one working journey at a time: Browse/Search and
-My Library; the rest of the viewing and discovery routes; then settings, downloads and catalog
-administration. Track each Compose screen and its workflows against the parity gates below.
-Treat live torrent playback as a separate gate: reproduce source discovery and first moving
-frames before debugging tracks, progress or fullscreen. Keep the installed Compose client
-available until parity and rollback are accepted.
+My Library; the rest of the viewing and discovery routes; then remaining settings, downloads and
+catalog administration. Track each Compose screen against the parity gates below. Live torrent
+playback has worked on the user's desktop and the controlled fixture; release still requires
+track, subtitle, progress and playback session checks. Keep the installed Compose client available
+until parity and rollback are accepted.
 
 ## Parity gates
 
@@ -70,14 +77,15 @@ baseline. Phone and TV still have [separate gates](android.md).
 
 ## Rune development
 
-The workspace pins both Rune crates to
+The workspace pins `rune`, `rune-kit`, and `rune-theme-opencode` to
 [`92441e307d74ddaff757e115fd5c47d59cd5cce2`](https://github.com/anomalyco/rune/commit/92441e307d74ddaff757e115fd5c47d59cd5cce2).
 `setup` installs the official CLI into the project's ignored `target/nahhas-rune` directory
 and links `.agents/skills/rune` to the Cargo checkout of the exact pinned revision. Load the
 `rune` skill in OpenCode and resolve relative links from `realpath .agents/skills/rune`; the
 [upstream skill](https://github.com/anomalyco/rune/blob/92441e307d74ddaff757e115fd5c47d59cd5cce2/skills/rune/SKILL.md)
 is used directly. Verify new APIs against pinned source and runnable examples. Run setup again
-after a Rune pin update. The gallery uses the generic rune-kit controls and Nahhas tokens.
+after a Rune pin update. The gallery uses upstream Rune Kit controls and the OpenCode theme with
+Nahhas's Arabic typography.
 
 ```sh
 devenv shell -- nahhas-rune setup
@@ -153,6 +161,11 @@ to the episode. The first unique GPU completion was 2.079 s after starting the p
 including lease preparation. The native pointer attempt timed out before a source appeared; the
 passing run selected it through Rune's accessibility action. Real provider, peer and pointer
 behavior remain separate acceptance checks.
+
+The OpenCode-theme review build repeated the disposable viewer and native torrent smoke on
+Shadow. It opened the HTTPS lease, rendered moving pixels via AMD direct DMA-BUF import, and
+closed cleanly. First unique GPU completion was 2.085 s; the report is
+`target/nahhas-rune/benchmarks/playback-1798632938417096614.json`.
 
 ## Unified MCP and follow-up
 

@@ -26,7 +26,16 @@ pub struct ServerInfo {
     pub version: String,
     pub server_id: Uuid,
     product: String,
-    api_version: u32,
+    pub api_version: u32,
+    #[serde(default)]
+    pub capabilities: Capabilities,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    pub stored_media: Option<bool>,
+    pub torrent_playback: Option<bool>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -45,6 +54,9 @@ pub enum CheckError {
     InvalidResponse,
     Logout,
     Conflict,
+    LocalFile,
+    CurrentPassword,
+    AppearanceStorage,
 }
 
 fn origin(input: &str) -> Result<Url, CheckError> {
@@ -152,7 +164,11 @@ impl Server {
     }
 
     fn info(&self) -> Result<ServerInfo, CheckError> {
-        let response = send(self.client.get(self.url("/api/v1/server/info")))?;
+        let response = send(
+            self.client
+                .get(self.url("/api/v1/server/info"))
+                .header("Prefer", "include=torrent-playback"),
+        )?;
         match response.status() {
             StatusCode::OK => {}
             StatusCode::NOT_FOUND => return Err(CheckError::UnexpectedServer),
@@ -291,6 +307,8 @@ pub struct User {
     pub account_id: Uuid,
     pub name: String,
     pub email: String,
+    #[serde(default)]
+    pub is_admin: bool,
 }
 
 #[derive(Clone)]
@@ -347,6 +365,21 @@ impl Session {
             return Err(CheckError::SessionExpired);
         }
         Ok(account)
+    }
+
+    pub fn change_password(&self, current: &str, replacement: &str) -> Result<(), CheckError> {
+        self.server.verify()?;
+        let response = send(
+            self.request(reqwest::Method::POST, "/api/v1/me/password")
+                .json(
+                    &serde_json::json!({ "currentPassword": current, "newPassword": replacement }),
+                ),
+        )?;
+        if response.status() == StatusCode::BAD_REQUEST {
+            return Err(CheckError::CurrentPassword);
+        }
+        success(response)?;
+        Ok(())
     }
 
     pub fn get<T: DeserializeOwned>(

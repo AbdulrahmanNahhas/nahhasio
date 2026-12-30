@@ -1,6 +1,6 @@
 use crate::{
     connection::Session,
-    sources::{Input, Source},
+    sources::{Input, PlaybackFailure, Source},
 };
 use rune::{
     NativeSurface, Waker,
@@ -25,7 +25,7 @@ pub enum Phase {
     #[default]
     Preparing,
     Playing(Status),
-    Failed,
+    Failed(PlaybackFailure),
 }
 
 pub struct Playback {
@@ -75,9 +75,11 @@ impl Playback {
             metrics,
         };
         let handle = thread::spawn(move || {
-            if worker.run(source, session).is_none() && !worker.cancelled() {
+            if let Err(failure) = worker.run(source, session)
+                && !worker.cancelled()
+            {
                 worker.surface.clear();
-                worker.report(Phase::Failed);
+                worker.report(Phase::Failed(failure));
             }
         });
         Self {
@@ -216,16 +218,16 @@ impl Worker {
         (self.wake)();
     }
 
-    fn run(&self, source: Source, session: Option<Session>) -> Option<()> {
+    fn run(&self, source: Source, session: Option<Session>) -> Result<(), PlaybackFailure> {
         let input = source.open(session, self.stopped.clone())?;
         if self.cancelled() {
-            return Some(());
+            return Ok(());
         }
         let (finish, wait) = mpsc::channel::<()>();
         if let Some(lease) = input.lease.as_ref()
             && !lease.renew(input.size)
         {
-            return None;
+            return Err(PlaybackFailure::LeaseExpired);
         }
         thread::scope(|scope| {
             if let Some(lease) = &input.lease {
@@ -247,7 +249,8 @@ impl Worker {
                         }
                         if !renewed {
                             stopped.store(true, Ordering::Release);
-                            *pending.lock().unwrap() = Some(Phase::Failed);
+                            *pending.lock().unwrap() =
+                                Some(Phase::Failed(PlaybackFailure::LeaseExpired));
                             wake();
                             owner.unpark();
                             break;
@@ -258,7 +261,7 @@ impl Worker {
             let result = self.play(&input);
             drop(finish);
             self.surface.clear();
-            result
+            result.ok_or(PlaybackFailure::Video)
         })
     }
 

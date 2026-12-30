@@ -13,23 +13,35 @@ config = root / "rune-config"
 env = dict(os.environ, XDG_CONFIG_HOME=str(config))
 
 
-def check(name, actions, expected):
+def check(name, actions, expected, *, size="900x880", required=(), absent=(), scene=None):
     events = []
     for kind, value in actions:
         at = (events[-1]["t"] if events else 0.0) + 0.2
         if kind == "type":
             events.append({"t": at, "type": "type", "text": value, "every": 0.001})
         elif kind == "wait":
-            events.append({"t": at, "type": "wait", "key": value, "wait_s": 8})
+            # Allow the client's full HTTP timeout during password updates on debug servers.
+            events.append({"t": at, "type": "wait", "key": value, "wait_s": 18 if value == "password-changed" else 8})
+        elif kind == "key":
+            events.append({"t": at, "type": "key", "name": value})
+        elif kind == "move":
+            events.append({"t": at, "type": "move", "key": value})
+        elif kind == "scroll":
+            key, distance = value
+            events.append({"t": at, "type": "scroll", "key": key, "dy": distance, "dur": 0.2})
         else:
             events.append({"t": at, "type": "tap", "key": value})
     script = root / f"{name}.script.json"
     script.write_text(json.dumps(events))
     tree = root / f"{name}.tree.json"
+    flags = ["--scene", scene] if scene else []
+    captures = os.getenv("NAHHAS_RUNE_VIEWER_CAPTURES")
+    if captures:
+        flags += ["--snap", str(Path(captures) / f"{name}.png")]
     result = subprocess.run(
         [
-            binary, "--size", "880x950", "--script", script, "--tree", tree,
-            "--settle",
+            binary, "--size", size, "--script", script, "--tree", tree,
+            "--settle", *flags,
         ],
         env=env, capture_output=True, text=True, timeout=60,
     )
@@ -41,13 +53,18 @@ def check(name, actions, expected):
             if "watch-error" in (node.get("path") or "")
         ]
         raise AssertionError(f"{name}: {status}\n{result.stderr}")
-    return json.loads(tree.read_text())
+    snapshot = json.loads(tree.read_text())
+    keys = {node.get("key") for node in snapshot["elements"]}
+    assert set(required) <= keys and not keys.intersection(absent), (name, required, absent, keys)
+    if captures:
+        (Path(captures) / f"{name}.tree.json").write_text(tree.read_text())
+    return snapshot
 
 
 def probe(address, ca=True):
     events = [("tap", "server-address"), ("type", address)]
     if ca:
-        events += [("tap", "server-ca"), ("type", str(root / "ca.pem"))]
+        events += [("tap", "connection-options"), ("tap", "server-ca"), ("type", str(root / "ca.pem"))]
     return events + [("tap", "check-connection")]
 
 
@@ -62,7 +79,7 @@ season = "installment-97200000-0000-4000-8000-000000000001"
 sign_in = [
     ("wait", "sign-in"),
     ("tap", "account-email"), ("type", "admin@demo.local"),
-    ("tap", "account-password"), ("type", "demo12345"), ("tap", "sign-in"),
+    ("tap", "account-password"), ("type", "demo12345"), ("key", "Enter"),
     ("wait", "home-page"),
 ]
 catalog = [
@@ -92,10 +109,113 @@ check(
     "account-and-sign-out",
     sign_in + [
         ("tap", "account"), ("wait", "sign-out"),
-        ("tap", "sign-out"), ("wait", "sign-in"),
+        ("tap", "sign-out"), ("wait", "cancel-settings-action"), ("key", "Escape"),
+        ("tap", "sign-out"), ("tap", "confirm-settings-action"), ("wait", "sign-in"),
     ],
     "تسجيل الدخول",
 )
+tree_sidebar = check(
+    "rtl-sidebar-and-child-route",
+    sign_in + [
+        ("tap", "library"), ("wait", "library-page"),
+        ("tap", "open-collections"), ("wait", "collections-page"),
+        ("tap", "page-back"), ("wait", "library-page"),
+        ("tap", "search-nav"), ("wait", "catalog-search"),
+        ("tap", "settings"), ("wait", "settings-page"),
+        ("tap", "open-torrent-addons"), ("wait", "torrent-addons-page"),
+    ],
+    "إضافات التورنت",
+    required=("sidebar", "page-back", "torrent-addons-page"),
+    scene="arabic-dark",
+)
+boxes = {node["key"]: node["rect"] for node in tree_sidebar["elements"] if "key" in node}
+assert boxes["sidebar"][0] > boxes["main-pane"][0], (boxes["sidebar"], boxes["main-pane"])
+admin_settings = check(
+    "wide-admin-settings",
+    sign_in + [
+        ("tap", "settings"), ("wait", "settings-page"),
+        ("tap", "open-server-health"), ("wait", "server-health-page"),
+        ("tap", "page-back"), ("wait", "settings-page"),
+        ("move", "open-server-health"),
+    ],
+    "إدارة الخادم",
+    required=("settings-account", "settings-appearance", "settings-connection", "open-torrent-addons"),
+    scene="arabic-dark",
+)
+assert admin_settings["pointer"]["cursor"] == "pointer", admin_settings["pointer"]
+member_sign_in = [
+    (kind, "friend@demo.local" if value == "admin@demo.local" else value)
+    for kind, value in sign_in
+]
+check(
+    "compact-member-navigation",
+    member_sign_in + [
+        ("tap", "navigation-toggle"), ("wait", "viewer-nav"),
+        ("tap", "watch-nav"), ("wait", "watch-nav-page"),
+        ("tap", "open-episodes"), ("wait", "episodes-page"),
+        ("tap", "page-back"), ("wait", "watch-nav-page"),
+        ("tap", "navigation-toggle"), ("wait", "viewer-nav"),
+    ],
+    "المشاهدة",
+    size="360x800",
+    required=("navigation-toggle", "viewer-nav"),
+    absent=("sidebar", "admin"),
+)
+check(
+    "compact-member-settings",
+    member_sign_in + [
+        ("tap", "navigation-toggle"), ("wait", "viewer-nav"), ("tap", "settings"),
+        ("wait", "settings-page"),
+    ],
+    "اتصال المكتبة",
+    size="360x800",
+    absent=("server-settings", "open-torrent-addons"),
+    scene="arabic-light",
+)
+check(
+    "settings-connection-and-switch",
+    member_sign_in + [
+        ("tap", "settings"), ("wait", "settings-page"),
+        ("scroll", ("page-viewport-settings", -620)),
+        ("tap", "settings-check-connection"), ("wait", "connection-verified"),
+        ("tap", "switch-server"), ("tap", "confirm-settings-action"),
+        ("wait", "connection-card"), ("tap", "cancel-server-change"), ("wait", "sign-in"),
+    ],
+    "تسجيل الدخول",
+    scene="arabic-light",
+)
+
+check(
+    "settings-set-light-appearance",
+    member_sign_in + [("tap", "settings"), ("wait", "settings-page"), ("tap", "light")],
+    "المظهر الداكن",
+    scene="arabic-dark",
+)
+check("appearance-restored-on-restart", [("wait", "sign-in")], "المظهر الداكن")
+
+
+def password_form(current, replacement):
+    return [
+        ("tap", "open-password"), ("wait", "password-page"),
+        ("tap", "current-password"), ("type", current),
+        ("tap", "new-password"), ("type", replacement),
+        ("tap", "confirm-password"), ("type", replacement),
+        ("tap", "save-password"),
+    ]
+
+
+check(
+    "settings-password",
+    member_sign_in + [("tap", "settings"), ("wait", "settings-page")]
+    + password_form("demo12345", "fixture-replacement")
+    + [("wait", "password-changed")],
+    "تمّ تحديث كلمة المرور",
+)
+updated_member_sign_in = [
+    (kind, "fixture-replacement" if value == "demo12345" else value)
+    for kind, value in member_sign_in
+]
+check("sign-in-with-new-password", updated_member_sign_in, "الرئيسية")
 saved = config / "nahhas-watch" / "server.json"
 playback_mode = os.getenv("NAHHAS_NATIVE_PLAYBACK")
 if playback_mode in ("1", "torrent"):
@@ -107,4 +227,4 @@ assert enrollment["ca_der"]
 enrollment["server_id"] = "97900000-0000-4000-8000-000000000099"
 saved.write_text(json.dumps(enrollment))
 check("reject-changed-identity", [("wait", "watch-error")], "تغيّرت هوية الخادم")
-print("Rune: trusted HTTPS, hostname/CA rejection, enrollment and UUID recheck, sign-in, Home, Browse, Arabic Search, Work, season/episode details, watched state, favorites filter, profile and sign-out passed.")
+print("Rune: enrollment and trust checks, keyboard sign-in, catalog and watched/favorite state, RTL and compact navigation, profile, sign-out, and Settings passed.")

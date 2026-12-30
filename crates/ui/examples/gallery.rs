@@ -2,7 +2,7 @@ use nahhas_ui::{
     FAMILIES, FONTS, Language, button, field, heading, kit, label, primary, surface, timeline,
 };
 use rune::{AppSpec, Cx, Direction, El, ScrollSpec, TextEdit, col, row, text};
-use rune_kit::{Callout, CalloutVariant};
+use rune_kit::{Callout, CalloutVariant, shell::SidebarRow};
 
 #[derive(Default)]
 struct Gallery {
@@ -11,10 +11,12 @@ struct Gallery {
     sample: TextEdit,
     seconds: f32,
     saved: bool,
+    filter_selected: bool,
 }
 
 fn view(gallery: &Gallery, cx: &mut Cx<Gallery>) -> El {
     cx.press_on_return();
+    cx.press_cursor(rune::Cursor::Pointer);
     let language = gallery.language;
     let dark = gallery.dark.unwrap_or_else(|| cx.system_dark());
     let theme = kit(dark);
@@ -142,6 +144,25 @@ fn view(gallery: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 )
                 .build(theme),
         );
+    let navigation = surface(theme)
+        .key("navigation")
+        .child(label(language.text("التنقّل", "Navigation"), theme))
+        .child(
+            SidebarRow::new(language.text("نظرة عامة", "Overview"))
+                .icon(theme.glyph.check)
+                .selected(!gallery.filter_selected)
+                .on_select(|gallery: &mut Gallery, _| gallery.filter_selected = false)
+                .build(theme)
+                .key("overview"),
+        )
+        .child(
+            SidebarRow::new(language.text("البحث", "Search"))
+                .icon(theme.glyph.search)
+                .selected(gallery.filter_selected)
+                .on_select(|gallery: &mut Gallery, _| gallery.filter_selected = true)
+                .build(theme)
+                .key("search"),
+        );
     let content = col()
         .w_full()
         .max_w(660.0)
@@ -152,6 +173,7 @@ fn view(gallery: &Gallery, cx: &mut Cx<Gallery>) -> El {
         ))
         .child(controls)
         .child(samples)
+        .child(navigation)
         .child(playback)
         .child(messages);
     language.apply(

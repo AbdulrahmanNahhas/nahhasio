@@ -1,14 +1,19 @@
 mod catalog;
 mod connection;
+mod entry;
+mod navigation;
 mod playback;
+mod settings;
 mod sources;
 mod view;
 
 use catalog::{Browse, Change, Destination, Page, ViewerState};
 use connection::{CheckError, Server, ServerInfo, Session, settings_path};
 use nahhas_ui::{FAMILIES, FONTS};
+use navigation::Section;
 use playback::Playback;
 use rune::{AppSpec, Latest, TextEdit};
+use rune_kit::shell::PaneState;
 use sources::{Choices, Source, Target};
 use uuid::Uuid;
 
@@ -21,15 +26,27 @@ enum Update {
     Sources(Choices),
     State(ViewerState),
     SignedOut,
+    ConnectionChecked(ServerInfo, u128),
+    PasswordChanged,
 }
 
 #[derive(Default)]
 struct Watch {
     dark: Option<bool>,
+    appearance_pending: bool,
+    appearance_error: bool,
+    appearance_result: Latest<Result<Option<bool>, CheckError>>,
+    sidebar: PaneState,
+    navigation_open: bool,
+    connection_options: bool,
+    editing_server: bool,
     address: TextEdit,
     ca_path: TextEdit,
     email: TextEdit,
     password: TextEdit,
+    password_form: settings::PasswordForm,
+    settings_confirmation: Option<settings::Confirmation>,
+    connection_ms: Option<u128>,
     search: TextEdit,
     local_path: TextEdit,
     wake: Option<rune::Waker>,
@@ -50,6 +67,52 @@ struct Watch {
 }
 
 impl Watch {
+    fn set_appearance(&mut self, dark: Option<bool>) {
+        if self.appearance_pending || (self.dark == dark && !self.appearance_error) {
+            return;
+        }
+        self.dark = dark;
+        self.appearance_pending = true;
+        self.appearance_error = false;
+        self.appearance_result.request((), move |()| {
+            let mut prefs = rune::prefs::Prefs::open("nahhas-watch");
+            match dark {
+                Some(dark) => prefs.set("dark", &dark),
+                None => prefs.remove("dark"),
+            }
+            .map_err(|_| CheckError::AppearanceStorage)?;
+            Ok(dark)
+        });
+    }
+
+    fn check_connection(&mut self) {
+        let Some(server) = self.server.clone().filter(|_| !self.busy) else {
+            return;
+        };
+        self.connection_ms = None;
+        self.request(move || {
+            let started = std::time::Instant::now();
+            Ok(Update::ConnectionChecked(
+                server.verify()?,
+                started.elapsed().as_millis(),
+            ))
+        });
+    }
+
+    fn submit_password(&mut self) {
+        let Some(session) = self.session.clone().filter(|_| !self.busy) else {
+            return;
+        };
+        if !self.password_form.valid() {
+            return;
+        }
+        let form = std::mem::take(&mut self.password_form);
+        self.request(move || {
+            session.change_password(&form.current.text, &form.replacement.text)?;
+            Ok(Update::PasswordChanged)
+        });
+    }
+
     fn change(&mut self, action: Change) {
         if !self.busy
             && let Some(session) = self.session.clone()
@@ -111,6 +174,9 @@ impl Watch {
     }
 
     fn restore(&mut self) {
+        if self.busy {
+            return;
+        }
         self.request(|| {
             let server = Server::load(&settings_path().ok_or(CheckError::Storage)?)?;
             Ok(Update::Restored(server.map(|server| {
@@ -125,7 +191,11 @@ impl Watch {
             return;
         }
         let address = self.address.text.trim().to_owned();
-        let ca_path = self.ca_path.text.trim().to_owned();
+        let ca_path = if self.connection_options {
+            self.ca_path.text.trim().to_owned()
+        } else {
+            String::new()
+        };
         self.server = None;
         self.server_info = None;
         self.request(move || {
@@ -146,12 +216,26 @@ impl Watch {
     }
 
     fn change_server(&mut self) {
+        if self.busy {
+            return;
+        }
+        self.clear_server_for_edit();
+    }
+
+    fn clear_server_for_edit(&mut self) {
+        self.editing_server |= self.enrolled;
+        if self.enrolled {
+            self.ca_path = TextEdit::default();
+        }
         self.enrolled = false;
         self.server = None;
         self.server_info = None;
         self.password = TextEdit::default();
         self.email = TextEdit::default();
-        self.error = None;
+        self.connection_options = !self.ca_path.text.is_empty();
+        if !self.busy {
+            self.error = None;
+        }
     }
 
     fn recheck(&mut self) {
@@ -165,7 +249,11 @@ impl Watch {
     }
 
     fn sign_in(&mut self) {
-        let Some(server) = self.server.clone().filter(|_| self.enrolled && !self.busy) else {
+        let Some(server) = self
+            .server
+            .clone()
+            .filter(|_| self.enrolled && self.server_info.is_some() && !self.busy)
+        else {
             return;
         };
         let email = self.email.text.trim().to_owned();
@@ -184,41 +272,81 @@ impl Watch {
         }
     }
 
+    fn switch_server(&mut self) {
+        if self.busy {
+            return;
+        }
+        self.sign_out();
+        self.clear_server_for_edit();
+    }
+
     fn clear_viewer(&mut self) {
         self.player = None;
         self.sources = None;
         self.page = None;
         self.destination = None;
         self.history.clear();
+        self.navigation_open = false;
         self.search = TextEdit::default();
         self.installment = None;
         self.episode = None;
+        self.password_form = settings::PasswordForm::default();
+        self.settings_confirmation = None;
+        self.connection_ms = None;
     }
 
     fn search(&mut self) {
-        let query = self.search.text.trim().chars().take(200).collect();
-        let shelf = match &self.destination {
-            Some(Destination::Browse(current)) => current.shelf,
-            _ => Default::default(),
-        };
-        self.navigate(Destination::Browse(Browse {
+        let query: String = self.search.text.trim().chars().take(200).collect();
+        if query.is_empty() {
+            self.load(Destination::Section(Section::Search));
+            return;
+        }
+        let shelf = self
+            .destination
+            .as_ref()
+            .and_then(Destination::results)
+            .map_or_default(|browse| browse.shelf);
+        let results = Destination::Search(Browse {
             query,
             shelf,
             number: 1,
-        }));
+        });
+        if matches!(self.destination, Some(Destination::Browse(_))) {
+            self.follow(results);
+        } else {
+            self.load(results);
+        }
     }
 
     fn navigate(&mut self, destination: Destination) {
         if self.busy {
             return;
         }
+        self.navigation_open = false;
         if matches!(destination, Destination::Work(_)) {
-            if let Some(previous) = &self.destination {
-                self.history.push(previous.clone());
-            }
+            self.follow(destination);
         } else {
             self.history.clear();
+            self.load(destination);
         }
+    }
+
+    fn follow(&mut self, destination: Destination) {
+        if self.busy {
+            return;
+        }
+        if let Some(previous) = &self.destination {
+            self.history.push(previous.clone());
+        }
+        self.load(destination);
+    }
+
+    fn show_results(&mut self, results: Browse) {
+        let destination = if matches!(self.destination, Some(Destination::Search(_))) {
+            Destination::Search(results)
+        } else {
+            Destination::Browse(results)
+        };
         self.load(destination);
     }
 
@@ -234,19 +362,41 @@ impl Watch {
         let Some(session) = self.session.clone().filter(|_| !self.busy) else {
             return;
         };
+        if matches!(&destination, Destination::Section(section) | Destination::Admin(section, _) if section.admin_only() && !session.user.is_admin)
+        {
+            return;
+        }
         self.destination = Some(destination.clone());
-        if let Destination::Browse(browse) = &destination {
+        if let Some(browse) = destination.results() {
             self.search = TextEdit::new(&browse.query);
+        } else if matches!(destination, Destination::Section(Section::Search)) {
+            self.search = TextEdit::default();
         }
         self.sources = None;
+        self.password_form = settings::PasswordForm::default();
+        self.settings_confirmation = None;
+        self.connection_ms = None;
         self.page = None;
         self.installment = None;
         self.episode = None;
+        if let Destination::Section(section) = destination {
+            self.error = None;
+            self.page = Some(Page::Section(section));
+            return;
+        }
         self.request(move || destination.load(&session).map(Update::Page));
     }
 
     fn poll(&mut self) -> bool {
-        let updated = self.player.as_mut().is_some_and(Playback::poll);
+        let mut updated = self.player.as_mut().is_some_and(Playback::poll);
+        if let Some(result) = self.appearance_result.take() {
+            self.appearance_pending = false;
+            match result {
+                Ok(dark) => self.dark = dark,
+                Err(_) => self.appearance_error = true,
+            }
+            updated = true;
+        }
         let Some(result) = self.result.take() else {
             return updated;
         };
@@ -256,6 +406,8 @@ impl Watch {
                 self.address = TextEdit::new(server.address());
                 self.server = Some(server);
                 self.enrolled = true;
+                self.editing_server = false;
+                self.server_info = None;
                 match info {
                     Ok(info) => self.server_info = Some(info),
                     Err(error) => self.error = Some(error),
@@ -266,12 +418,22 @@ impl Watch {
                 self.server = Some(server);
                 self.server_info = Some(info);
             }
-            Ok(Update::Enrolled) => self.enrolled = true,
+            Ok(Update::Enrolled) => {
+                self.enrolled = true;
+                self.editing_server = false;
+            }
             Ok(Update::SignedIn(session)) => {
                 self.session = Some(session);
-                self.load(Destination::Home);
+                self.load(Destination::Section(Section::Home));
             }
             Ok(Update::Page(page)) => self.page = Some(page),
+            Ok(Update::ConnectionChecked(info, elapsed)) => {
+                self.server_info = Some(info);
+                self.connection_ms = Some(elapsed);
+            }
+            Ok(Update::PasswordChanged) => {
+                self.password_form.changed = true;
+            }
             Ok(Update::Sources(choices)) => self.sources = Some(choices),
             Ok(Update::State(updated)) => {
                 if let Some(Page::Work(work, state)) = &mut self.page
@@ -282,9 +444,16 @@ impl Watch {
             }
             Ok(Update::Restored(None) | Update::SignedOut) => {}
             Err(error) => {
-                if error == CheckError::SessionExpired {
+                if matches!(
+                    error,
+                    CheckError::SessionExpired | CheckError::IdentityChanged
+                ) && self.session.is_some()
+                {
                     self.session = None;
                     self.clear_viewer();
+                }
+                if error == CheckError::IdentityChanged {
+                    self.server_info = None;
                 }
                 self.error = Some(error);
             }
@@ -298,10 +467,20 @@ fn main() {
         min_size: Some((330.0, 360.0)),
         fonts: FONTS,
         families: FAMILIES,
-        scenes: &[("arabic-dark", |watch| watch.dark = Some(true))],
+        scenes: &[
+            ("arabic-dark", |watch| watch.dark = Some(true)),
+            ("arabic-light", |watch| watch.dark = Some(false)),
+        ],
         setup: Some(|watch, waker| {
             watch.wake = Some(waker.clone());
+            watch.appearance_result.set_waker(waker.clone());
             watch.result.set_waker(waker);
+            if watch.dark.is_none() {
+                watch.appearance_pending = true;
+                watch.appearance_result.request((), |()| {
+                    Ok(rune::prefs::Prefs::open("nahhas-watch").get("dark"))
+                });
+            }
             if let Some(path) = std::env::var_os("NAHHAS_WATCH_FILE") {
                 watch.play(Source::Local(path.into()));
             } else {
@@ -313,6 +492,10 @@ fn main() {
             use rune::{Key, MediaKey};
             use watch_mpv::Command;
             let Some(player) = &watch.player else {
+                if event.key == Key::Escape && watch.navigation_open {
+                    watch.navigation_open = false;
+                    return true;
+                }
                 return false;
             };
             match &event.key {

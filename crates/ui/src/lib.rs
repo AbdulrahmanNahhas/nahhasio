@@ -1,9 +1,8 @@
 //! Shared Rune design system for Nahhas applications.
 
-use std::sync::OnceLock;
-
-use rune::{Color, Direction, El, TextEdit, TextStyle, col, text};
-use rune_kit::{Button, ButtonVariant, Kit, PaletteSeed, Slider, State, TextInput};
+use rune::{Direction, El, TextEdit, TextStyle, col, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Slider, State, TextInput};
+pub use rune_theme_opencode::icons;
 
 pub const FONTS: &[&[u8]] = &[
     include_bytes!("../../../assets/fonts/IBMPlexSansArabic-Regular.ttf"),
@@ -42,25 +41,12 @@ impl Language {
 }
 
 pub fn kit(dark: bool) -> &'static Kit {
-    static LIGHT: OnceLock<Kit> = OnceLock::new();
-    static DARK: OnceLock<Kit> = OnceLock::new();
-    let (cache, bg, fg, accent) = if dark {
-        (&DARK, 0x101c1a, 0xe5eee7, 0x90d8ae)
-    } else {
-        (&LIGHT, 0xf4f5ee, 0x172b26, 0x237454)
-    };
-    cache.get_or_init(|| {
-        Kit::from_palette(PaletteSeed {
-            bg: Color::srgb(bg),
-            fg: Color::srgb(fg),
-            accent: Color::srgb(accent),
-        })
-    })
+    rune_theme_opencode::kit(dark)
 }
 
 pub fn heading(title: &str, kit: &Kit) -> El {
     text(title)
-        .font(TextStyle::new(31.0, 600.0).lh(40.0))
+        .font(TextStyle::new(29.0, 600.0).lh(39.0))
         .color(kit.c.text_strong)
         .wrap()
         .role("heading")
@@ -71,14 +57,15 @@ pub fn surface(kit: &Kit) -> El {
         .w_full()
         .padding(20.0)
         .gap(14.0)
-        .radius(18.0)
-        .fill(kit.c.surface_raised)
-        .border(1.0, kit.c.border_weak)
+        .radius(kit.radius.lg)
+        .fill(kit.c.layer_01)
+        .border(1.0, kit.c.border_muted)
 }
 
 pub fn button<S: 'static>(label: &str, theme: &Kit, press: impl Fn(&mut S) + 'static) -> El {
     Button::new(label)
         .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::Large)
         .on_press(press)
         .build(theme)
 }
@@ -90,14 +77,17 @@ pub fn primary<S: 'static>(
     press: impl Fn(&mut S) + 'static,
 ) -> El {
     Button::new(label)
-        .variant(ButtonVariant::Submit)
-        .state(if disabled {
-            State::Disabled
-        } else {
-            State::Rest
-        })
+        .variant(ButtonVariant::Contrast)
+        .control_size(ControlSize::ExtraLarge)
+        .disabled(disabled)
         .on_press(press)
         .build(theme)
+}
+
+pub fn quiet(label: &str) -> Button {
+    Button::new(label)
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Large)
 }
 
 pub fn field<S: 'static>(
@@ -111,7 +101,6 @@ pub fn field<S: 'static>(
     TextInput::new(edit)
         .label(label)
         .placeholder(help)
-        .height(42.0)
         .width(None)
         .dir(direction)
         .state(if disabled {
@@ -120,6 +109,10 @@ pub fn field<S: 'static>(
             State::Rest
         })
         .on_edit(lens)
+}
+
+pub fn muted(value: impl Into<String>, theme: &Kit) -> El {
+    label(value, theme).color(theme.c.text_muted)
 }
 
 pub fn label(value: impl Into<String>, theme: &Kit) -> El {

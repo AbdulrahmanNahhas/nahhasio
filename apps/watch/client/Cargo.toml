@@ -10,7 +10,7 @@ nahhas-ui.workspace = true
 watch-mpv = { path = "native" }
 reqwest = { workspace = true, features = ["blocking", "json", "rustls"] }
 rune.workspace = true
-rune-kit.workspace = true
+rune-kit = { workspace = true, features = ["shell-layout"] }
 rustls-pki-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true

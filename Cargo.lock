@@ -1611,6 +1611,7 @@ version = "0.1.0"
 dependencies = [
  "rune",
  "rune-kit",
+ "rune-theme-opencode",
 ]
 
 [[package]]
@@ -2885,6 +2886,16 @@ dependencies = [
  "rune-objc",
  "rune-unicode",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "rune-theme-opencode"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=92441e307d74ddaff757e115fd5c47d59cd5cce2#92441e307d74ddaff757e115fd5c47d59cd5cce2"
+dependencies = [
+ "rune",
+ "rune-json",
+ "rune-kit-core",
 ]
 
 [[package]]

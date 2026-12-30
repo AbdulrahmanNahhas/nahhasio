@@ -1,19 +1,23 @@
 use nahhas_ui::{Language, heading, kit, label, surface};
-use rune::{Cx, Direction, El, ScrollSpec, TextEdit, col, el, row, text};
-use rune_kit::{Button, Callout, CalloutVariant, Kit, TextInput};
+use rune::{Cx, Direction, El, col, el, row};
+use rune_kit::Kit;
 use uuid::Uuid;
 
 use crate::{
     Watch,
     catalog::{Browse, Change, Destination, Page, Shelf, Unit, ViewerState, WorkDetail},
-    connection::{CheckError, ServerInfo},
+    connection::CheckError,
+    entry, navigation,
+    navigation::Section,
     playback::{Phase, Playback},
-    sources::Target,
+    settings,
+    sources::{PlaybackFailure, Target},
 };
 use watch_mpv::Command;
 
 pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
     cx.press_on_return();
+    cx.press_cursor(rune::Cursor::Pointer);
     let dark = watch.dark.unwrap_or_else(|| cx.system_dark());
     let theme = kit(dark);
     if let Some(player) = &watch.player {
@@ -23,88 +27,95 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
         };
         return player_view(player, cx.is_full_screen(), unit);
     }
-    let header = row()
-        .key("watch-header")
-        .center_y()
-        .justify_between()
-        .gap(8.0)
-        .child(
-            text("نحّاس · مشاهدة")
-                .font(theme.ty.body_medium)
-                .color(theme.c.text_accent),
-        )
-        .child(
-            button(
-                if dark { "فاتح" } else { "داكن" },
-                theme,
-                move |watch| {
-                    watch.dark = Some(!dark);
-                },
-            )
-            .key("appearance"),
-        );
+    let (width, height) = cx.window_size();
     let page = if watch.session.is_some() {
-        viewer(watch, theme)
-    } else if watch.enrolled {
-        account_entry(watch, theme)
-    } else {
-        connection(watch, theme)
-    };
-    let content = col()
-        .w_full()
-        .max_w(900.0)
-        .gap(16.0)
-        .child(header)
-        .child(page)
-        .children(
-            (watch.session.is_none() || matches!(watch.page, Some(Page::Home(_)))).then(|| {
-                row()
-                    .w_full()
-                    .gap(6.0)
-                    .child(
-                        field(
-                            &watch.local_path,
-                            "مسار ملف الفيديو",
-                            "/path/to/video.mp4",
-                            Direction::Ltr,
-                            false,
-                            |w| &mut w.local_path,
-                        )
-                        .build(theme)
-                        .grow(1.0)
-                        .key("local-path"),
-                    )
-                    .child(button("تشغيل ملف محلي", theme, Watch::play_local).key("play-local"))
-            }),
+        let compact = width < 740.0;
+        let pane_width = if !compact && watch.sidebar.is_open() {
+            watch.sidebar.width()
+        } else {
+            0.0
+        };
+        navigation::shell(
+            watch,
+            theme,
+            dark,
+            compact,
+            cx.is_reduced_motion(),
+            viewer(watch, theme, width - pane_width),
         )
-        .children(watch.busy.then(|| {
-            Callout::new()
-                .role("status")
-                .description("جارٍ التحميل…")
-                .build(theme)
-                .key("watch-loading")
-        }))
-        .children(watch.error.as_ref().map(|error| {
-            Callout::new()
-                .variant(CalloutVariant::Danger)
-                .role("alert")
-                .description(error_text(error))
-                .build(theme)
-                .key("watch-error")
-        }));
-    Language::Arabic.apply(
+    } else {
+        entry::render(watch, theme, dark, height)
+    };
+    let mut overlays = Vec::new();
+    settings::confirmation(watch, theme, &mut overlays);
+    Language::Arabic.apply(rune_kit::root(
         col()
             .key("watch")
             .w_full()
             .h_full()
             .fill(theme.c.page)
-            .scroll(ScrollSpec::default())
-            .child(col().w_full().items_center().padding(20.0).child(content)),
-    )
+            .child(page),
+        overlays,
+    ))
 }
 
 fn player_view(player: &Playback, full: bool, unit: Option<&Unit>) -> El {
     let theme = kit(true);
+    let close = |title| {
+        nahhas_ui::quiet(title)
+            .on_press(move |watch: &mut Watch, tx: &mut rune::Tx| {
+                watch.close_player();
+                if full {
+                    tx.set_full_screen(false);
+                }
+            })
+            .build(theme)
+            .key("close-player")
+    };
+    if let Phase::Failed(failure) = player.phase {
+        let message = match failure {
+            PlaybackFailure::LocalFile => "تعذّرت قراءة ملف الفيديو من الجهاز.",
+            PlaybackFailure::Server => "تعذّر فتح المصدر على الخادم. يمكنك العودة لاختيار مصدر آخر.",
+            PlaybackFailure::PeersUnavailable => {
+                "لم يجد الخادم أقرانًا يوفّرون هذا التورنت. جرّب مصدرًا آخر."
+            }
+            PlaybackFailure::TorrentFile => "لم يجد الخادم ملف فيديو صالحًا في هذا المصدر.",
+            PlaybackFailure::TorrentStorage => "تعذّر تخصيص مساحة مؤقتة لهذا التورنت على الخادم.",
+            PlaybackFailure::PreparationTimedOut => {
+                "استغرق تجهيز التورنت وقتًا أطول من المتوقع. جرّب مصدرًا آخر."
+            }
+            PlaybackFailure::LeaseExpired => "انتهى اتصال المشغّل بالمصدر على الخادم.",
+            PlaybackFailure::Video => "تعذّر عرض الفيديو من هذا المصدر.",
+        };
+        return Language::Arabic.apply(
+            col()
+                .key("player")
+                .w_full()
+                .h_full()
+                .center()
+                .padding(20.0)
+                .fill(theme.c.page)
+                .child(
+                    surface(theme)
+                        .max_w(420.0)
+                        .child(heading("تعذّر تشغيل الفيديو", theme))
+                        .child(
+                            nahhas_ui::muted(message, theme)
+                                .role("alert")
+                                .key("player-error"),
+                        )
+                        .child(
+                            row()
+                                .justify_start()
+                                .child(close(if player.target.is_some() {
+                                    "العودة إلى المصادر"
+                                } else {
+                                    "إغلاق المشغّل"
+                                })),
+                        ),
+                ),
+        );
+    }
     let mut screen = col()
         .key("player")
         .w_full()
@@ -128,13 +139,7 @@ fn player_view(player: &Playback, full: bool, unit: Option<&Unit>) -> El {
                     .key("preparing"),
             )
         }
-        Phase::Failed => {
-            screen = screen.child(
-                label("تعذّر تشغيل الفيديو. تحقّق من المصدر والاتصال.", theme)
-                    .role("alert")
-                    .key("player-error"),
-            )
-        }
+        Phase::Failed(_) => unreachable!(),
         Phase::Playing(s) => {
             let control = |key: &'static str, title: &str, command: Command| {
                 button(title, theme, move |w| {
@@ -169,15 +174,15 @@ fn player_view(player: &Playback, full: bool, unit: Option<&Unit>) -> El {
                                 .center()
                                 .gap(6.0)
                                 .child(
-                                    Button::new("حفظ التقدّم والخروج")
-                                        .build(theme)
-                                        .key("save-progress")
+                                    nahhas_ui::quiet("حفظ التقدّم والخروج")
                                         .on_press(move |w: &mut Watch, tx: &mut rune::Tx| {
                                             w.save_position();
                                             if full {
                                                 tx.set_full_screen(false);
                                             }
-                                        }),
+                                        })
+                                        .build(theme)
+                                        .key("save-progress"),
                                 )
                                 .children((seconds > 0 && !u.is_played).then(|| {
                                     control(
@@ -250,26 +255,16 @@ fn player_view(player: &Playback, full: bool, unit: Option<&Unit>) -> El {
                 .center()
                 .gap(8.0)
                 .child(
-                    Button::new(if full {
+                    nahhas_ui::quiet(if full {
                         "تصغير"
                     } else {
                         "ملء الشاشة"
                     })
-                    .build(theme)
                     .on_press(move |_: &mut Watch, tx: &mut rune::Tx| tx.set_full_screen(!full))
+                    .build(theme)
                     .key("fullscreen"),
                 )
-                .child(
-                    Button::new("إغلاق المشغّل")
-                        .build(theme)
-                        .on_press(move |w: &mut Watch, tx: &mut rune::Tx| {
-                            w.close_player();
-                            if full {
-                                tx.set_full_screen(false);
-                            }
-                        })
-                        .key("close-player"),
-                ),
+                .child(close("إغلاق المشغّل")),
         ),
     )
 }
@@ -338,146 +333,54 @@ fn submit(label: &str, theme: &Kit, watch: &Watch, press: fn(&mut Watch)) -> El 
     nahhas_ui::primary(label, theme, watch.busy, press).default_button()
 }
 
-fn field(
-    edit: &TextEdit,
-    label: &str,
-    help: &str,
-    direction: Direction,
-    busy: bool,
-    lens: fn(&mut Watch) -> &mut TextEdit,
-) -> TextInput {
-    nahhas_ui::field(edit, label, help, direction, busy, lens)
-}
-
-fn connection(watch: &Watch, theme: &Kit) -> El {
-    let confirmed = watch
-        .server
-        .as_ref()
-        .is_some_and(|server| watch.address.text.trim() == server.address());
-    let panel = surface(theme).child(heading("أضف مكتبة المشاهدة", theme));
-    if let Some(info) = watch.server_info.as_ref().filter(|_| confirmed) {
-        return panel
-            .key("server-found")
-            .child(server_label(info, theme))
-            .child(label("تحقّق من معرّف الخادم قبل إضافته.", theme))
-            .child(submit("اعتمد هذا الخادم", theme, watch, Watch::enroll).key("enroll"))
-            .child(button("تغيير العنوان", theme, Watch::change_server));
-    }
-    panel
-        .key("connection-card")
-        .child(label("عنوان الخادم", theme))
-        .child(
-            field(
-                &watch.address,
-                "عنوان الخادم",
-                "https://watch.example",
-                Direction::Ltr,
-                watch.busy,
-                |w| &mut w.address,
-            )
-            .build(theme)
-            .key("server-address"),
-        )
-        .child(label("ملف شهادة جذر الخادم المنزلي (اختياري)", theme))
-        .child(
-            field(
-                &watch.ca_path,
-                "مسار ملف الشهادة",
-                "/path/to/home-ca.pem",
-                Direction::Ltr,
-                watch.busy,
-                |w| &mut w.ca_path,
-            )
-            .build(theme)
-            .key("server-ca"),
-        )
-        .child(submit("افحص الاتصال", theme, watch, Watch::check).key("check-connection"))
-}
-
-fn server_label(info: &ServerInfo, theme: &Kit) -> El {
-    col()
-        .gap(5.0)
-        .child(label(&info.name, theme))
-        .child(label(format!("{} · {}", info.version, info.server_id), theme).dir(Direction::Ltr))
-}
-
-fn account_entry(watch: &Watch, theme: &Kit) -> El {
-    let panel = surface(theme)
-        .key("account-entry")
-        .child(heading("تسجيل الدخول", theme));
-    let panel = if let Some(info) = &watch.server_info {
-        panel
-            .child(server_label(info, theme))
-            .child(label("البريد الإلكتروني", theme))
-            .child(
-                field(
-                    &watch.email,
-                    "البريد الإلكتروني",
-                    "user@example.com",
-                    Direction::Ltr,
-                    watch.busy,
-                    |w| &mut w.email,
-                )
-                .build(theme)
-                .key("account-email"),
-            )
-            .child(label("كلمة المرور", theme))
-            .child(
-                field(
-                    &watch.password,
-                    "كلمة المرور",
-                    "",
-                    Direction::Ltr,
-                    watch.busy,
-                    |w| &mut w.password,
-                )
-                .secure()
-                .build(theme)
-                .key("account-password"),
-            )
-            .child(submit("سجّل الدخول", theme, watch, Watch::sign_in).key("sign-in"))
-    } else {
-        panel.child(submit("أعد فحص الاتصال", theme, watch, Watch::recheck).key("recheck"))
-    };
-    panel.children(
-        (!watch.busy)
-            .then(|| button("تغيير الخادم", theme, Watch::change_server).key("change-server")),
-    )
-}
-
-fn viewer(watch: &Watch, theme: &Kit) -> El {
-    let nav = row()
-        .gap(6.0)
-        .child(button("الرئيسية", theme, |w| w.navigate(Destination::Home)).key("home"))
-        .child(
-            button("استعراض", theme, |w| {
-                w.navigate(Destination::Browse(Browse {
-                    number: 1,
-                    ..Default::default()
-                }));
-            })
-            .key("browse"),
-        )
-        .child(button("الحساب", theme, |w| w.navigate(Destination::Account)).key("account"));
-    let search = row()
-        .gap(6.0)
-        .child(
-            field(
-                &watch.search,
-                "عبارة البحث",
-                "ابحث في الفهرس",
-                Direction::Auto,
-                watch.busy,
-                |w| &mut w.search,
-            )
-            .build(theme)
-            .key("catalog-search")
-            .grow(1.0),
-        )
-        .child(submit("ابحث", theme, watch, Watch::search).key("search"));
+fn viewer(watch: &Watch, theme: &Kit, width: f32) -> El {
     let page = match &watch.page {
+        Some(Page::Section(Section::Settings)) => settings::render(watch, theme, width),
+        Some(Page::Section(Section::Password)) => settings::password(watch, theme),
+        Some(Page::Admin(section, data)) => {
+            settings::admin::render(*section, data, watch.busy, theme)
+        }
+        Some(Page::Section(section)) => {
+            let page = navigation::placeholder(*section, watch, theme);
+            match section {
+                Section::Search => page
+                    .child(search_form(watch, theme))
+                    .child(nahhas_ui::muted("ابحث بالعنوان العربي أو الأصلي.", theme)),
+                Section::DeviceDownloads => page.child(
+                    col()
+                        .items_start()
+                        .gap(12.0)
+                        .child(entry::local_video(watch, theme))
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(8.0)
+                                .center_y()
+                                .child(
+                                    nahhas_ui::field(
+                                        &watch.local_path,
+                                        "مسار الفيديو",
+                                        "/path/to/video.mp4",
+                                        Direction::Ltr,
+                                        watch.busy,
+                                        |w: &mut Watch| &mut w.local_path,
+                                    )
+                                    .build(theme)
+                                    .key("local-path")
+                                    .grow(1.0)
+                                    .shrink(),
+                                )
+                                .child(button("تشغيل", theme, Watch::play_local).key("play-local")),
+                        ),
+                ),
+                _ => page,
+            }
+        }
         Some(Page::Home(home)) => {
-            let mut section = surface(theme).child(heading("الرئيسية", theme));
+            let mut section = col()
+                .w_full()
+                .gap(16.0)
+                .child(heading("متابعة المشاهدة", theme));
             for (key, title, items) in [
                 ("resume", "تابع المشاهدة", &home.resume),
                 ("next", "التالي", &home.next_up),
@@ -544,29 +447,32 @@ fn viewer(watch: &Watch, theme: &Kit) -> El {
             {
                 section = section.child(label("استعرض الفهرس لاختيار ما تودّ مشاهدته.", theme));
             }
-            section.key("home-page")
+            section.key("viewing-page")
         }
         Some(Page::Browse(page)) => {
-            let Some(Destination::Browse(browse)) = &watch.destination else {
+            let Some(browse) = watch.destination.as_ref().and_then(Destination::results) else {
                 return el();
             };
-            let query = &browse.query;
-            let mut section = surface(theme)
+            let searching = matches!(&watch.destination, Some(Destination::Search(_)));
+            let mut section = col()
+                .w_full()
+                .gap(12.0)
                 .child(
                     heading(
-                        if query.is_empty() {
-                            "استعراض الفهرس"
-                        } else {
+                        if searching {
                             "نتائج البحث"
+                        } else {
+                            Section::Browse.title()
                         },
                         theme,
                     )
-                    .key(if query.is_empty() {
-                        "browse-heading"
-                    } else {
+                    .key(if searching {
                         "search-results"
+                    } else {
+                        "browse-heading"
                     }),
                 )
+                .child(search_form(watch, theme))
                 .child(browse_filters(browse, theme))
                 .child(label(format!("عدد الأعمال: {}", page.total), theme));
             for entry in &page.items {
@@ -575,35 +481,41 @@ fn viewer(watch: &Watch, theme: &Kit) -> El {
             let previous = browse.clone();
             let next = browse.clone();
             let number = page.page;
-            section.key("browse-page").child(
-                row()
-                    .gap(8.0)
-                    .children((number > 1).then(|| {
-                        button("السابق", theme, move |w| {
-                            w.navigate(Destination::Browse(Browse {
-                                number: number.saturating_sub(1),
-                                ..previous.clone()
-                            }));
-                        })
-                    }))
-                    .children(
-                        (number.saturating_mul(page.page_size) < page.total).then(|| {
-                            button("التالي", theme, move |w| {
-                                w.navigate(Destination::Browse(Browse {
-                                    number: number.saturating_add(1),
-                                    ..next.clone()
-                                }));
+            section
+                .key(if searching {
+                    "search-page"
+                } else {
+                    "browse-page"
+                })
+                .child(
+                    row()
+                        .gap(8.0)
+                        .children((number > 1).then(|| {
+                            button("السابق", theme, move |w| {
+                                w.show_results(Browse {
+                                    number: number.saturating_sub(1),
+                                    ..previous.clone()
+                                });
                             })
-                        }),
-                    ),
-            )
+                        }))
+                        .children((number.saturating_mul(page.page_size) < page.total).then(
+                            || {
+                                button("التالي", theme, move |w| {
+                                    w.show_results(Browse {
+                                        number: number.saturating_add(1),
+                                        ..next.clone()
+                                    });
+                                })
+                            },
+                        )),
+                )
         }
         Some(Page::Work(work, state)) => work_page(watch, work, state, theme),
         Some(Page::Account(user)) => surface(theme)
             .child(heading("الحساب", theme))
             .child(label(&user.name, theme))
             .child(label(&user.email, theme).dir(Direction::Ltr))
-            .child(button("سجّل الخروج", theme, Watch::sign_out).key("sign-out"))
+            .child(settings::sign_out_button(watch, theme))
             .key("account-page"),
         None if watch.error.is_some() && !watch.busy => {
             button("أعد المحاولة", theme, |w| {
@@ -615,11 +527,33 @@ fn viewer(watch: &Watch, theme: &Kit) -> El {
         None => el(),
     };
     col()
-        .key("viewer")
+        .w_full()
         .gap(14.0)
-        .child(nav.key("viewer-nav"))
-        .child(search.key("viewer-search"))
+        .children(entry::feedback(watch, theme))
         .child(page)
+}
+
+fn search_form(watch: &Watch, theme: &Kit) -> El {
+    row()
+        .key("viewer-search")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            nahhas_ui::field(
+                &watch.search,
+                "عبارة البحث",
+                "ابحث في الفهرس",
+                Direction::Auto,
+                watch.busy,
+                |w: &mut Watch| &mut w.search,
+            )
+            .build(theme)
+            .key("catalog-search")
+            .grow(1.0)
+            .shrink(),
+        )
+        .child(submit("ابحث", theme, watch, Watch::search).key("search"))
 }
 
 fn browse_filters(browse: &Browse, theme: &Kit) -> El {
@@ -636,11 +570,11 @@ fn browse_filters(browse: &Browse, theme: &Kit) -> El {
             };
             let query = browse.query.clone();
             let press = move |w: &mut Watch| {
-                w.navigate(Destination::Browse(Browse {
+                w.show_results(Browse {
                     query: query.clone(),
                     shelf,
                     number: 1,
-                }))
+                })
             };
             let selected = shelf == browse.shelf;
             let item = if selected {
@@ -656,10 +590,14 @@ fn browse_filters(browse: &Browse, theme: &Kit) -> El {
 }
 
 fn work_link(id: Uuid, title: &str, theme: &Kit) -> El {
-    button(title, theme, move |watch| {
-        watch.navigate(Destination::Work(id))
-    })
-    .key(format!("work-{id}"))
+    nahhas_ui::quiet(title)
+        .on_press(move |watch: &mut Watch| watch.navigate(Destination::Work(id)))
+        .build(theme)
+        .w_full()
+        .justify_start()
+        .px(14.0)
+        .fill(theme.c.surface_weak)
+        .key(format!("work-{id}"))
 }
 
 fn work_page(watch: &Watch, detail: &WorkDetail, state: &ViewerState, theme: &Kit) -> El {
@@ -667,7 +605,6 @@ fn work_page(watch: &Watch, detail: &WorkDetail, state: &ViewerState, theme: &Ki
     let work_id = state.work_id;
     let mut section = surface(theme)
         .key("work-page")
-        .child(button("رجوع", theme, Watch::back).key("work-back"))
         .child(heading(detail.work.title(), theme))
         .child(
             button(
@@ -746,7 +683,7 @@ fn work_page(watch: &Watch, detail: &WorkDetail, state: &ViewerState, theme: &Ki
     section
 }
 
-fn error_text(error: &CheckError) -> &'static str {
+pub fn error_text(error: &CheckError) -> &'static str {
     match error {
         CheckError::Address => "أدخل عنوان HTTPS للخادم. يُسمح بـ HTTP على هذا الجهاز فقط.",
         CheckError::Unavailable => "تعذّر الاتصال بالخادم.",
@@ -758,11 +695,16 @@ fn error_text(error: &CheckError) -> &'static str {
         CheckError::IdentityChanged => "تغيّرت هوية الخادم. لم تُرسل بيانات الدخول.",
         CheckError::Storage => "تعذّر قراءة إعدادات الخادم أو حفظها على هذا الجهاز.",
         CheckError::Credentials => "تحقّق من البريد الإلكتروني وكلمة المرور.",
+        CheckError::CurrentPassword => "كلمة المرور الحالية غير صحيحة.",
+        CheckError::AppearanceStorage => "تعذّر حفظ المظهر لهذا الجهاز.",
         CheckError::SessionExpired => "انتهت الجلسة. سجّل الدخول مرة أخرى.",
         CheckError::Forbidden => "هذا الحساب لا يملك صلاحية الوصول.",
         CheckError::NotFound => "العنصر المطلوب غير موجود.",
         CheckError::InvalidResponse => "أعاد الخادم بيانات غير متوافقة.",
         CheckError::Logout => "انتهت الجلسة على هذا الجهاز. تعذّر تأكيد إنهائها على الخادم.",
-        CheckError::Conflict => "تغيّرت البيانات على الخادم. أعِد فتح العمل قبل المحاولة مجددًا.",
+        CheckError::Conflict => "تغيّرت البيانات على الخادم. حدّث الصفحة قبل المحاولة مجددًا.",
+        CheckError::LocalFile => {
+            "تعذّر فتح منتقي الملفات. استخدم مسار الفيديو في صفحة تنزيلات هذا الجهاز."
+        }
     }
 }

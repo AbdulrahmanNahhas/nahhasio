@@ -55,6 +55,18 @@ pub enum Source {
     Torrent(Target, String),
 }
 
+#[derive(Clone, Copy)]
+pub enum PlaybackFailure {
+    LocalFile,
+    Server,
+    PeersUnavailable,
+    TorrentFile,
+    TorrentStorage,
+    PreparationTimedOut,
+    LeaseExpired,
+    Video,
+}
+
 pub struct Choices {
     pub target: Target,
     pub items: Vec<(String, Source)>,
@@ -130,6 +142,23 @@ struct LeaseState {
     id: String,
     stage: String,
     size_bytes: Option<u64>,
+    error: Option<String>,
+}
+
+impl LeaseState {
+    fn failure(&self) -> PlaybackFailure {
+        match (self.stage.as_str(), self.error.as_deref()) {
+            ("preparing", _) => PlaybackFailure::PreparationTimedOut,
+            (_, Some("peers_unavailable")) => PlaybackFailure::PeersUnavailable,
+            (_, Some("video_not_available" | "file_selection_required")) => {
+                PlaybackFailure::TorrentFile
+            }
+            (_, Some("temporary_storage_unavailable" | "temporary_storage_limit")) => {
+                PlaybackFailure::TorrentStorage
+            }
+            _ => PlaybackFailure::Server,
+        }
+    }
 }
 
 pub struct Lease {
@@ -167,38 +196,49 @@ pub struct Input {
 }
 
 impl Source {
-    pub fn open(self, session: Option<Session>, stop: Arc<AtomicBool>) -> Option<Input> {
+    pub fn open(
+        self,
+        session: Option<Session>,
+        stop: Arc<AtomicBool>,
+    ) -> Result<Input, PlaybackFailure> {
         if let Source::Local(path) = self {
             if !path.is_file() {
-                return None;
+                return Err(PlaybackFailure::LocalFile);
             }
-            let file = File::open(path).ok()?;
-            let size = file.metadata().ok()?.len();
+            let file = File::open(path).map_err(|_| PlaybackFailure::LocalFile)?;
+            let size = file
+                .metadata()
+                .map_err(|_| PlaybackFailure::LocalFile)?
+                .len();
             let read: ReadAt = Box::new(move |offset, len| {
                 let mut data = vec![0; len];
                 file.read_exact_at(&mut data, offset).ok()?;
                 Some(data)
             });
-            return Some(Input {
+            return Ok(Input {
                 read: Arc::new(read),
                 size,
                 lease: None,
             });
         }
-        let session = session?;
-        session.server.verify().ok()?;
+        let session = session.ok_or(PlaybackFailure::Server)?;
+        session
+            .server
+            .verify()
+            .map_err(|_| PlaybackFailure::Server)?;
         let (path, size, lease) = match self {
             Source::Local(_) => unreachable!(),
             Source::Linked(id, size) => (format!("/api/v1/media/{id}/content"), size, None),
             Source::Torrent(target, id) => {
-                let mut payload = serde_json::to_value(target).ok()?;
+                let mut payload =
+                    serde_json::to_value(target).map_err(|_| PlaybackFailure::Server)?;
                 payload["sourceId"] = id.into();
                 let path = format!("/api/v1/works/{}/torrent-playback", target.work);
                 let mut state: LeaseState = session
                     .media_json(session.request(Method::POST, &path).json(&payload))
-                    .ok()?;
+                    .map_err(|_| PlaybackFailure::Server)?;
                 if !opaque(&state.id) {
-                    return None;
+                    return Err(PlaybackFailure::Server);
                 }
                 let lease = Lease {
                     session: session.clone(),
@@ -208,17 +248,17 @@ impl Source {
                 let deadline = Instant::now() + Duration::from_secs(30);
                 while state.stage == "preparing" && Instant::now() < deadline {
                     if stop.load(Ordering::Acquire) {
-                        return None;
+                        return Err(PlaybackFailure::Server);
                     }
                     thread::sleep(Duration::from_millis(250));
-                    state = lease.state(Method::GET)?;
+                    state = lease.state(Method::GET).ok_or(PlaybackFailure::Server)?;
                 }
                 if state.stage != "ready" {
-                    return None;
+                    return Err(state.failure());
                 }
                 (
                     format!("{}/content", lease.path),
-                    state.size_bytes?,
+                    state.size_bytes.ok_or(PlaybackFailure::Server)?,
                     Some(lease),
                 )
             }
@@ -229,7 +269,7 @@ impl Source {
             }
             session.range(&path, size, offset, len)
         });
-        Some(Input {
+        Ok(Input {
             read: Arc::new(read),
             size,
             lease,

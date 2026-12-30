@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::{
     connection::{CheckError, Session, User},
+    navigation::Section,
     sources::Target,
 };
 use reqwest::Method;
@@ -49,13 +50,18 @@ pub struct Browse {
 
 #[derive(Clone)]
 pub enum Destination {
-    Home,
+    Section(Section),
+    Admin(Section, u32),
+    Viewing,
     Browse(Browse),
+    Search(Browse),
     Work(Uuid),
     Account,
 }
 
 pub enum Page {
+    Section(Section),
+    Admin(Section, crate::settings::admin::Data),
     Home(HomeFeed),
     Browse(CatalogPage),
     Work(WorkDetail, ViewerState),
@@ -65,8 +71,13 @@ pub enum Page {
 impl Destination {
     pub fn load(&self, session: &Session) -> Result<Page, CheckError> {
         match self {
-            Self::Home => session.get("/api/v1/catalog/home", &[]).map(Page::Home),
-            Self::Browse(browse) => session
+            Self::Section(section) => Ok(Page::Section(*section)),
+            Self::Admin(section, number) => {
+                crate::settings::admin::load(*section, *number, session)
+                    .map(|data| Page::Admin(*section, data))
+            }
+            Self::Viewing => session.get("/api/v1/catalog/home", &[]).map(Page::Home),
+            Self::Browse(browse) | Self::Search(browse) => session
                 .get(
                     "/api/v1/catalog/browse",
                     &[
@@ -87,6 +98,13 @@ impl Destination {
                 Ok(Page::Work(detail, state))
             }
             Self::Account => session.account().map(Page::Account),
+        }
+    }
+
+    pub fn results(&self) -> Option<&Browse> {
+        match self {
+            Self::Browse(browse) | Self::Search(browse) => Some(browse),
+            _ => None,
         }
     }
 }

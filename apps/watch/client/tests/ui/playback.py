@@ -89,6 +89,8 @@ def exercise(binary, root, env, sign_in, catalog, tree, *, torrent_only):
                 tap(value)
             elif kind == "wait":
                 wait(value)
+            elif kind == "key":
+                inspect("input", "--stdin", payload=json.dumps([{"type": "key", "name": value}]))
             else:
                 inspect("input", "--stdin", payload=json.dumps([{"type": "type", "text": value}]))
 
