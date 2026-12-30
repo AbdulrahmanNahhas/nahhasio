@@ -28,6 +28,7 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
         return player_view(player, cx.is_full_screen(), unit);
     }
     let (width, height) = cx.window_size();
+    let mut overlays = Vec::new();
     let page = if watch.session.is_some() {
         let compact = width < 740.0;
         let pane_width = if !compact && watch.sidebar.is_open() {
@@ -35,10 +36,12 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
         } else {
             0.0
         };
+        if compact {
+            navigation::compact_menu(watch, theme, cx, &mut overlays);
+        }
         navigation::shell(
             watch,
             theme,
-            dark,
             compact,
             cx.is_reduced_motion(),
             viewer(watch, theme, width - pane_width),
@@ -46,7 +49,6 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
     } else {
         entry::render(watch, theme, dark, height)
     };
-    let mut overlays = Vec::new();
     settings::confirmation(watch, theme, &mut overlays);
     Language::Arabic.apply(rune_kit::root(
         col()

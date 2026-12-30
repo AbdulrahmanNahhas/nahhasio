@@ -30,6 +30,8 @@ First review sign-in, server enrollment and switching, the right-side Arabic nav
 its compact menu, and Settings. Watch uses Rune Kit's `Sidebar`, `SplitView`, `Toolbar`, `Page`,
 and form controls with `rune-theme-opencode`. Settings includes administrator-only status views
 for server health, maintenance, accounts, restrictions, devices, providers and torrent add-ons.
+The signed-in shell shows navigation controls only when needed and uses Rune Kit's bottom
+`Sheet` for its compact menu. Page headings and Settings own the page title and appearance.
 Saved-library selection, remembered accounts, and administrative editing and maintenance actions
 still need Compose parity. Browse, Search, work/episode details and playback stay reachable.
 

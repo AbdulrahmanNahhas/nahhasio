@@ -130,6 +130,7 @@ tree_sidebar = check(
 )
 boxes = {node["key"]: node["rect"] for node in tree_sidebar["elements"] if "key" in node}
 assert boxes["sidebar"][0] > boxes["main-pane"][0], (boxes["sidebar"], boxes["main-pane"])
+assert "sidebar-titlebar" not in boxes
 admin_settings = check(
     "wide-admin-settings",
     sign_in + [
@@ -158,7 +159,7 @@ check(
     ],
     "المشاهدة",
     size="360x800",
-    required=("navigation-toggle", "viewer-nav"),
+    required=("navigation-toggle", "viewer-nav", "watch-nav-page"),
     absent=("sidebar", "admin"),
 )
 check(
@@ -185,13 +186,21 @@ check(
     scene="arabic-light",
 )
 
-check(
+light_settings = check(
     "settings-set-light-appearance",
     member_sign_in + [("tap", "settings"), ("wait", "settings-page"), ("tap", "light")],
-    "المظهر الداكن",
+    "مظهر التطبيق",
     scene="arabic-dark",
 )
-check("appearance-restored-on-restart", [("wait", "sign-in")], "المظهر الداكن")
+light_reopened = check("appearance-restored-on-restart", [("wait", "sign-in")], "المظهر الداكن")
+
+
+def watch_background(tree):
+    return next(node["fill"] for node in tree["elements"] if node.get("key") == "watch")
+
+
+assert watch_background(light_settings) == watch_background(light_reopened)
+assert watch_background(light_settings) != watch_background(admin_settings)
 
 
 def password_form(current, replacement):

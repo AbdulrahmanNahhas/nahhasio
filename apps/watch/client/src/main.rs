@@ -37,7 +37,7 @@ struct Watch {
     appearance_error: bool,
     appearance_result: Latest<Result<Option<bool>, CheckError>>,
     sidebar: PaneState,
-    navigation_open: bool,
+    navigation_sheet: rune_kit::SheetState,
     connection_options: bool,
     editing_server: bool,
     address: TextEdit,
@@ -286,7 +286,7 @@ impl Watch {
         self.page = None;
         self.destination = None;
         self.history.clear();
-        self.navigation_open = false;
+        drop(self.navigation_sheet.close());
         self.search = TextEdit::default();
         self.installment = None;
         self.episode = None;
@@ -322,7 +322,7 @@ impl Watch {
         if self.busy {
             return;
         }
-        self.navigation_open = false;
+        drop(self.navigation_sheet.close());
         if matches!(destination, Destination::Work(_)) {
             self.follow(destination);
         } else {
@@ -492,10 +492,6 @@ fn main() {
             use rune::{Key, MediaKey};
             use watch_mpv::Command;
             let Some(player) = &watch.player else {
-                if event.key == Key::Escape && watch.navigation_open {
-                    watch.navigation_open = false;
-                    return true;
-                }
                 return false;
             };
             match &event.key {

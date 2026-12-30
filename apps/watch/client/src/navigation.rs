@@ -1,7 +1,7 @@
 use nahhas_ui::{heading, icons, muted};
-use rune::{El, Icon, ScrollSpec, TextStyle, col, icon, row, text};
+use rune::{Cx, El, Icon, ScrollSpec, TextStyle, col, icon, row, text};
 use rune_kit::{
-    ControlSize, IconButton, IconButtonVariant, Kit,
+    ControlSize, IconButton, IconButtonVariant, Kit, Sheet, SheetDesktopPresentation, SheetDetent,
     shell::{Page as ShellPage, Sidebar, SidebarRow, SidebarSection, SplitView, Toolbar},
 };
 
@@ -192,16 +192,12 @@ pub(super) fn toolbar_icon(glyph: &'static Icon, title: &'static str) -> IconBut
 
 fn toggle(watch: &Watch, theme: &Kit, compact: bool) -> El {
     let open = if compact {
-        watch.navigation_open
+        watch.navigation_sheet.is_open()
     } else {
         watch.sidebar.is_open()
     };
     toolbar_icon(
-        if compact && open {
-            &icons::CLOSE
-        } else {
-            &icons::LAYOUT_RIGHT
-        },
+        &icons::LAYOUT_RIGHT,
         if open {
             "إخفاء القائمة"
         } else {
@@ -211,8 +207,9 @@ fn toggle(watch: &Watch, theme: &Kit, compact: bool) -> El {
     .expanded(open)
     .on_press(move |watch: &mut Watch| {
         if compact {
-            watch.navigation_open = !watch.navigation_open;
+            drop(watch.navigation_sheet.open_at(SheetDetent::Large));
         } else {
+            drop(watch.navigation_sheet.close());
             watch.sidebar.toggle();
         }
     })
@@ -220,7 +217,7 @@ fn toggle(watch: &Watch, theme: &Kit, compact: bool) -> El {
     .key("navigation-toggle")
 }
 
-fn sidebar(watch: &Watch, theme: &Kit, compact: bool) -> El {
+fn nav_sections(watch: &Watch, theme: &Kit) -> (Vec<SidebarSection>, El) {
     let route = watch.destination.as_ref().and_then(section);
     let active = route.or_else(|| watch.history.last().and_then(section));
     let admin = is_admin(watch);
@@ -256,14 +253,29 @@ fn sidebar(watch: &Watch, theme: &Kit, compact: bool) -> El {
             ],
         ),
     ];
+    let sections = groups
+        .iter()
+        .map(|(name, pages)| {
+            let rows = pages
+                .iter()
+                .copied()
+                .filter(|page| !page.admin_only() || admin)
+                .map(|page| route_row(page, active, theme));
+            SidebarSection::new(*name).rows(rows)
+        })
+        .collect();
+    (sections, route_row(Section::Settings, active, theme))
+}
+
+fn sidebar(watch: &Watch, theme: &Kit) -> El {
+    let (sections, settings) = nav_sections(watch, theme);
     let mut sidebar = Sidebar::new()
         .label("أقسام نحّاس")
         .inset(12.0)
         .row_gap(2.0)
-        .header_padding(8.0, 15.0)
-        .footer(route_row(Section::Settings, active, theme));
-    if !compact {
-        sidebar = sidebar.header(
+        .header_padding(8.0, 11.0)
+        .footer(settings)
+        .header(
             row()
                 .h(34.0)
                 .px(6.0)
@@ -272,16 +284,35 @@ fn sidebar(watch: &Watch, theme: &Kit, compact: bool) -> El {
                 .child(brand(theme))
                 .child(toggle(watch, theme, false)),
         );
-    }
-    for (name, pages) in groups {
-        let rows = pages
-            .iter()
-            .copied()
-            .filter(|page| !page.admin_only() || admin)
-            .map(|page| route_row(page, active, theme));
-        sidebar = sidebar.section(SidebarSection::new(*name).rows(rows));
+    for section in sections {
+        sidebar = sidebar.section(section);
     }
     sidebar.build(theme).key("viewer-nav")
+}
+
+pub fn compact_menu(watch: &Watch, theme: &Kit, cx: &Cx<Watch>, overlays: &mut Vec<El>) {
+    if !watch.navigation_sheet.is_open() {
+        return;
+    }
+    let (sections, settings) = nav_sections(watch, theme);
+    let list = col()
+        .key("viewer-nav")
+        .w_full()
+        .gap(6.0)
+        .role("navigation")
+        .label("أقسام نحّاس")
+        .children(sections.into_iter().map(|section| section.build(theme)));
+    Sheet::new("compact-navigation", &watch.navigation_sheet)
+        .bind(|watch: &mut Watch| &mut watch.navigation_sheet)
+        .title("نحّاس")
+        .close_button(true)
+        .close_label("إغلاق القائمة")
+        .grabber_label("حجم القائمة")
+        .desktop_presentation(SheetDesktopPresentation::Sheet)
+        .focus_return("navigation-toggle")
+        .child(list)
+        .footer(settings)
+        .build(theme, cx, overlays);
 }
 
 fn route_row(page: Section, active: Option<Section>, theme: &Kit) -> El {
@@ -322,20 +353,14 @@ fn route_row(page: Section, active: Option<Section>, theme: &Kit) -> El {
         .key(key)
 }
 
-pub fn shell(
-    watch: &Watch,
-    theme: &Kit,
-    dark: bool,
-    compact: bool,
-    reduced_motion: bool,
-    page: El,
-) -> El {
-    let route = watch.destination.as_ref().and_then(section);
-    let mut toolbar = Toolbar::new().trailing(appearance(watch, dark, theme));
-    if compact || !watch.sidebar.is_open() {
+pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, page: El) -> El {
+    let show_menu = compact || !watch.sidebar.is_open();
+    let has_back = !watch.history.is_empty();
+    let mut toolbar = Toolbar::new();
+    if show_menu {
         toolbar = toolbar.leading(toggle(watch, theme, compact));
     }
-    if !watch.history.is_empty() && !(compact && watch.navigation_open) {
+    if has_back {
         toolbar = toolbar.leading(
             toolbar_icon(&icons::ARROW_RIGHT, "رجوع")
                 .on_press(Watch::back)
@@ -343,18 +368,6 @@ pub fn shell(
                 .key("page-back"),
         );
     }
-    toolbar = toolbar.leading(
-        muted(
-            if compact && watch.navigation_open {
-                "نحّاس"
-            } else {
-                route.map_or("العمل", Section::title)
-            },
-            theme,
-        )
-        .font(theme.ty.ui_medium)
-        .truncate(),
-    );
     let viewport_key = match &watch.destination {
         Some(Destination::Work(id)) => format!("page-viewport-work-{id}"),
         Some(destination) => {
@@ -378,35 +391,34 @@ pub fn shell(
                 .child(col().w_full().max_w(1010.0).child(page)),
         );
     if compact {
-        ShellPage::new(if watch.navigation_open {
-            sidebar(watch, theme, true)
-        } else {
-            content
-        })
-        .key("viewer")
-        .toolbar(toolbar)
-        .toolbar_in_panel()
-        .frame_inset(5.0)
-        .window_drag(false)
-        .build(theme)
+        ShellPage::new(content)
+            .key("viewer")
+            .toolbar(toolbar)
+            .toolbar_in_panel()
+            .frame_inset(5.0)
+            .window_drag(false)
+            .build(theme)
     } else {
-        SplitView::new(content)
+        let mut split = SplitView::new(content)
             .key("viewer")
             .sidebar(
                 &watch.sidebar,
                 |watch: &mut Watch| &mut watch.sidebar,
-                sidebar(watch, theme, false),
+                sidebar(watch, theme),
             )
             .sidebar_padding(0.0, 0.0)
             .region_labels("أقسام نحّاس", "")
             .grip_labels("عرض القائمة", "")
             .pane_keys("sidebar", "main-pane", "inspector-pane")
             .hide_sidebar_toggle()
-            .toolbar(toolbar)
+            .titlebar(false)
             .toolbar_in_panel()
             .window_drag(false)
-            .reduced_motion(reduced_motion)
-            .build(theme)
+            .reduced_motion(reduced_motion);
+        if show_menu || has_back {
+            split = split.toolbar(toolbar);
+        }
+        split.build(theme)
     }
 }
 
