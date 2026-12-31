@@ -83,6 +83,26 @@ def probe(address, ca=True):
     return events + [("tap", "check-connection")]
 
 
+entry_setup = check(
+    "entry-add-library-wide",
+    [("wait", "connection-card")],
+    "أضف مكتبة المشاهدة",
+    size="1200x800",
+    scene="arabic-dark",
+    required=("entry-brand", "server-address", "pick-local-video", "appearance"),
+    absent=("certificate-fields",),
+)
+entry_boxes = {node["key"]: node["rect"] for node in entry_setup["elements"] if "key" in node}
+assert entry_boxes["entry-brand"][0] > 1000 and entry_boxes["entry-brand"][1] < 50, entry_boxes
+assert abs(entry_boxes["entry-panel"][0] + entry_boxes["entry-panel"][2] / 2 - 600) < 2, entry_boxes
+check(
+    "entry-certificate-compact",
+    [("wait", "connection-card"), ("tap", "connection-options")],
+    "ملف شهادة الجذر",
+    size="360x640",
+    scene="arabic-light",
+    required=("certificate-fields", "server-ca", "pick-ca"),
+)
 check("reject-untrusted-root", probe(origin, ca=False) + [("wait", "watch-error")], "تعذّر الاتصال")
 check(
     "reject-wrong-hostname",
@@ -92,6 +112,7 @@ check(
 work = "work-97100000-0000-4000-8000-000000000001"
 season = "installment-97200000-0000-4000-8000-000000000001"
 sign_in = [
+    ("wait", "other-account"), ("tap", "other-account"),
     ("wait", "sign-in"),
     ("tap", "account-email"), ("type", "admin@demo.local"),
     ("tap", "account-password"), ("type", "demo12345"), ("key", "Enter"),
@@ -107,6 +128,34 @@ catalog = [
 ]
 enroll = probe(origin) + [("wait", "server-found"), ("tap", "enroll")]
 tree = check("enroll-sign-in-and-view", enroll + desktop_sign_in + catalog, "رحلة القمر")
+remembered_admin = "entry-account-97000000-0000-4000-8000-000000000001"
+chooser = check(
+    "remembered-account-chooser",
+    [("wait", "account-chooser")],
+    "حساب آخر",
+    size="1200x760",
+    scene="arabic-dark",
+    required=(remembered_admin, "other-account", "pick-local-video", "appearance", "change-server"),
+    absent=("account-password",),
+)
+server_button = next(node for node in chooser["elements"] if node.get("key") == "change-server")
+assert origin in server_button["label"] and server_button["rect"][1] > 690, server_button
+check(
+    "entry-change-server-and-return",
+    [("wait", "account-chooser"), ("tap", "change-server"), ("wait", "connection-card"),
+     ("tap", "cancel-server-change"), ("wait", "account-chooser")],
+    "من يشاهد؟",
+    required=(remembered_admin, "entry-brand", "change-server"),
+    absent=("server-address",),
+    size="360x640",
+    scene="arabic-light",
+)
+check(
+    "remembered-account-sign-in",
+    [("wait", remembered_admin), ("tap", remembered_admin), ("wait", "account-password"),
+     ("tap", "account-password"), ("type", "demo12345"), ("key", "Enter"), ("wait", "home-page")],
+    "home-page",
+)
 episode = next(node["key"] for node in tree["elements"] if (node.get("key") or "").startswith("episode-"))
 forest_banner = "hero-banner-97100000-0000-4000-8000-000000000002"
 amber_banner = "hero-banner-97100000-0000-4000-8000-000000000003"
@@ -429,9 +478,9 @@ check(
     desktop_sign_in + [
         ("tap", "account"), ("wait", "sign-out"),
         ("tap", "sign-out"), ("wait", "cancel-settings-action"), ("key", "Escape"),
-        ("tap", "sign-out"), ("tap", "confirm-settings-action"), ("wait", "sign-in"),
+        ("tap", "sign-out"), ("tap", "confirm-settings-action"), ("wait", "account-chooser"),
     ],
-    "تسجيل الدخول",
+    "من يشاهد؟",
 )
 tree_sidebar = check(
     "rtl-sidebar-and-child-route",
@@ -504,9 +553,9 @@ check(
         ("scroll", ("page-viewport-settings", -620)),
         ("tap", "settings-check-connection"), ("wait", "connection-verified"),
         ("tap", "switch-server"), ("tap", "confirm-settings-action"),
-        ("wait", "connection-card"), ("tap", "cancel-server-change"), ("wait", "sign-in"),
+        ("wait", "connection-card"), ("tap", "cancel-server-change"), ("wait", "account-chooser"),
     ],
-    "تسجيل الدخول",
+    "من يشاهد؟",
     scene="arabic-light",
 )
 
@@ -516,7 +565,7 @@ light_settings = check(
     "مظهر التطبيق",
     scene="arabic-dark",
 )
-light_reopened = check("appearance-restored-on-restart", [("wait", "sign-in")], "المظهر الداكن")
+light_reopened = check("appearance-restored-on-restart", [("wait", "account-chooser")], "المظهر الداكن")
 
 
 def watch_background(tree):
@@ -557,6 +606,17 @@ if playback_mode in ("1", "torrent"):
 enrollment = json.loads(saved.read_text())
 assert set(enrollment) == {"origin", "server_id", "ca_der"}
 assert enrollment["ca_der"]
+saved.write_text(json.dumps({**enrollment, "origin": "https://127.0.0.1:1/"}))
+for scene, size in [("arabic-dark", "1200x800"), ("arabic-light", "360x640")]:
+    check(
+        f"entry-recovery-{scene}",
+        [("wait", "watch-error"), ("tap", "recheck"), ("wait", "watch-error")],
+        "تعذّر الاتصال بالخادم",
+        size=size,
+        scene=scene,
+        required=("saved-server", "change-server", "recheck"),
+        absent=("account-chooser", "sign-in"),
+    )
 enrollment["server_id"] = "97900000-0000-4000-8000-000000000099"
 saved.write_text(json.dumps(enrollment))
 check("reject-changed-identity", [("wait", "watch-error")], "تغيّرت هوية الخادم")

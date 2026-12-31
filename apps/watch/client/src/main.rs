@@ -25,10 +25,10 @@ use sources::{Choices, Source, Target};
 use uuid::Uuid;
 
 enum Update {
-    Restored(Option<(Server, Result<ServerInfo, CheckError>)>),
+    Restored(Option<(Server, Result<ServerInfo, CheckError>, Vec<entry::Account>)>),
     Found(Server, ServerInfo),
-    Enrolled,
-    SignedIn(Session),
+    Enrolled(Vec<entry::Account>),
+    SignedIn(Session, Vec<entry::Account>),
     Page(Page),
     Sources(Choices),
     State(ViewerState),
@@ -68,6 +68,8 @@ struct Watch {
     ca_path: TextEdit,
     email: TextEdit,
     password: TextEdit,
+    entry_accounts: Vec<entry::Account>,
+    enter_credentials: bool,
     password_form: settings::PasswordForm,
     settings_confirmation: Option<settings::Confirmation>,
     connection_ms: Option<u128>,
@@ -272,7 +274,8 @@ impl Watch {
             let server = Server::load(&settings_path().ok_or(CheckError::Storage)?)?;
             Ok(Update::Restored(server.map(|server| {
                 let info = server.verify();
-                (server, info)
+                let accounts = entry::Account::for_library(&info);
+                (server, info, accounts)
             })))
         });
     }
@@ -300,9 +303,9 @@ impl Watch {
             return;
         };
         self.request(move || {
-            server.verify()?;
+            let info = server.verify()?;
             server.save(&settings_path().ok_or(CheckError::Storage)?)?;
-            Ok(Update::Enrolled)
+            Ok(Update::Enrolled(entry::Account::load(info.server_id)))
         });
     }
 
@@ -323,6 +326,8 @@ impl Watch {
         self.server_info = None;
         self.password = TextEdit::default();
         self.email = TextEdit::default();
+        self.enter_credentials = false;
+        self.entry_accounts.clear();
         self.connection_options = !self.ca_path.text.is_empty();
         if !self.busy {
             self.error = None;
@@ -335,22 +340,27 @@ impl Watch {
         };
         self.request(move || {
             let info = server.verify();
-            Ok(Update::Restored(Some((server, info))))
+            let accounts = entry::Account::for_library(&info);
+            Ok(Update::Restored(Some((server, info, accounts))))
         });
     }
 
     fn sign_in(&mut self) {
-        let Some(server) = self
-            .server
-            .clone()
-            .filter(|_| self.enrolled && self.server_info.is_some() && !self.busy)
-        else {
+        let (Some(server), Some(info)) = (
+            self.server.clone().filter(|_| self.enrolled && !self.busy),
+            self.server_info.as_ref(),
+        ) else {
             return;
         };
+        let library = info.server_id;
         let email = self.email.text.trim().to_owned();
         let password = std::mem::take(&mut self.password.text);
         self.password = TextEdit::default();
-        self.request(move || server.login(&email, &password).map(Update::SignedIn));
+        self.request(move || {
+            let session = server.login(&email, &password)?;
+            let accounts = entry::Account::remember(library, &session.user, email);
+            Ok(Update::SignedIn(session, accounts))
+        });
     }
 
     fn sign_out(&mut self) {
@@ -372,6 +382,7 @@ impl Watch {
     }
 
     fn clear_viewer(&mut self) {
+        self.enter_credentials = false;
         self.artwork = None;
         self.hero = home_hero::Hero::default();
         self.home_scroll_y = 0.0;
@@ -559,11 +570,13 @@ impl Watch {
         }
         self.busy = false;
         match result {
-            Ok(Update::Restored(Some((server, info)))) => {
+            Ok(Update::Restored(Some((server, info, accounts)))) => {
                 self.address = TextEdit::new(server.address());
                 self.server = Some(server);
                 self.enrolled = true;
                 self.editing_server = false;
+                self.entry_accounts = accounts;
+                self.enter_credentials = false;
                 self.server_info = None;
                 match info {
                     Ok(info) => self.server_info = Some(info),
@@ -575,11 +588,13 @@ impl Watch {
                 self.server = Some(server);
                 self.server_info = Some(info);
             }
-            Ok(Update::Enrolled) => {
+            Ok(Update::Enrolled(accounts)) => {
                 self.enrolled = true;
                 self.editing_server = false;
+                self.entry_accounts = accounts;
             }
-            Ok(Update::SignedIn(session)) => {
+            Ok(Update::SignedIn(session, accounts)) => {
+                self.entry_accounts = accounts;
                 if let Some(wake) = &self.wake {
                     let variants = self
                         .server_info

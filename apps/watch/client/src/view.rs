@@ -56,7 +56,7 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
             ),
         )
     } else {
-        entry::render(watch, theme, dark, height)
+        entry::render(watch, theme, dark, width, height)
     };
     cards::preview(watch, theme, cx, &mut overlays);
     settings::confirmation(watch, theme, &mut overlays);
