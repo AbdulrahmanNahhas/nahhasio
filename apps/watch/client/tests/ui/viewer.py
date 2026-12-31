@@ -24,8 +24,12 @@ def check(name, actions, expected, *, size="900x880", required=(), absent=(), sc
             events.append({"t": at, "type": "wait", "key": value, "wait_s": 18 if value == "password-changed" else 8})
         elif kind == "key":
             events.append({"t": at, "type": "key", "name": value})
+        elif kind == "shortcut":
+            events.append({"t": at, "type": "key", "name": value, "ctrl": True, "cmd": True})
         elif kind == "move":
             events.append({"t": at, "type": "move", "key": value})
+        elif kind == "focus":
+            events.append({"t": at, "focus_key": value})
         elif kind == "scroll":
             key, distance = value
             events.append({"t": at, "type": "scroll", "key": key, "dy": distance, "dur": 0.2})
@@ -82,6 +86,8 @@ sign_in = [
     ("tap", "account-password"), ("type", "demo12345"), ("key", "Enter"),
     ("wait", "home-page"),
 ]
+show_sidebar = [("shortcut", "b"), ("wait", "browse")]
+desktop_sign_in = sign_in + show_sidebar
 catalog = [
     ("tap", "browse"), ("wait", "browse-page"),
     ("tap", "catalog-search"), ("type", "القمر"), ("tap", "search"),
@@ -89,25 +95,39 @@ catalog = [
     ("wait", work), ("tap", work), ("wait", season), ("tap", season),
 ]
 enroll = probe(origin) + [("wait", "server-found"), ("tap", "enroll")]
-tree = check("enroll-sign-in-and-view", enroll + sign_in + catalog, "رحلة القمر")
+tree = check("enroll-sign-in-and-view", enroll + desktop_sign_in + catalog, "رحلة القمر")
 episode = next(node["key"] for node in tree["elements"] if (node.get("key") or "").startswith("episode-"))
+hidden = check("home-sidebar-hidden", desktop_sign_in + [("shortcut", "b")],
+               "home-page", absent=("sidebar-peek-panel", "viewer-nav"))
+hover = check("home-sidebar-hover", sign_in + [("move", "sidebar-peek-edge"),
+              ("wait", "sidebar-peek-panel"), ("move", "browse")],
+              "تصفّح المكتبة", required=("sidebar-peek-panel", "sidebar-brand"))
+assert next(n["rect"] for n in hidden["elements"] if n.get("key") == "main-pane") == next(
+    n["rect"] for n in hover["elements"] if n.get("key") == "main-pane"
+)
+check("home-sidebar-pointer-leave", sign_in + [("move", "sidebar-peek-edge"),
+      ("wait", "sidebar-peek-panel"), ("move", "main-pane")],
+      "home-page", absent=("sidebar-peek-panel",))
+check("home-sidebar-hover-navigation", sign_in + [("move", "sidebar-peek-edge"),
+      ("wait", "sidebar-peek-panel"), ("tap", "watch-nav"), ("wait", "watch-nav-page")],
+      "watch-nav-page", absent=("sidebar-peek-panel",))
 check(
     "reopen-and-view-episode",
-    sign_in + catalog + [
+    desktop_sign_in + catalog + [
         ("tap", episode), ("wait", "episode-details"),
         ("tap", "mark-watched"), ("wait", "unwatch"),
         ("tap", "unwatch"), ("wait", "mark-watched"),
-        ("tap", "favorite"), ("wait", "unfavorite"),
+        ("focus", "favorite"), ("key", "Enter"), ("wait", "unfavorite"),
         ("tap", "browse"), ("wait", "browse-page"),
-        ("tap", "filter-favorites"), ("wait", "browse-page"),
-        ("tap", work), ("wait", "unfavorite"),
+        ("tap", "filter-favorites"), ("wait", "catalog-results-favorites"),
+        ("tap", work), ("wait", "work-page"), ("wait", "unfavorite"),
         ("tap", "unfavorite"), ("wait", "favorite"),
     ],
     "إضافة إلى المفضلة",
 )
 check(
     "account-and-sign-out",
-    sign_in + [
+    desktop_sign_in + [
         ("tap", "account"), ("wait", "sign-out"),
         ("tap", "sign-out"), ("wait", "cancel-settings-action"), ("key", "Escape"),
         ("tap", "sign-out"), ("tap", "confirm-settings-action"), ("wait", "sign-in"),
@@ -116,7 +136,7 @@ check(
 )
 tree_sidebar = check(
     "rtl-sidebar-and-child-route",
-    sign_in + [
+    desktop_sign_in + [
         ("tap", "library"), ("wait", "library-page"),
         ("tap", "open-collections"), ("wait", "collections-page"),
         ("tap", "page-back"), ("wait", "library-page"),
@@ -133,7 +153,7 @@ assert boxes["sidebar"][0] > boxes["main-pane"][0], (boxes["sidebar"], boxes["ma
 assert "sidebar-titlebar" not in boxes
 admin_settings = check(
     "wide-admin-settings",
-    sign_in + [
+    desktop_sign_in + [
         ("tap", "settings"), ("wait", "settings-page"),
         ("tap", "open-server-health"), ("wait", "server-health-page"),
         ("tap", "page-back"), ("wait", "settings-page"),
@@ -175,7 +195,7 @@ check(
 )
 check(
     "settings-connection-and-switch",
-    member_sign_in + [
+    member_sign_in + show_sidebar + [
         ("tap", "settings"), ("wait", "settings-page"),
         ("scroll", ("page-viewport-settings", -620)),
         ("tap", "settings-check-connection"), ("wait", "connection-verified"),
@@ -188,7 +208,7 @@ check(
 
 light_settings = check(
     "settings-set-light-appearance",
-    member_sign_in + [("tap", "settings"), ("wait", "settings-page"), ("tap", "light")],
+    member_sign_in + show_sidebar + [("tap", "settings"), ("wait", "settings-page"), ("tap", "light")],
     "مظهر التطبيق",
     scene="arabic-dark",
 )
@@ -215,7 +235,7 @@ def password_form(current, replacement):
 
 check(
     "settings-password",
-    member_sign_in + [("tap", "settings"), ("wait", "settings-page")]
+    member_sign_in + show_sidebar + [("tap", "settings"), ("wait", "settings-page")]
     + password_form("demo12345", "fixture-replacement")
     + [("wait", "password-changed")],
     "تمّ تحديث كلمة المرور",
@@ -224,12 +244,12 @@ updated_member_sign_in = [
     (kind, "fixture-replacement" if value == "demo12345" else value)
     for kind, value in member_sign_in
 ]
-check("sign-in-with-new-password", updated_member_sign_in, "الرئيسية")
+check("sign-in-with-new-password", updated_member_sign_in, "home-page")
 saved = config / "nahhas-watch" / "server.json"
 playback_mode = os.getenv("NAHHAS_NATIVE_PLAYBACK")
 if playback_mode in ("1", "torrent"):
     from playback import exercise
-    exercise(binary, root, env, sign_in, catalog, tree, torrent_only=playback_mode == "torrent")
+    exercise(binary, root, env, desktop_sign_in, catalog, tree, torrent_only=playback_mode == "torrent")
 enrollment = json.loads(saved.read_text())
 assert set(enrollment) == {"origin", "server_id", "ca_der"}
 assert enrollment["ca_der"]

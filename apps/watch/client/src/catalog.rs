@@ -21,6 +21,16 @@ pub enum Shelf {
 }
 
 impl Shelf {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Favorites => "favorites",
+            Self::InProgress => "in-progress",
+            Self::Watched => "watched",
+            Self::Unwatched => "unwatched",
+        }
+    }
+
     pub const ALL: [Self; 5] = [
         Self::All,
         Self::Favorites,

@@ -30,11 +30,11 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
     let (width, height) = cx.window_size();
     let mut overlays = Vec::new();
     let page = if watch.session.is_some() {
-        let compact = width < 740.0;
-        let pane_width = if !compact && watch.sidebar.is_open() {
-            watch.sidebar.width()
-        } else {
+        let compact = width < navigation::COMPACT_BREAKPOINT;
+        let pane_width = if compact {
             0.0
+        } else {
+            watch.sidebar.shown_width()
         };
         if compact {
             navigation::compact_menu(watch, theme, cx, &mut overlays);
@@ -56,7 +56,14 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
             .w_full()
             .h_full()
             .fill(theme.c.page)
-            .child(page),
+            .child(page)
+            .on_layout_tx(move |watch: &mut Watch, rect, tx| {
+                watch.compact_layout = rect[2] < navigation::COMPACT_BREAKPOINT;
+                if watch.compact_layout {
+                    watch.sidebar_peeking = false;
+                }
+                tx.live_only();
+            }),
         overlays,
     ))
 }
@@ -477,9 +484,13 @@ fn viewer(watch: &Watch, theme: &Kit, width: f32) -> El {
                 .child(search_form(watch, theme))
                 .child(browse_filters(browse, theme))
                 .child(label(format!("عدد الأعمال: {}", page.total), theme));
+            let mut results = col()
+                .gap(12.0)
+                .key(format!("catalog-results-{}", browse.shelf.key()));
             for entry in &page.items {
-                section = section.child(work_link(entry.work.id, entry.work.title(), theme));
+                results = results.child(work_link(entry.work.id, entry.work.title(), theme));
             }
+            section = section.child(results);
             let previous = browse.clone();
             let next = browse.clone();
             let number = page.page;
@@ -563,12 +574,12 @@ fn browse_filters(browse: &Browse, theme: &Kit) -> El {
     for chunk in Shelf::ALL.chunks(3) {
         let mut line = row().gap(6.0);
         for &shelf in chunk {
-            let (key, name) = match shelf {
-                Shelf::All => ("all", "الكل"),
-                Shelf::Favorites => ("favorites", "المفضلة"),
-                Shelf::InProgress => ("in-progress", "قيد المشاهدة"),
-                Shelf::Watched => ("watched", "شاهدتها"),
-                Shelf::Unwatched => ("unwatched", "لم أشاهدها"),
+            let name = match shelf {
+                Shelf::All => "الكل",
+                Shelf::Favorites => "المفضلة",
+                Shelf::InProgress => "قيد المشاهدة",
+                Shelf::Watched => "شاهدتها",
+                Shelf::Unwatched => "لم أشاهدها",
             };
             let query = browse.query.clone();
             let press = move |w: &mut Watch| {
@@ -584,7 +595,10 @@ fn browse_filters(browse: &Browse, theme: &Kit) -> El {
             } else {
                 button(name, theme, press)
             };
-            line = line.child(item.key(format!("filter-{key}")).a11y_selected(selected));
+            line = line.child(
+                item.key(format!("filter-{}", shelf.key()))
+                    .a11y_selected(selected),
+            );
         }
         filters = filters.child(line);
     }

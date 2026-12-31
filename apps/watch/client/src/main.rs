@@ -37,6 +37,8 @@ struct Watch {
     appearance_error: bool,
     appearance_result: Latest<Result<Option<bool>, CheckError>>,
     sidebar: PaneState,
+    sidebar_peeking: bool,
+    compact_layout: bool,
     navigation_sheet: rune_kit::SheetState,
     connection_options: bool,
     editing_server: bool,
@@ -152,6 +154,7 @@ impl Watch {
                 Source::Local(_) => None,
                 _ => self.sources.as_ref().map(|c| c.target),
             };
+            self.sidebar_peeking = false;
             self.player = Some(Playback::start(source, self.session.clone(), wake, target));
         }
     }
@@ -286,6 +289,7 @@ impl Watch {
         self.page = None;
         self.destination = None;
         self.history.clear();
+        self.sidebar_peeking = false;
         drop(self.navigation_sheet.close());
         self.search = TextEdit::default();
         self.installment = None;
@@ -323,6 +327,7 @@ impl Watch {
             return;
         }
         drop(self.navigation_sheet.close());
+        self.sidebar_peeking = false;
         if matches!(destination, Destination::Work(_)) {
             self.follow(destination);
         } else {
@@ -472,6 +477,10 @@ fn main() {
             ("arabic-light", |watch| watch.dark = Some(false)),
         ],
         setup: Some(|watch, waker| {
+            watch.sidebar = PaneState::new(248.0)
+                .range(216.0, 320.0)
+                .auto_collapse(false);
+            watch.sidebar.set_open(false);
             watch.wake = Some(waker.clone());
             watch.appearance_result.set_waker(waker.clone());
             watch.result.set_waker(waker);
@@ -492,6 +501,20 @@ fn main() {
             use rune::{Key, MediaKey};
             use watch_mpv::Command;
             let Some(player) = &watch.player else {
+                if event.key == Key::Escape && watch.sidebar_peeking {
+                    watch.sidebar_peeking = false;
+                    return true;
+                }
+                if watch.session.is_some()
+                    && (event.mods.cmd || event.mods.ctrl)
+                    && !event.mods.alt
+                    && !event.mods.shift
+                    && (event.is_command('b')
+                        || matches!(&event.key, Key::Text(key) if key.eq_ignore_ascii_case("b")))
+                {
+                    navigation::toggle_navigation(watch, watch.compact_layout);
+                    return true;
+                }
                 return false;
             };
             match &event.key {

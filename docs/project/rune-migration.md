@@ -32,6 +32,8 @@ and form controls with `rune-theme-opencode`. Settings includes administrator-on
 for server health, maintenance, accounts, restrictions, devices, providers and torrent add-ons.
 The signed-in shell shows navigation controls only when needed and uses Rune Kit's bottom
 `Sheet` for its compact menu. Page headings and Settings own the page title and appearance.
+On desktop, hovering the right edge reveals the sidebar over the inset page. The menu button
+or `Ctrl+B` docks or hides it.
 Saved-library selection, remembered accounts, and administrative editing and maintenance actions
 still need Compose parity. Browse, Search, work/episode details and playback stay reachable.
 
