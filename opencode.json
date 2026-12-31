@@ -4,7 +4,7 @@
     "servers": {
       "watch-inspector": {
         "type": "local",
-        "command": ["bash", "bin/nahhas-rune", "inspector"],
+        "command": ["bash", "bin/nahhas-watch", "inspector"],
         "protocol": "legacy"
       },
       "compose-hot-reload": {

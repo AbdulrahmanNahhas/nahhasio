@@ -104,13 +104,13 @@ after a Rune pin update. The gallery uses upstream Rune Kit controls and the Ope
 Nahhas's Arabic typography.
 
 ```sh
-devenv shell -- nahhas-rune setup
-devenv shell -- nahhas-rune watch
-devenv shell -- nahhas-rune gallery
-devenv shell -- nahhas-rune dev
-devenv shell -- nahhas-rune inspect a11y-audit --contrast
-devenv shell -- nahhas-rune watch --scene arabic-dark --size 360x520 --tree /tmp/opencode/watch-rtl.json --snap /tmp/opencode/watch-rtl.png --settle
-devenv shell -- nahhas-rune watch --script apps/watch/client/tests/ui/reject-insecure-origin.json --tree /tmp/opencode/watch-input.json --settle
+nahhas-watch setup
+nahhas-watch
+nahhas-watch gallery
+nahhas-watch dev
+nahhas-watch inspect a11y-audit --contrast
+nahhas-watch watch --scene arabic-dark --size 360x520 --tree /tmp/opencode/watch-rtl.json --snap /tmp/opencode/watch-rtl.png --settle
+nahhas-watch watch --script apps/watch/client/tests/ui/reject-insecure-origin.json --tree /tmp/opencode/watch-input.json --settle
 ```
 
 `dev` uses `rune dev --mode restart` and a separate development client profile in

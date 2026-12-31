@@ -76,8 +76,8 @@ administrator visibility, and planet search.
 For native playback in a separate Weston session:
 
 ```sh
-devenv --profile rune-test shell -- nahhas-rune test-player
-devenv --profile rune-test shell -- nahhas-rune test-player --torrent-only
+devenv --profile rune-test shell -- nahhas-watch test-player
+devenv --profile rune-test shell -- nahhas-watch test-player --torrent-only
 ```
 
 The torrent smoke check covers source discovery, lease startup, moving video and close with a

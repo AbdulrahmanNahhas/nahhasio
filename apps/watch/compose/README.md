@@ -202,14 +202,15 @@ for its catalog film or episode. See [server provider configuration](../../../pa
 ### Manual review with Shadow's persistent catalog
 
 Use the existing local catalog for hands-on UI review. Stop the disposable preview first if it
-is running. Start the stack and client in separate terminals:
+is running. From development shells with the Compose profile, start the stack and client in
+separate terminals:
 
 ```sh
-devenv --profile compose up
-devenv --profile compose shell -- nahhasio-compose-local
+nahhas-watch server
+nahhasio-compose-local
 ```
 
-The Compose profile starts PostgreSQL, the Rust API and the media worker. Compose opens the API at
+`nahhas-watch server` starts PostgreSQL and the Rust API. Compose opens the API at
 `http://127.0.0.1:23103`; sign in with your existing local account. This is the persistent
 development catalog, not the family server. The Compose launcher enables linked-file playback
 but does not register media or configure providers. New local catalogs start without fabricated

@@ -17,7 +17,7 @@ description: Build or verify Nahhas Rune screens, Arabic RTL interactions, share
    tree, then exercise the interaction with keyboard and pointer. For example:
 
    ```sh
-   devenv shell -- nahhas-rune gallery --scene arabic-light --size 360x800 --snap /tmp/opencode/gallery.png --tree /tmp/opencode/gallery.json --settle
+   nahhas-watch gallery --scene arabic-light --size 360x800 --snap /tmp/opencode/gallery.png --tree /tmp/opencode/gallery.json --settle
    ```
 
 5. Run the relevant [Watch checks](../../../docs/development/testing.md#rune-watch-gates).

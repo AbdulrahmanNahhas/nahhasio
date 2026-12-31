@@ -38,13 +38,21 @@ print(rune["git"], rune["rev"])
     printf 'The pinned Rune source checkout was not found.\n' >&2
     exit 1
     ;;
-  watch)
-    shift
+  ""|watch|--play)
+    if [[ ${1-} == watch ]]; then shift; fi
     if [[ ${1-} == --play ]]; then
       export NAHHAS_WATCH_FILE="${2:?Specify a local video file}"
       shift 2
     fi
     exec cargo run --locked -p nahhas-watch -- "$@"
+    ;;
+  server)
+    [[ $# == 1 ]] || { echo 'Usage: nahhas-watch server' >&2; exit 2; }
+    : "${PGDATA:?Open the project development shell first}"
+    if pg_ctl -D "$PGDATA" status >/dev/null 2>&1; then
+      exec bash bin/nahhasio-dev-server --existing
+    fi
+    exec devenv up server
     ;;
   test-player)
     test_mode=1
@@ -52,9 +60,9 @@ print(rune["git"], rune["rev"])
       test_mode=torrent
       shift
     fi
-    [[ $# == 1 ]] || { echo 'Usage: nahhas-rune test-player [--torrent-only]' >&2; exit 2; }
-    command -v weston >/dev/null || { echo 'Use devenv --profile rune-test shell' >&2; exit 1; }
-    [[ -x "$cli" ]] || { echo 'Run nahhas-rune setup first' >&2; exit 1; }
+    [[ $# == 1 ]] || { echo 'Usage: nahhas-watch test-player [--torrent-only]' >&2; exit 2; }
+    command -v weston >/dev/null || { echo 'Open the rune-test shell profile first' >&2; exit 1; }
+    [[ -x "$cli" ]] || { echo 'Run nahhas-watch setup first' >&2; exit 1; }
     runtime="$(mktemp -d)"
     trap 'rm -rf -- "$runtime"' EXIT
     export XDG_RUNTIME_DIR="$runtime" NAHHAS_NATIVE_PLAYBACK="$test_mode" NAHHAS_TEST_DISPLAY=weston-1280x900
@@ -72,7 +80,7 @@ print(rune["git"], rune["rev"])
     command=$1
     shift
     if [[ ! -x "$cli" ]]; then
-      printf 'Run devenv shell -- nahhas-rune setup first.\n' >&2
+      printf 'Run nahhas-watch setup first.\n' >&2
       exit 1
     fi
     socket="${XDG_RUNTIME_DIR:?A local desktop runtime directory is required}/nahhas-rune-$(stat -Lc '%d-%i' .)"
@@ -83,8 +91,18 @@ print(rune["git"], rune["rev"])
         # Offer input and screenshots only for a disposable development session.
         export XDG_CONFIG_HOME="$tooling/dev/config" XDG_DATA_HOME="$tooling/dev/data"
         export XDG_CACHE_HOME="$tooling/dev/cache"
-        exec flock -n "${socket}.lock" "$cli" dev --manifest-path apps/watch/client/Cargo.toml \
-          --mode restart -- --inspect-socket "$socket" "$@"
+        # Watch must not inherit the lock if it outlives the development runner.
+        if flock --nonblock --close --conflict-exit-code 75 "${socket}.lock" \
+          "$cli" dev --manifest-path apps/watch/client/Cargo.toml \
+          --mode restart -- --inspect-socket "$socket" "$@"; then
+          exit 0
+        else
+          status=$?
+          if [[ $status == 75 ]]; then
+            printf 'Watch dev is already running in this checkout. Stop the other dev session before starting another.\n' >&2
+          fi
+          exit "$status"
+        fi
         ;;
       inspector) exec "$cli" inspect mcp --socket "$socket" ;;
       inspect) exec "$cli" inspect --socket "$socket" "$@" ;;
@@ -94,8 +112,25 @@ print(rune["git"], rune["rev"])
     shift
     exec "$cli" "$@"
     ;;
+  -h|--help|help)
+    cat <<'EOF'
+Usage: nahhas-watch [command]
+
+  (no command)  Open the Watch client
+  --play FILE   Open a local video
+  watch [ARGS]  Open Watch with client arguments
+  dev [ARGS]    Open Watch with automatic rebuilds and Inspector
+  server        Start the local API and its PostgreSQL database
+  setup         Install the project's pinned Rune CLI
+  gallery       Open the shared UI gallery
+  inspect       Inspect the running dev client
+  inspector     Start the Inspector MCP adapter
+  test-player   Run native playback checks
+  cli           Run the pinned Rune CLI
+EOF
+    ;;
   *)
-    printf 'Usage: nahhas-rune {setup|watch|gallery|test-player|dev|inspect|cli}\n' >&2
+    printf 'Unknown command: %s. See nahhas-watch --help.\n' "$1" >&2
     exit 2
     ;;
 esac

@@ -17,21 +17,21 @@
 
 ## Run/build
 
+From the project development shell:
+
 ```sh
-devenv up
+nahhas-watch server
 # In a separate terminal:
-devenv shell -- nahhas-rune watch
-# Compose regression reference:
-devenv --profile compose shell -- nahhasio-compose-local
+nahhas-watch
 ```
 
-PostgreSQL listens on 23102, the Rust API on 23103, and the media worker follows the API.
-Only the guarded development launcher bootstraps the local catalog. New catalogs start without
+PostgreSQL listens on 23102 and the Rust API on 23103. The launcher reuses a running
+development PostgreSQL and starts the API without migrations or seeding in that case.
+When PostgreSQL is stopped, the launcher starts it and runs the guarded development bootstrap.
+New catalogs start without
 works; `admin@demo.local` and `friend@demo.local` initially use `demo12345`. Passwords and catalog
 data persist. The database is in `.devenv/state/development-postgres` and server files live under
-`data/development-local/demo/`. With development PostgreSQL already running and the API stopped,
-`devenv shell -- bash bin/nahhasio-dev-server --existing` requires the development identity and
-skips migrations and seeding. Use `http://127.0.0.1:23103` in Watch. For UI iteration see
+`data/development-local/demo/`. Use `http://127.0.0.1:23103` in Watch. For UI iteration see
 [Rune development](../project/rune-migration.md#rune-development) and [Compose Hot Reload](compose-hot-reload.md).
 
 ## Environment configuration

@@ -5,6 +5,23 @@
   ...
 }:
 
+let
+  watchCompletions = pkgs.writeTextDir "share/fish/vendor_completions.d/nahhas-watch.fish" ''
+    complete -c nahhas-watch -n __fish_use_subcommand -f
+    complete -c nahhas-watch -n __fish_use_subcommand -a watch -d 'Open the Watch client'
+    complete -c nahhas-watch -n __fish_use_subcommand -a dev -d 'Run with automatic rebuilds'
+    complete -c nahhas-watch -n __fish_use_subcommand -a server -d 'Start the local API and PostgreSQL'
+    complete -c nahhas-watch -n __fish_use_subcommand -a setup -d 'Install the pinned Rune CLI'
+    complete -c nahhas-watch -n __fish_use_subcommand -a gallery -d 'Open the UI gallery'
+    complete -c nahhas-watch -n __fish_use_subcommand -a inspect -d 'Inspect the running dev client'
+    complete -c nahhas-watch -n __fish_use_subcommand -a inspector -d 'Start the Inspector MCP adapter'
+    complete -c nahhas-watch -n __fish_use_subcommand -a test-player -d 'Run native playback checks'
+    complete -c nahhas-watch -n __fish_use_subcommand -a cli -d 'Run the pinned Rune CLI'
+    complete -c nahhas-watch -n __fish_use_subcommand -s h -l help -d 'Show usage'
+    complete -c nahhas-watch -n '__fish_use_subcommand; or __fish_seen_subcommand_from watch' -l play -r -F -d 'Open a local video'
+    complete -c nahhas-watch -n '__fish_seen_subcommand_from test-player' -l torrent-only -d 'Run only the torrent playback check'
+  '';
+in
 {
   languages.rust.enable = true;
   languages.rust.channel = "stable";
@@ -25,7 +42,10 @@
   env.NAHHASIO_CONFIG_ROOT = "${config.devenv.root}/data/development-local/demo/server-config";
 
   # Rune opens the Linux windowing and Vulkan libraries by SONAME at runtime.
-  enterShell = lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+  enterShell = ''
+    export XDG_DATA_DIRS="${watchCompletions}/share:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  ''
+  + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
     export LD_LIBRARY_PATH="${
       lib.makeLibraryPath [
         pkgs.vulkan-loader
@@ -92,8 +112,8 @@
   scripts.nahhasio-tasks.exec = ''
     exec bash "${config.devenv.root}/bin/nahhasio-tasks" "$@"
   '';
-  scripts.nahhas-rune.exec = ''
-    exec bash "${config.devenv.root}/bin/nahhas-rune" "$@"
+  scripts.nahhas-watch.exec = ''
+    exec bash "${config.devenv.root}/bin/nahhas-watch" "$@"
   '';
 
   # A private Wayland output keeps native frame tests independent of desktop occlusion.
