@@ -1,4 +1,7 @@
+mod artwork;
+mod cards;
 mod catalog;
+mod catalog_view;
 mod connection;
 mod entry;
 mod navigation;
@@ -40,6 +43,9 @@ struct Watch {
     sidebar_peeking: bool,
     compact_layout: bool,
     navigation_sheet: rune_kit::SheetState,
+    card_preview: cards::Preview,
+    artwork: Option<artwork::ArtworkCache>,
+    directory_page: usize,
     connection_options: bool,
     editing_server: bool,
     address: TextEdit,
@@ -284,6 +290,8 @@ impl Watch {
     }
 
     fn clear_viewer(&mut self) {
+        self.artwork = None;
+        self.card_preview.close();
         self.player = None;
         self.sources = None;
         self.page = None;
@@ -305,14 +313,11 @@ impl Watch {
             self.load(Destination::Section(Section::Search));
             return;
         }
-        let shelf = self
-            .destination
-            .as_ref()
-            .and_then(Destination::results)
-            .map_or_default(|browse| browse.shelf);
+        let filters = self.destination.as_ref().and_then(Destination::results);
         let results = Destination::Search(Browse {
             query,
-            shelf,
+            shelf: filters.map_or_default(|browse| browse.shelf),
+            entity: filters.and_then(|browse| browse.entity.clone()),
             number: 1,
         });
         if matches!(self.destination, Some(Destination::Browse(_))) {
@@ -372,6 +377,8 @@ impl Watch {
             return;
         }
         self.destination = Some(destination.clone());
+        self.card_preview.close();
+        self.directory_page = 0;
         if let Some(browse) = destination.results() {
             self.search = TextEdit::new(&browse.query);
         } else if matches!(destination, Destination::Section(Section::Search)) {
@@ -428,8 +435,15 @@ impl Watch {
                 self.editing_server = false;
             }
             Ok(Update::SignedIn(session)) => {
+                if let Some(wake) = &self.wake {
+                    let variants = self
+                        .server_info
+                        .as_ref()
+                        .is_some_and(|info| info.capabilities.artwork_variants == Some(true));
+                    self.artwork = Some(artwork::ArtworkCache::new(wake.clone(), variants));
+                }
                 self.session = Some(session);
-                self.load(Destination::Section(Section::Home));
+                self.load(Destination::Home);
             }
             Ok(Update::Page(page)) => self.page = Some(page),
             Ok(Update::ConnectionChecked(info, elapsed)) => {

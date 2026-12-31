@@ -61,7 +61,9 @@ The Rune journey uses a fresh socket-only PostgreSQL cluster and an explicitly t
 It exercises the current Rust server, and rejects a wrong hostname, unknown CA and changed
 server UUID. It also checks keyboard sign-in, Arabic RTL sidebar placement, compact member
 navigation, administrator Settings visibility, password changes, appearance persistence and
-server switching. Set `NAHHAS_RUNE_VIEWER_CAPTURES` to an existing private directory to retain
+server switching. Card coverage includes Home artwork, work previews by right-click, episode
+previews by hold, person previews from the keyboard, and studio-filtered Browse. Set
+`NAHHAS_RUNE_VIEWER_CAPTURES` to an existing private directory to retain
 screenshots and trees. This test does not require a desktop session or the Compose profile.
 
 For native playback in a separate Weston session:

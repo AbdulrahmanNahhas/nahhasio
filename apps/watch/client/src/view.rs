@@ -1,11 +1,12 @@
 use nahhas_ui::{Language, heading, kit, label, surface};
 use rune::{Cx, Direction, El, col, el, row};
 use rune_kit::Kit;
-use uuid::Uuid;
 
 use crate::{
     Watch,
-    catalog::{Browse, Change, Destination, Page, Shelf, Unit, ViewerState, WorkDetail},
+    cards::{self, Card, Kind},
+    catalog::{Browse, Change, Destination, Page, Shelf, Unit},
+    catalog_view,
     connection::CheckError,
     entry, navigation,
     navigation::Section,
@@ -44,11 +45,12 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
             theme,
             compact,
             cx.is_reduced_motion(),
-            viewer(watch, theme, width - pane_width),
+            viewer(watch, theme, width - pane_width, compact),
         )
     } else {
         entry::render(watch, theme, dark, height)
     };
+    cards::preview(watch, theme, cx, &mut overlays);
     settings::confirmation(watch, theme, &mut overlays);
     Language::Arabic.apply(rune_kit::root(
         col()
@@ -278,7 +280,7 @@ fn player_view(player: &Playback, full: bool, unit: Option<&Unit>) -> El {
     )
 }
 
-fn media(watch: &Watch, target: Target, theme: &Kit) -> El {
+pub(super) fn media(watch: &Watch, target: Target, theme: &Kit) -> El {
     let mut content = col().gap(6.0).child(
         row()
             .gap(6.0)
@@ -342,7 +344,8 @@ fn submit(label: &str, theme: &Kit, watch: &Watch, press: fn(&mut Watch)) -> El 
     nahhas_ui::primary(label, theme, watch.busy, press).default_button()
 }
 
-fn viewer(watch: &Watch, theme: &Kit, width: f32) -> El {
+fn viewer(watch: &Watch, theme: &Kit, width: f32, compact: bool) -> El {
+    let card_width = navigation::content_width(width, compact);
     let page = match &watch.page {
         Some(Page::Section(Section::Settings)) => settings::render(watch, theme, width),
         Some(Page::Section(Section::Password)) => settings::password(watch, theme),
@@ -385,112 +388,50 @@ fn viewer(watch: &Watch, theme: &Kit, width: f32) -> El {
                 _ => page,
             }
         }
-        Some(Page::Home(home)) => {
-            let mut section = col()
-                .w_full()
-                .gap(16.0)
-                .child(heading("متابعة المشاهدة", theme));
-            for (key, title, items) in [
-                ("resume", "تابع المشاهدة", &home.resume),
-                ("next", "التالي", &home.next_up),
-                ("following", "حلقات تتابعها", &home.following_episodes),
-                ("recent", "أحدث الحلقات", &home.recent_episodes),
-            ] {
-                if items.is_empty() {
-                    continue;
-                }
-                let mut group = col().key(key).gap(8.0).child(label(title, theme));
-                for item in items {
-                    let work = item.work.id;
-                    let installment = item.installment_id;
-                    let episode = item.episode_id;
-                    let mut title = format!("{} · {}", item.work.title(), item.installment_title);
-                    if let Some(number) = &item.episode_number {
-                        title.push_str(&format!(" · الحلقة {number}"));
-                    }
-                    if item.position_seconds > 0 {
-                        title.push_str(&format!(
-                            " · {}:{:02}",
-                            item.position_seconds / 60,
-                            item.position_seconds % 60
-                        ));
-                    }
-                    group = group.child(
-                        button(&title, theme, move |w| {
-                            if !w.busy {
-                                w.navigate(Destination::Work(work));
-                                w.installment = Some(installment);
-                                w.episode = episode;
-                            }
-                        })
-                        .key(format!("{key}-{}", episode.unwrap_or(installment))),
-                    );
-                }
-                section = section.child(group);
-            }
-            if !home.featured.is_empty() {
-                section = section.child(label("أعمال مختارة", theme));
-                for work in &home.featured {
-                    section = section.child(work_link(work.id, work.title(), theme));
-                }
-            }
-            if !home.upcoming.is_empty() {
-                section = section.child(label("قريبًا", theme));
-                for item in &home.upcoming {
-                    let title = item.work_title_ar.as_deref().unwrap_or(&item.work_title);
-                    let work_id = item.work_id;
-                    section = section.child(
-                        button(&format!("{title} · {}", item.title), theme, move |w| {
-                            w.navigate(Destination::Work(work_id));
-                        })
-                        .key(format!("upcoming-{}", item.id)),
-                    );
-                }
-            }
-            if home.featured.is_empty()
-                && home.upcoming.is_empty()
-                && home.resume.is_empty()
-                && home.recent_episodes.is_empty()
-                && home.next_up.is_empty()
-                && home.following_episodes.is_empty()
-            {
-                section = section.child(label("استعرض الفهرس لاختيار ما تودّ مشاهدته.", theme));
-            }
-            section.key("viewing-page")
+        Some(Page::Home(home)) => catalog_view::home(watch, home, card_width, theme),
+        Some(Page::Directory(kind, entries)) => {
+            catalog_view::directory(watch, *kind, entries, card_width, theme)
         }
         Some(Page::Browse(page)) => {
             let Some(browse) = watch.destination.as_ref().and_then(Destination::results) else {
                 return el();
             };
             let searching = matches!(&watch.destination, Some(Destination::Search(_)));
-            let mut section = col()
+            let title = if searching {
+                "نتائج البحث"
+            } else if let Some(entity) = &browse.entity {
+                &entity.name
+            } else {
+                Section::Browse.title()
+            };
+            let section = col()
                 .w_full()
                 .gap(12.0)
-                .child(
-                    heading(
-                        if searching {
-                            "نتائج البحث"
-                        } else {
-                            Section::Browse.title()
-                        },
-                        theme,
-                    )
-                    .key(if searching {
-                        "search-results"
-                    } else {
-                        "browse-heading"
-                    }),
-                )
+                .child(heading(title, theme).key(if searching {
+                    "search-results"
+                } else {
+                    "browse-heading"
+                }))
                 .child(search_form(watch, theme))
                 .child(browse_filters(browse, theme))
-                .child(label(format!("عدد الأعمال: {}", page.total), theme));
-            let mut results = col()
-                .gap(12.0)
-                .key(format!("catalog-results-{}", browse.shelf.key()));
-            for entry in &page.items {
-                results = results.child(work_link(entry.work.id, entry.work.title(), theme));
-            }
-            section = section.child(results);
+                .child(label(format!("عدد الأعمال: {}", page.total), theme))
+                .children(
+                    page.items
+                        .is_empty()
+                        .then(|| nahhas_ui::muted("لا توجد أعمال مطابقة.", theme)),
+                )
+                .child(
+                    cards::grid(
+                        page.items
+                            .iter()
+                            .map(|entry| Card::work(&entry.work, entry.watch_state.as_deref())),
+                        Kind::Work,
+                        watch,
+                        card_width,
+                        theme,
+                    )
+                    .key(format!("catalog-results-{}", browse.shelf.key())),
+                );
             let previous = browse.clone();
             let next = browse.clone();
             let number = page.page;
@@ -523,20 +464,34 @@ fn viewer(watch: &Watch, theme: &Kit, width: f32) -> El {
                         )),
                 )
         }
-        Some(Page::Work(work, state)) => work_page(watch, work, state, theme),
+        Some(Page::Work(work, state)) => catalog_view::work(watch, work, state, card_width, theme),
         Some(Page::Account(user)) => surface(theme)
             .child(heading("الحساب", theme))
             .child(label(&user.name, theme))
             .child(label(&user.email, theme).dir(Direction::Ltr))
             .child(settings::sign_out_button(watch, theme))
             .key("account-page"),
-        None if watch.error.is_some() && !watch.busy => {
-            button("أعد المحاولة", theme, |w| {
-                if let Some(destination) = w.destination.clone() {
-                    w.load(destination);
-                }
-            })
+        None if !watch.busy
+            && matches!(
+                watch.destination,
+                Some(Destination::Home | Destination::Viewing)
+            ) =>
+        {
+            let home = matches!(watch.destination, Some(Destination::Home));
+            col()
+                .key(if home { "home-page" } else { "viewing-page" })
+                .gap(12.0)
+                .child(heading(
+                    if home {
+                        "الرئيسية"
+                    } else {
+                        "متابعة المشاهدة"
+                    },
+                    theme,
+                ))
+                .child(retry_page(theme))
         }
+        None if watch.error.is_some() && !watch.busy => retry_page(theme),
         None => el(),
     };
     col()
@@ -544,6 +499,14 @@ fn viewer(watch: &Watch, theme: &Kit, width: f32) -> El {
         .gap(14.0)
         .children(entry::feedback(watch, theme))
         .child(page)
+}
+
+fn retry_page(theme: &Kit) -> El {
+    button("أعد المحاولة", theme, |w| {
+        if let Some(destination) = w.destination.clone() {
+            w.load(destination);
+        }
+    })
 }
 
 fn search_form(watch: &Watch, theme: &Kit) -> El {
@@ -581,15 +544,15 @@ fn browse_filters(browse: &Browse, theme: &Kit) -> El {
                 Shelf::Watched => "شاهدتها",
                 Shelf::Unwatched => "لم أشاهدها",
             };
-            let query = browse.query.clone();
+            let selected = shelf == browse.shelf;
+            let browse = browse.clone();
             let press = move |w: &mut Watch| {
                 w.show_results(Browse {
-                    query: query.clone(),
                     shelf,
                     number: 1,
+                    ..browse.clone()
                 })
             };
-            let selected = shelf == browse.shelf;
             let item = if selected {
                 nahhas_ui::primary(name, theme, false, press)
             } else {
@@ -604,101 +567,6 @@ fn browse_filters(browse: &Browse, theme: &Kit) -> El {
     }
     filters
 }
-
-fn work_link(id: Uuid, title: &str, theme: &Kit) -> El {
-    nahhas_ui::quiet(title)
-        .on_press(move |watch: &mut Watch| watch.navigate(Destination::Work(id)))
-        .build(theme)
-        .w_full()
-        .justify_start()
-        .px(14.0)
-        .fill(theme.c.surface_weak)
-        .key(format!("work-{id}"))
-}
-
-fn work_page(watch: &Watch, detail: &WorkDetail, state: &ViewerState, theme: &Kit) -> El {
-    let favorite = state.is_favorite;
-    let work_id = state.work_id;
-    let mut section = surface(theme)
-        .key("work-page")
-        .child(heading(detail.work.title(), theme))
-        .child(
-            button(
-                if favorite {
-                    "إزالة من المفضلة"
-                } else {
-                    "إضافة إلى المفضلة"
-                },
-                theme,
-                move |w| w.change(Change::Favorite(work_id, !favorite)),
-            )
-            .key(if favorite { "unfavorite" } else { "favorite" }),
-        )
-        .children(
-            detail
-                .work
-                .release_year
-                .map(|year| label(year.to_string(), theme)),
-        )
-        .child(label(&detail.summary, theme));
-    if !detail.installments.is_empty() {
-        section = section.child(label("المواسم والإصدارات", theme));
-    }
-    for installment in &detail.installments {
-        let id = installment.id;
-        let selected = watch.installment == Some(id);
-        section = section.child(
-            button(&installment.title, theme, move |w| {
-                w.installment = (!selected).then_some(id);
-                w.episode = None;
-            })
-            .expanded(selected)
-            .key(format!("installment-{id}")),
-        );
-        if selected {
-            section = section.child(label(&installment.summary, theme));
-            let target = Target {
-                work: detail.work.id,
-                installment_id: id,
-                episode_id: None,
-            };
-            if installment.episodes.is_empty() {
-                section = section.child(media(watch, target, theme));
-            }
-            for episode in &installment.episodes {
-                let id = episode.id;
-                let expanded = watch.episode == Some(id);
-                section = section
-                    .child(
-                        button(
-                            &format!("{} · {}", episode.number, episode.title),
-                            theme,
-                            move |w| {
-                                w.episode = (!expanded).then_some(id);
-                            },
-                        )
-                        .expanded(expanded)
-                        .key(format!("episode-{id}")),
-                    )
-                    .children(
-                        expanded.then(|| label(&episode.summary, theme).key("episode-details")),
-                    )
-                    .children(expanded.then(|| {
-                        media(
-                            watch,
-                            Target {
-                                episode_id: Some(id),
-                                ..target
-                            },
-                            theme,
-                        )
-                    }));
-            }
-        }
-    }
-    section
-}
-
 pub fn error_text(error: &CheckError) -> &'static str {
     match error {
         CheckError::Address => "أدخل عنوان HTTPS للخادم. يُسمح بـ HTTP على هذا الجهاز فقط.",

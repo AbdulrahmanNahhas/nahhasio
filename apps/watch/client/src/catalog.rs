@@ -39,15 +39,15 @@ impl Shelf {
         Self::Unwatched,
     ];
 
-    fn filters(self) -> String {
+    fn filter(self) -> Option<(&'static str, &'static str)> {
         let (key, value) = match self {
-            Self::All => return "{}".into(),
+            Self::All => return None,
             Self::Favorites => ("favoriteStates", "favorite"),
             Self::InProgress => ("watchStates", "in-progress"),
             Self::Watched => ("watchStates", "watched"),
             Self::Unwatched => ("watchStates", "unwatched"),
         };
-        serde_json::json!({"facets":[{"key":key,"include":[value]}]}).to_string()
+        Some((key, value))
     }
 }
 
@@ -56,13 +56,58 @@ pub struct Browse {
     pub query: String,
     pub shelf: Shelf,
     pub number: u64,
+    pub entity: Option<EntityFilter>,
+}
+
+impl Browse {
+    fn filters(&self) -> String {
+        let mut facets = Vec::new();
+        if let Some((key, value)) = self.shelf.filter() {
+            facets.push(serde_json::json!({"key": key, "include": [value]}));
+        }
+        if let Some(entity) = &self.entity {
+            facets.push(serde_json::json!({"key": entity.kind.facet(), "include": [entity.id]}));
+        }
+        serde_json::json!({"facets": facets}).to_string()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EntityKind {
+    Person,
+    Studio,
+}
+
+impl EntityKind {
+    pub fn facet(self) -> &'static str {
+        match self {
+            Self::Person => "contributors",
+            Self::Studio => "studios",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Person => "الصنّاع",
+            Self::Studio => "الاستوديوهات",
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct EntityFilter {
+    pub kind: EntityKind,
+    pub id: Uuid,
+    pub name: String,
 }
 
 #[derive(Clone)]
 pub enum Destination {
     Section(Section),
     Admin(Section, u32),
+    Home,
     Viewing,
+    Directory(EntityKind),
     Browse(Browse),
     Search(Browse),
     Work(Uuid),
@@ -73,6 +118,7 @@ pub enum Page {
     Section(Section),
     Admin(Section, crate::settings::admin::Data),
     Home(HomeFeed),
+    Directory(EntityKind, Vec<Entity>),
     Browse(CatalogPage),
     Work(WorkDetail, ViewerState),
     Account(User),
@@ -86,14 +132,33 @@ impl Destination {
                 crate::settings::admin::load(*section, *number, session)
                     .map(|data| Page::Admin(*section, data))
             }
-            Self::Viewing => session.get("/api/v1/catalog/home", &[]).map(Page::Home),
+            Self::Home | Self::Viewing => session.get("/api/v1/catalog/home", &[]).map(Page::Home),
+            Self::Directory(kind) => {
+                let request = session
+                    .request(Method::GET, "/api/v1/catalog/facets")
+                    .header("Prefer", "include=contextual-catalog");
+                let facets: Facets = session.get_json(request)?;
+                let entries = facets
+                    .groups
+                    .into_iter()
+                    .find(|group| group.key == kind.facet())
+                    .map(|group| {
+                        group
+                            .options
+                            .into_iter()
+                            .filter_map(Entity::from_option)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Ok(Page::Directory(*kind, entries))
+            }
             Self::Browse(browse) | Self::Search(browse) => session
                 .get(
                     "/api/v1/catalog/browse",
                     &[
                         ("view", "works"),
                         ("q", &browse.query),
-                        ("filters", &browse.shelf.filters()),
+                        ("filters", &browse.filters()),
                         ("page", &browse.number.to_string()),
                         ("pageSize", &PAGE_SIZE.to_string()),
                     ],
@@ -116,6 +181,47 @@ impl Destination {
             Self::Browse(browse) | Self::Search(browse) => Some(browse),
             _ => None,
         }
+    }
+}
+
+#[derive(Deserialize)]
+struct Facets {
+    groups: Vec<Facet>,
+}
+
+#[derive(Deserialize)]
+struct Facet {
+    key: String,
+    options: Vec<FacetOption>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FacetOption {
+    value: String,
+    label: String,
+    count: u64,
+    description: Option<String>,
+    artwork_id: Option<Uuid>,
+}
+
+pub struct Entity {
+    pub id: Uuid,
+    pub label: String,
+    pub count: u64,
+    pub description: Option<String>,
+    pub artwork_id: Option<Uuid>,
+}
+
+impl Entity {
+    fn from_option(option: FacetOption) -> Option<Self> {
+        Some(Self {
+            id: option.value.parse().ok()?,
+            label: option.label,
+            count: option.count,
+            description: option.description,
+            artwork_id: option.artwork_id,
+        })
     }
 }
 
@@ -229,7 +335,12 @@ pub struct Viewing {
     pub installment_title: String,
     pub episode_id: Option<Uuid>,
     pub episode_number: Option<String>,
+    pub episode_title: Option<String>,
+    pub artwork: Option<Artwork>,
     pub position_seconds: u32,
+    pub duration_seconds: Option<u32>,
+    #[serde(default)]
+    pub is_played: bool,
 }
 
 #[derive(Deserialize)]
@@ -254,6 +365,8 @@ pub struct CatalogPage {
 #[derive(Deserialize)]
 pub struct CatalogEntry {
     pub work: WorkSummary,
+    #[serde(rename = "watchState")]
+    pub watch_state: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -263,6 +376,10 @@ pub struct WorkSummary {
     canonical_title: String,
     title_ar: Option<String>,
     pub release_year: Option<i32>,
+    #[serde(default)]
+    pub summary: String,
+    pub poster: Option<Artwork>,
+    pub banner: Option<Artwork>,
 }
 
 impl WorkSummary {
@@ -278,8 +395,45 @@ impl WorkSummary {
 pub struct WorkDetail {
     #[serde(flatten)]
     pub work: WorkSummary,
-    pub summary: String,
     pub installments: Vec<Installment>,
+    #[serde(default)]
+    pub contributions: Vec<Contribution>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+pub struct Artwork {
+    pub id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Assignment {
+    pub id: Uuid,
+    pub role: String,
+    #[serde(default)]
+    pub is_primary: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Contribution {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: String,
+    pub role_label_ar: Option<String>,
+    pub role_label_en: Option<String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub artwork: Vec<Assignment>,
+}
+
+pub fn assigned_artwork(assignments: &[Assignment], role: &str) -> Option<Uuid> {
+    assignments
+        .iter()
+        .filter(|art| art.role == role)
+        .max_by_key(|art| art.is_primary)
+        .or_else(|| assignments.first())
+        .map(|art| art.id)
 }
 
 #[derive(Deserialize)]
@@ -294,8 +448,12 @@ pub struct Installment {
 pub struct Episode {
     pub id: Uuid,
     pub number: String,
-    pub title: String,
+    pub title: Option<String>,
     pub summary: String,
+    #[serde(rename = "runtimeMinutes")]
+    pub runtime_minutes: Option<u32>,
+    #[serde(default)]
+    pub artwork: Vec<Assignment>,
 }
 
 #[cfg(test)]

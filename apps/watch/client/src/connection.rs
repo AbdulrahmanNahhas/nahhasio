@@ -34,6 +34,7 @@ pub struct ServerInfo {
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    pub artwork_variants: Option<bool>,
     pub stored_media: Option<bool>,
     pub torrent_playback: Option<bool>,
 }
@@ -333,6 +334,29 @@ impl Session {
         decode(success(send(request)?)?, 2 * 1024 * 1024)
     }
 
+    pub fn artwork(&self, id: Uuid, width: Option<u32>, limit: u64) -> Result<Vec<u8>, CheckError> {
+        let mut url = self.server.url(&format!("/api/v1/artwork/{id}"));
+        if let Some(width) = width {
+            url.query_pairs_mut()
+                .append_pair("width", &width.to_string());
+        }
+        let request = self.server.client.get(url).bearer_auth(&self.token);
+        let response = success(send(request)?)?;
+        let mime = response.headers().get(reqwest::header::CONTENT_TYPE);
+        if !mime
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| {
+                matches!(
+                    value,
+                    "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "image/avif"
+                )
+            })
+        {
+            return Err(CheckError::InvalidResponse);
+        }
+        read_limited(response, limit)
+    }
+
     pub fn range(&self, path: &str, size: u64, start: u64, len: usize) -> Option<Vec<u8>> {
         if !(1..=256 * 1024).contains(&len) || start.checked_add(len as u64)? > size {
             return None;
@@ -391,7 +415,10 @@ impl Session {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query.iter().copied());
         }
-        let request = self.server.client.get(url).bearer_auth(&self.token);
+        self.get_json(self.server.client.get(url).bearer_auth(&self.token))
+    }
+
+    pub fn get_json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, CheckError> {
         decode(success(send(request)?)?, 8 * 1024 * 1024)
     }
 

@@ -37,12 +37,16 @@ or `Ctrl+B` docks or hides it.
 Saved-library selection, remembered accounts, and administrative editing and maintenance actions
 still need Compose parity. Browse, Search, work/episode details and playback stay reachable.
 
-After the shell and Settings review, build reusable Watch cards for works, people, studios and
-episodes. Verify them on the real navigation path through **Home and Work Details**, including
-the handoff to playback. Use Compose to inventory screen content, actions and navigation.
-Review the two screens at compact and wide desktop sizes, in Arabic RTL and both themes, with
-keyboard and pointer. Exercise loading, empty and error states and confirm that Back restores
-focus and scroll. Use the disposable viewer for writes and the local catalog for visual review.
+The first content slice adds reusable Watch cards for works, people, studios and episodes.
+Right-click, hold or use the keyboard context menu to preview a card; ordinary activation
+opens the work, filters to an entity's works, or expands episode details. Compare the cards
+with the Kotlin client against the same local catalog before refining individual screens.
+
+Review **Home** and **Work Details** one screen at a time, then Browse and Search. Consider an
+OpenCode-style Ctrl+K search dialog in its own slice. Use Compose to inventory screen content,
+actions and navigation. Review compact and wide Arabic RTL in both themes, with keyboard and
+pointer. Exercise loading, empty and error states and confirm that Back restores focus and
+scroll. Use the disposable viewer for writes and the local catalog for visual review.
 
 `crates/ui` owns theme tokens and reusable primitives such as buttons, fields, tabs, menus,
 dialogs, focus states and feedback. Build on rune-kit and add gallery examples as the two screens

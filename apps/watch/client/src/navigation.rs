@@ -7,7 +7,7 @@ use rune_kit::{
 
 use crate::{
     Watch,
-    catalog::{Browse, Destination},
+    catalog::{Browse, Destination, EntityKind},
 };
 
 const CONTENT_MAX_WIDTH: f32 = 1010.0;
@@ -30,6 +30,15 @@ static PROFILE_ICON: Icon = Icon {
 
 pub fn content_padding(compact: bool) -> f32 {
     if compact { 16.0 } else { 28.0 }
+}
+
+pub fn content_width(width: f32, compact: bool) -> f32 {
+    let frame = if compact {
+        COMPACT_FRAME
+    } else {
+        DESKTOP_FRAME
+    };
+    (width - 2.0 * (frame + content_padding(compact)) - 2.0).clamp(1.0, CONTENT_MAX_WIDTH)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -128,11 +137,14 @@ impl Section {
 
     pub(super) fn destination(self) -> Destination {
         match self {
+            Self::Home => Destination::Home,
             Self::Browse => Destination::Browse(Browse {
                 number: 1,
                 ..Default::default()
             }),
             Self::Viewing => Destination::Viewing,
+            Self::People => Destination::Directory(EntityKind::Person),
+            Self::Studios => Destination::Directory(EntityKind::Studio),
             Self::Profile => Destination::Account,
             section if section.server_setting() => Destination::Admin(section, 1),
             _ => Destination::Section(self),
@@ -160,7 +172,10 @@ impl Section {
 fn section(destination: &Destination) -> Option<Section> {
     match destination {
         Destination::Section(section) | Destination::Admin(section, _) => Some(*section),
+        Destination::Home => Some(Section::Home),
         Destination::Viewing => Some(Section::Viewing),
+        Destination::Directory(EntityKind::Person) => Some(Section::People),
+        Destination::Directory(EntityKind::Studio) => Some(Section::Studios),
         Destination::Browse(_) => Some(Section::Browse),
         Destination::Search(_) => Some(Section::Search),
         Destination::Account => Some(Section::Profile),
@@ -578,7 +593,7 @@ pub fn placeholder(section: Section, watch: &Watch, theme: &Kit) -> El {
     }
     if has_links {
         page = page.child(panel);
-    } else if !matches!(section, Section::Home | Section::Search) {
+    } else if section != Section::Search {
         page = page.child(
             col()
                 .w_full()

@@ -28,6 +28,13 @@ def check(name, actions, expected, *, size="900x880", required=(), absent=(), sc
             events.append({"t": at, "type": "key", "name": value, "ctrl": True, "cmd": True})
         elif kind == "move":
             events.append({"t": at, "type": "move", "key": value})
+        elif kind == "hold":
+            events.append({"t": at, "type": "tap", "key": value, "hold": 0.65})
+            # The next script step must run after the held pointer has lifted.
+            at += 0.65
+            events.append({"t": at, "type": "mark", "name": f"held-{value}"})
+        elif kind == "secondary-click":
+            events.append({"t": at, "type": kind, "key": value})
         elif kind == "focus":
             events.append({"t": at, "focus_key": value})
         elif kind == "scroll":
@@ -97,6 +104,57 @@ catalog = [
 enroll = probe(origin) + [("wait", "server-found"), ("tap", "enroll")]
 tree = check("enroll-sign-in-and-view", enroll + desktop_sign_in + catalog, "رحلة القمر")
 episode = next(node["key"] for node in tree["elements"] if (node.get("key") or "").startswith("episode-"))
+check(
+    "wide-home-cards",
+    sign_in,
+    "أعمال مختارة",
+    required=("home-page", "featured", work),
+    absent=("toolbar", "appearance", "sidebar-titlebar"),
+    scene="arabic-dark",
+)
+check(
+    "wide-work-card-preview",
+    desktop_sign_in + [
+        ("tap", "browse"), ("wait", work), ("secondary-click", work),
+        ("wait", "preview-open"),
+    ],
+    "افتح العمل",
+    required=("card-preview-details", "art-space"),
+    absent=("work-page",),
+    scene="arabic-dark",
+)
+check(
+    "episode-hold-opens-preview-only",
+    desktop_sign_in + catalog + [("hold", episode), ("wait", "preview-open")],
+    "اعرض تفاصيل المشاهدة",
+    required=("work-page", "card-preview-details", "art-space"),
+    absent=("episode-details",),
+    scene="arabic-light",
+)
+entity = "entity-97600000-0000-4000-8000-000000000002"
+check(
+    "compact-person-preview",
+    sign_in + [
+        ("tap", "navigation-toggle"), ("wait", "viewer-nav"),
+        ("tap", "people"), ("wait", entity), ("focus", entity),
+        ("key", "ContextMenu"), ("wait", "preview-open"),
+    ],
+    "ريم سليم",
+    required=("people-page", "card-preview-details", "art-space"),
+    size="360x800",
+    scene="arabic-light",
+)
+studio = "entity-97600000-0000-4000-8000-000000000001"
+check(
+    "studio-card-opens-filtered-works",
+    desktop_sign_in + [
+        ("tap", "studios"), ("wait", studio), ("tap", studio),
+        ("wait", "browse-page"), ("wait", work),
+    ],
+    "استوديو مدار",
+    required=(work, "page-back"),
+    absent=("work-97100000-0000-4000-8000-000000000002",),
+)
 hidden = check("home-sidebar-hidden", desktop_sign_in + [("shortcut", "b")],
                "home-page", absent=("sidebar-peek-panel", "viewer-nav"))
 hover = check("home-sidebar-hover", sign_in + [("move", "sidebar-peek-edge"),
