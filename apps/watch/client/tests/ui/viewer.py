@@ -349,6 +349,57 @@ check(
     absent=("planet-fixture-orbit",),
     size="1320x900",
 )
+planet_detail = desktop_sign_in + [
+    ("tap", "planets"), ("wait", "planet-fixture-orbit"),
+    ("tap", "planet-fixture-orbit"), ("wait", "planet-page"),
+]
+check(
+    "planet-works-visibility",
+    planet_detail + [
+        ("tap", "planet-visibility-trigger"), ("wait", "planet-visibility-option-all"),
+        ("tap", "planet-visibility-option-all"),
+        ("wait", "work-97100000-0000-4000-8000-000000000004"),
+    ],
+    "عالم المدار",
+    required=(work, "planet-back", "planet-sort-trigger"),
+    size="1320x900",
+)
+check(
+    "planet-back",
+    planet_detail + [("tap", "planet-back"), ("wait", "planets-page")],
+    "planet-fixture-orbit",
+)
+calendar = desktop_sign_in + [("tap", "calendar"), ("wait", "calendar-page")]
+check(
+    "calendar-month-and-agenda",
+    calendar + [
+        ("tap", "calendar-month"), ("wait", "calendar-month-grid"),
+        ("tap", "calendar-day-2"), ("advance", 0.4),
+        ("wait", "calendar-day-detail"), ("tap", "calendar-agenda"),
+        ("wait", "calendar-agenda-body"), ("tap", "calendar-year-trigger"),
+        ("wait", "calendar-year-option-2023"), ("tap", "calendar-year-option-2023"),
+        ("advance", 0.4), ("tap", "calendar-kind-trigger"),
+        ("wait", "calendar-kind-option-installments"), ("tap", "calendar-kind-option-installments"),
+        ("wait", "calendar-event-97200000-0000-4000-8000-000000000004"),
+        ("tap", "calendar-event-97200000-0000-4000-8000-000000000004"),
+        ("wait", "work-page"),
+    ],
+    "فيلم رسائل الغابة",
+    size="1320x900",
+    scene="arabic-light",
+)
+check(
+    "compact-calendar-upcoming",
+    sign_in + [
+        ("tap", "navigation-toggle"), ("wait", "viewer-nav"),
+        ("tap", "calendar"), ("wait", "calendar-season-filter"),
+        ("tap", "calendar-upcoming"),
+        ("wait", "calendar-release-97200000-0000-4000-8000-000000000006"),
+    ],
+    "موسم الربيع التجريبي",
+    size="360x800",
+    scene="arabic-dark",
+)
 check(
     "studio-card-opens-filtered-works",
     desktop_sign_in + [
@@ -416,9 +467,13 @@ member_sign_in = [
     (kind, "friend@demo.local" if value == "admin@demo.local" else value)
     for kind, value in sign_in
 ]
+catalog_member_sign_in = [
+    (kind, "resume@demo.local" if value == "admin@demo.local" else value)
+    for kind, value in sign_in
+]
 check(
     "compact-member-navigation",
-    member_sign_in + [
+    catalog_member_sign_in + [
         ("tap", "navigation-toggle"), ("wait", "viewer-nav"),
         ("tap", "watch-nav"), ("wait", "watch-nav-page"),
         ("tap", "open-episodes"), ("wait", "episodes-page"),

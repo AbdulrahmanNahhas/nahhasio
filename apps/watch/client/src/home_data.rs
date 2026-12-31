@@ -64,6 +64,7 @@ pub struct Planet {
     pub slug: String,
     pub name_ar: String,
     pub name_en: Option<String>,
+    pub description: Option<String>,
     pub icon: String,
     pub primary_color: String,
     pub secondary_color: String,

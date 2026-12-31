@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use nahhas_ui::{button, heading, muted};
+use nahhas_ui::{button, heading, label, muted};
 use rune::{Direction, El, Latest, TextEdit, Tx, WakeKey, col, el, row};
 use rune_kit::{
     Badge, ControlSize, Kit, SegmentedControl, Select, SelectOption, SelectState, TextInput,
@@ -11,7 +11,7 @@ use rune_kit::{
 use crate::{
     Watch,
     cards::{self, Card, Display},
-    catalog::{Destination, Entity, EntityKind, EpisodeQuery, EpisodeResults, Page},
+    catalog::{Browse, Destination, Entity, EntityKind, EpisodeQuery, EpisodeResults, Page, Shelf},
     connection::CheckError,
     home_data::Planet,
 };
@@ -316,7 +316,7 @@ pub fn episodes(
     }
     controls.push(
         button("تقويم المكتبة", theme, |watch: &mut Watch| {
-            watch.follow(Destination::Upcoming);
+            watch.follow(Destination::Calendar(Default::default()));
         })
         .key("episodes-calendar"),
     );
@@ -498,6 +498,152 @@ fn visibility<const N: usize>(key: &str, selected: &str, choices: [(&str, &str);
         .current(Some(selected))
         .icon(icon)
         .control_size(ControlSize::Regular)
+}
+
+#[derive(Default)]
+pub struct PlanetMenus {
+    sort: SelectState,
+    shelf: SelectState,
+    privacy: SelectState,
+}
+
+pub fn planet_header(
+    watch: &Watch,
+    planet: &Planet,
+    browse: &Browse,
+    total: u64,
+    width: f32,
+    theme: &Kit,
+    overlays: &mut Vec<El>,
+) -> El {
+    const SORTS: [(&str, &str); 4] = [
+        ("year-desc", "الأحدث إصدارًا"),
+        ("year-asc", "الأقدم إصدارًا"),
+        ("score-desc", "الأعلى تقييمًا"),
+        ("title", "حسب العنوان"),
+    ];
+    let sort = browse.clone();
+    let sort = Select::options("planet-sort", options(SORTS))
+        .label("ترتيب الأعمال")
+        .control_size(ControlSize::Regular)
+        .current(Some(sort.sort.unwrap_or("year-desc")))
+        .open_state(&watch.planet_menus.sort, |w: &mut Watch| {
+            &mut w.planet_menus.sort
+        })
+        .on_choose(move |w: &mut Watch, value, _| {
+            if let Some(&(sort_id, _)) = SORTS.iter().find(|(id, _)| *id == value) {
+                w.show_results(Browse {
+                    sort: Some(sort_id),
+                    number: 1,
+                    ..sort.clone()
+                });
+            }
+        })
+        .build(theme, overlays);
+    let filters = browse.clone();
+    let shelf = Select::options(
+        "planet-shelf",
+        Shelf::ALL.map(|shelf| SelectOption::new(shelf.key(), shelf.label())),
+    )
+    .label("حالة المشاهدة")
+    .control_size(ControlSize::Regular)
+    .current(Some(filters.shelf.key()))
+    .open_state(&watch.planet_menus.shelf, |w: &mut Watch| {
+        &mut w.planet_menus.shelf
+    })
+    .on_choose(move |w: &mut Watch, value, _| {
+        if let Some(shelf) = Shelf::ALL.into_iter().find(|shelf| shelf.key() == value) {
+            w.show_results(Browse {
+                shelf,
+                number: 1,
+                ..filters.clone()
+            });
+        }
+    })
+    .build(theme, overlays);
+    let privacy = watch
+        .session
+        .as_ref()
+        .is_some_and(|s| s.user.is_admin)
+        .then(|| {
+            let filters = browse.clone();
+            visibility(
+                "planet-visibility",
+                if filters.include_hidden {
+                    "all"
+                } else {
+                    "public"
+                },
+                [("public", "الأعمال الظاهرة"), ("all", "تشمل المخفية")],
+            )
+            .open_state(&watch.planet_menus.privacy, |w: &mut Watch| {
+                &mut w.planet_menus.privacy
+            })
+            .on_choose(move |w: &mut Watch, value, _| {
+                w.show_results(Browse {
+                    include_hidden: value == "all",
+                    number: 1,
+                    ..filters.clone()
+                });
+            })
+            .build(theme, overlays)
+        });
+    col()
+        .w_full()
+        .gap(16.0)
+        .child(
+            row().child(
+                button(
+                    "العودة إلى الكواكب",
+                    theme,
+                    |w: &mut Watch| {
+                        if matches!(w.history.last(), Some(Destination::Planets)) {
+                            w.back();
+                        } else {
+                            w.navigate(Destination::Planets);
+                        }
+                    },
+                )
+                .key("planet-back"),
+            ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(16.0)
+                .center_y()
+                .child(cards::planet_emblem(
+                    watch,
+                    planet,
+                    if width < 480.0 { 84.0 } else { 126.0 },
+                    theme,
+                ))
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(3.0)
+                        .child(heading(&planet.name_ar, theme))
+                        .children(
+                            planet
+                                .description
+                                .as_deref()
+                                .filter(|value| !value.trim().is_empty())
+                                .map(|value| muted(value, theme)),
+                        )
+                        .child(muted(format!("{} عمل في المكتبة", planet.count), theme)),
+                ),
+        )
+        .child(el().w_full().h(1.0).fill(theme.c.border_muted))
+        .child(toolbar(
+            [
+                label("الأعمال", theme)
+                    .font(theme.ty.body_medium)
+                    .role("heading"),
+                muted(format!("{total} عمل"), theme),
+            ],
+            [sort, shelf].into_iter().chain(privacy),
+        ))
 }
 
 fn language_label(language: &str) -> &str {

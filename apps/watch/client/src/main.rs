@@ -1,4 +1,5 @@
 mod artwork;
+mod calendar;
 mod cards;
 mod catalog;
 mod catalog_view;
@@ -59,6 +60,8 @@ struct Watch {
     episode_search: TextEdit,
     episode_feed: discovery::EpisodeFeed,
     planet_search: TextEdit,
+    planet_menus: discovery::PlanetMenus,
+    calendar_menus: calendar::Menus,
     connection_options: bool,
     editing_server: bool,
     address: TextEdit,
@@ -413,6 +416,8 @@ impl Watch {
                 .map(|browse| browse.preset.clone())
                 .unwrap_or_default(),
             number: 1,
+            sort: filters.and_then(|browse| browse.sort),
+            include_hidden: filters.is_some_and(|browse| browse.include_hidden),
         });
         if matches!(self.destination, Some(Destination::Browse(_))) {
             self.follow(results);
@@ -477,6 +482,8 @@ impl Watch {
         }
         self.card_preview.close();
         self.directories.close_menus();
+        self.planet_menus = discovery::PlanetMenus::default();
+        self.calendar_menus = calendar::Menus::default();
         self.episode_feed.clear();
         if let Destination::Episodes(query) = &destination
             && self.episode_search.text != query.text

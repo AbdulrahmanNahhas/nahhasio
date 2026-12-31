@@ -419,6 +419,9 @@ fn viewer(
             }
         }
         Some(Page::Home(home)) => catalog_view::home(watch, home, card_width, theme),
+        Some(Page::Calendar(releases)) => {
+            crate::calendar::view(watch, releases, card_width, theme, overlays)
+        }
         Some(Page::Episodes(episodes)) => {
             crate::discovery::episodes(watch, episodes, card_width, theme, overlays)
         }
@@ -442,42 +445,67 @@ fn viewer(
                 match &browse.preset {
                     BrowsePreset::RecentReleases => "صدر حديثًا",
                     BrowsePreset::Picks => "مختارات المكتبة",
-                    BrowsePreset::Planet(_, title) => title,
+                    BrowsePreset::Planet(planet) => &planet.name_ar,
                     BrowsePreset::Works => Section::Browse.title(),
                 }
             };
+            let planet = match &browse.preset {
+                BrowsePreset::Planet(planet) if !searching => Some(planet),
+                _ => None,
+            };
+            let header = if let Some(planet) = planet {
+                crate::discovery::planet_header(
+                    watch, planet, browse, page.total, card_width, theme, overlays,
+                )
+            } else {
+                col()
+                    .gap(12.0)
+                    .child(heading(title, theme).key(if searching {
+                        "search-results"
+                    } else {
+                        "browse-heading"
+                    }))
+                    .child(search_form(watch, theme))
+                    .child(browse_filters(browse, theme))
+                    .child(label(format!("عدد الأعمال: {}", page.total), theme))
+            };
+            let grid = if planet.is_some() {
+                cards::grid_with(
+                    page.items.iter().map(Card::release),
+                    (((card_width + 12.0) / 206.0) as usize)
+                        .clamp(if card_width < 280.0 { 1 } else { 2 }, 5),
+                    card_width,
+                    cards::Display::default(),
+                    watch,
+                    theme,
+                )
+            } else {
+                cards::grid(
+                    page.items.iter().map(Card::release),
+                    Kind::Work,
+                    watch,
+                    card_width,
+                    theme,
+                )
+            };
             let section = col()
                 .w_full()
-                .gap(12.0)
-                .child(heading(title, theme).key(if searching {
-                    "search-results"
-                } else {
-                    "browse-heading"
-                }))
-                .child(search_form(watch, theme))
-                .child(browse_filters(browse, theme))
-                .child(label(format!("عدد الأعمال: {}", page.total), theme))
+                .gap(18.0)
+                .child(header)
                 .children(
                     page.items
                         .is_empty()
                         .then(|| nahhas_ui::muted("لا توجد أعمال مطابقة.", theme)),
                 )
-                .child(
-                    cards::grid(
-                        page.items.iter().map(Card::release),
-                        Kind::Work,
-                        watch,
-                        card_width,
-                        theme,
-                    )
-                    .key(format!("catalog-results-{}", browse.shelf.key())),
-                );
+                .child(grid.key(format!("catalog-results-{}", browse.shelf.key())));
             let previous = browse.clone();
             let next = browse.clone();
             let number = page.page;
             section
                 .key(if searching {
                     "search-page"
+                } else if planet.is_some() {
+                    "planet-page"
                 } else {
                     "browse-page"
                 })
@@ -518,7 +546,7 @@ fn viewer(
                     Destination::Home
                         | Destination::Viewing
                         | Destination::Episodes(_)
-                        | Destination::Upcoming
+                        | Destination::Calendar(_)
                         | Destination::Planets
                         | Destination::Awards
                 )
@@ -527,7 +555,7 @@ fn viewer(
             let (key, title) = match watch.destination {
                 Some(Destination::Home) => ("home-page", "الرئيسية"),
                 Some(Destination::Episodes(_)) => ("episodes-error", "الحلقات"),
-                Some(Destination::Upcoming) => ("calendar-page", "تقويم المكتبة"),
+                Some(Destination::Calendar(_)) => ("calendar-page", "تقويم المكتبة"),
                 Some(Destination::Planets) => ("planets-page", "الكواكب"),
                 Some(Destination::Awards) => ("awards-page", "الجوائز"),
                 _ => ("viewing-page", "متابعة المشاهدة"),
@@ -544,7 +572,7 @@ fn viewer(
     let retaining_catalog = watch.pending_destination.is_some()
         && matches!(
             watch.destination,
-            Some(Destination::Home | Destination::Episodes(_))
+            Some(Destination::Home | Destination::Episodes(_) | Destination::Calendar(_))
         )
         && watch.page.is_some();
     col()
@@ -594,13 +622,7 @@ fn browse_filters(browse: &Browse, theme: &Kit) -> El {
     for chunk in Shelf::ALL.chunks(3) {
         let mut line = row().gap(6.0);
         for &shelf in chunk {
-            let name = match shelf {
-                Shelf::All => "الكل",
-                Shelf::Favorites => "المفضلة",
-                Shelf::InProgress => "قيد المشاهدة",
-                Shelf::Watched => "شاهدتها",
-                Shelf::Unwatched => "لم أشاهدها",
-            };
+            let name = shelf.label();
             let selected = shelf == browse.shelf;
             let browse = browse.clone();
             let press = move |w: &mut Watch| {

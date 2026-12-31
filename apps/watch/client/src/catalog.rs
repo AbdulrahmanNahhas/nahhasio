@@ -22,6 +22,16 @@ pub enum Shelf {
 }
 
 impl Shelf {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "الكل",
+            Self::Favorites => "المفضلة",
+            Self::InProgress => "قيد المشاهدة",
+            Self::Watched => "شاهدتها",
+            Self::Unwatched => "لم أشاهدها",
+        }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::All => "all",
@@ -59,6 +69,8 @@ pub struct Browse {
     pub number: u64,
     pub entity: Option<EntityFilter>,
     pub preset: BrowsePreset,
+    pub sort: Option<&'static str>,
+    pub include_hidden: bool,
 }
 
 #[derive(Clone, Default)]
@@ -67,7 +79,7 @@ pub enum BrowsePreset {
     Works,
     RecentReleases,
     Picks,
-    Planet(String, String),
+    Planet(Box<home_data::Planet>),
 }
 
 impl Browse {
@@ -83,8 +95,8 @@ impl Browse {
             BrowsePreset::RecentReleases | BrowsePreset::Picks => {
                 facets.push(serde_json::json!({"key": "releaseStates", "include": ["released"]}));
             }
-            BrowsePreset::Planet(slug, _) => {
-                facets.push(serde_json::json!({"key": "planets", "include": [slug]}));
+            BrowsePreset::Planet(planet) => {
+                facets.push(serde_json::json!({"key": "planets", "include": [planet.slug]}));
             }
             BrowsePreset::Works => {}
         }
@@ -95,6 +107,7 @@ impl Browse {
         let (view, sort) = match &self.preset {
             BrowsePreset::RecentReleases => ("installments", "latest-released-desc"),
             BrowsePreset::Picks => ("works", "score-desc"),
+            BrowsePreset::Planet(_) => ("works", self.sort.unwrap_or("year-desc")),
             _ => ("works", "year-desc"),
         };
         session.get(
@@ -104,10 +117,11 @@ impl Browse {
                 ("sort", sort),
                 (
                     "privacy",
-                    if self
-                        .entity
-                        .as_ref()
-                        .is_some_and(|entity| entity.include_hidden)
+                    if self.include_hidden
+                        || self
+                            .entity
+                            .as_ref()
+                            .is_some_and(|entity| entity.include_hidden)
                     {
                         "all"
                     } else {
@@ -238,7 +252,7 @@ pub enum Destination {
     Home,
     Viewing,
     Episodes(EpisodeQuery),
-    Upcoming,
+    Calendar(crate::calendar::Query),
     Planets,
     Awards,
     Directory(EntityKind, bool),
@@ -252,6 +266,7 @@ pub enum Page {
     Section(Section),
     Admin(Section, crate::settings::admin::Data),
     Home(HomeFeed),
+    Calendar(crate::calendar::Releases),
     Episodes(EpisodeResults),
     Directory(EntityKind, Vec<Entity>),
     Planets(Vec<home_data::Planet>),
@@ -269,13 +284,14 @@ impl Destination {
                 crate::settings::admin::load(*section, *number, session)
                     .map(|data| Page::Admin(*section, data))
             }
-            Self::Home | Self::Viewing | Self::Upcoming => session
+            Self::Home | Self::Viewing => session
                 .get_json(
                     session
                         .request(Method::GET, "/api/v1/catalog/home")
                         .header("Prefer", "include=watch-actions"),
                 )
                 .map(Page::Home),
+            Self::Calendar(query) => query.load(session).map(Page::Calendar),
             Self::Episodes(query) => query.load(session).map(Page::Episodes),
             Self::Planets => home_data::planets(session).map(Page::Planets),
             Self::Awards => home_data::winners(session).map(Page::Awards),
@@ -308,8 +324,10 @@ impl Destination {
     pub fn wide_catalog(&self) -> bool {
         matches!(
             self,
-            Self::Episodes(_) | Self::Directory(..) | Self::Planets
-        )
+            Self::Episodes(_) | Self::Directory(..) | Self::Planets | Self::Calendar(_)
+        ) || self
+            .results()
+            .is_some_and(|browse| matches!(browse.preset, BrowsePreset::Planet(_)))
     }
 }
 

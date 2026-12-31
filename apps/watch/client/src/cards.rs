@@ -131,7 +131,7 @@ impl Action {
                 ..Browse::default()
             })),
             Self::Planet(planet) => watch.follow(Destination::Browse(Browse {
-                preset: BrowsePreset::Planet(planet.slug.clone(), planet.name_ar.clone()),
+                preset: BrowsePreset::Planet(Box::new(planet.as_ref().clone())),
                 number: 1,
                 ..Browse::default()
             })),
@@ -274,6 +274,21 @@ impl Card {
                 .collect::<Vec<_>>()
                 .join(" · ");
         }
+        card
+    }
+
+    pub fn calendar(work: &WorkSummary, entry: &crate::calendar::Release) -> Self {
+        let mut card = Self::work(work, None);
+        card.key = format!("calendar-release-{}", entry.id);
+        card.action = Action::Work(work.id, Some(entry.installment_id));
+        card.art = entry.poster.map(|art| art.id).or(card.art);
+        card.score = entry
+            .installment
+            .as_ref()
+            .and_then(|part| part.score.as_ref())
+            .and_then(|score| score.points())
+            .or(card.score);
+        card.caption = entry.caption();
         card
     }
 
@@ -960,6 +975,19 @@ pub fn strip(key: &str, gutter: f32, tiles: Vec<El>) -> El {
 
 pub fn work_art(watch: &Watch, work: &WorkSummary, width: f32, theme: &Kit) -> El {
     Card::work(work, None).face(watch, width, false, Display::default(), theme)
+}
+
+pub fn planet_emblem(watch: &Watch, planet: &Planet, size: f32, theme: &Kit) -> El {
+    Card::planet(planet).face(
+        watch,
+        size,
+        true,
+        Display {
+            aspect_ratio: Some(1.0),
+            ..Default::default()
+        },
+        theme,
+    )
 }
 
 #[derive(Default)]

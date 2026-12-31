@@ -65,25 +65,19 @@ pub fn home(watch: &Watch, feed: &HomeFeed, width: f32, theme: &Kit) -> El {
             .pb(30.0),
     };
 
-    match watch.destination {
-        Some(Destination::Viewing) => {
-            strips.add(
-                "resume",
-                "تابع مشاهدتك",
-                None,
-                None,
-                episode_width,
-                episode_tiles("resume", &continuing),
-            );
-            return col()
-                .key("viewing-page")
-                .w_full()
-                .child(strips.or_empty(continuing.is_empty(), theme));
-        }
-        Some(Destination::Upcoming) => {
-            return upcoming_page(watch, &feed.upcoming, width, theme);
-        }
-        _ => {}
+    if matches!(watch.destination, Some(Destination::Viewing)) {
+        strips.add(
+            "resume",
+            "تابع مشاهدتك",
+            None,
+            None,
+            episode_width,
+            episode_tiles("resume", &continuing),
+        );
+        return col()
+            .key("viewing-page")
+            .w_full()
+            .child(strips.or_empty(continuing.is_empty(), theme));
     }
 
     let mut page = col().key("home-page").w_full().gap(24.0);
@@ -175,7 +169,7 @@ pub fn home(watch: &Watch, feed: &HomeFeed, width: f32, theme: &Kit) -> El {
     strips.add(
         "upcoming",
         "قريبًا",
-        Some(Destination::Upcoming),
+        Some(Destination::Calendar(crate::calendar::Query::upcoming())),
         None,
         episode_width,
         feed.upcoming
@@ -237,7 +231,7 @@ pub fn home(watch: &Watch, feed: &HomeFeed, width: f32, theme: &Kit) -> El {
                 button(
                     "تصفّح مواعيد الحلقات وإصدارات المكتبة",
                     theme,
-                    |watch: &mut Watch| watch.follow(Destination::Upcoming),
+                    |watch: &mut Watch| watch.follow(Destination::Calendar(Default::default())),
                 )
                 .key("home-calendar"),
             ),
@@ -396,24 +390,6 @@ fn upcoming_tile(watch: &Watch, item: &Upcoming, width: f32, theme: &Kit) -> El 
             watch.follow(Destination::Work(work));
             watch.installment = Some(installment);
         })
-}
-
-fn upcoming_page(watch: &Watch, items: &[Upcoming], width: f32, theme: &Kit) -> El {
-    col()
-        .key("calendar-page")
-        .w_full()
-        .gap(12.0)
-        .child(heading("تقويم المكتبة", theme))
-        .children(
-            items
-                .iter()
-                .map(|item| upcoming_tile(watch, item, width.min(420.0), theme)),
-        )
-        .children(
-            items
-                .is_empty()
-                .then(|| muted("لا توجد إصدارات قادمة.", theme)),
-        )
 }
 
 pub fn winners(watch: &Watch, entries: &[Winner], width: f32, theme: &Kit) -> El {

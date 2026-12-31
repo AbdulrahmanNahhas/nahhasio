@@ -163,7 +163,7 @@ impl Section {
             }),
             Self::Viewing => Destination::Viewing,
             Self::Episodes => Destination::Episodes(Default::default()),
-            Self::Calendar => Destination::Upcoming,
+            Self::Calendar => Destination::Calendar(Default::default()),
             Self::Planets => Destination::Planets,
             Self::Awards => Destination::Awards,
             Self::People => Destination::Directory(EntityKind::Person, false),
@@ -198,11 +198,16 @@ fn section(destination: &Destination) -> Option<Section> {
         Destination::Home => Some(Section::Home),
         Destination::Viewing => Some(Section::Viewing),
         Destination::Episodes(_) => Some(Section::Episodes),
-        Destination::Upcoming => Some(Section::Calendar),
+        Destination::Calendar(_) => Some(Section::Calendar),
         Destination::Planets => Some(Section::Planets),
         Destination::Awards => Some(Section::Awards),
         Destination::Directory(EntityKind::Person, _) => Some(Section::People),
         Destination::Directory(EntityKind::Studio, _) => Some(Section::Studios),
+        Destination::Browse(browse)
+            if matches!(browse.preset, crate::catalog::BrowsePreset::Planet(_)) =>
+        {
+            Some(Section::Planets)
+        }
         Destination::Browse(_) => Some(Section::Browse),
         Destination::Search(_) => Some(Section::Search),
         Destination::Account => Some(Section::Profile),
@@ -505,6 +510,11 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
     }
     let viewport_key = match &watch.destination {
         Some(Destination::Work(id)) => format!("page-viewport-work-{id}"),
+        Some(Destination::Browse(browse))
+            if let crate::catalog::BrowsePreset::Planet(planet) = &browse.preset =>
+        {
+            format!("page-viewport-planet-{}", planet.slug)
+        }
         Some(destination) => {
             let key = section(destination).map_or("none", |section| section.display().0);
             format!("page-viewport-{key}")
