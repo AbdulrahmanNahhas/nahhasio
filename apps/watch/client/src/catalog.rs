@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::{
     connection::{CheckError, Session, User},
+    home_data,
     navigation::Section,
     sources::Target,
 };
@@ -57,6 +58,16 @@ pub struct Browse {
     pub shelf: Shelf,
     pub number: u64,
     pub entity: Option<EntityFilter>,
+    pub preset: BrowsePreset,
+}
+
+#[derive(Clone, Default)]
+pub enum BrowsePreset {
+    #[default]
+    Works,
+    RecentReleases,
+    Picks,
+    Planet(String, String),
 }
 
 impl Browse {
@@ -68,7 +79,47 @@ impl Browse {
         if let Some(entity) = &self.entity {
             facets.push(serde_json::json!({"key": entity.kind.facet(), "include": [entity.id]}));
         }
+        match &self.preset {
+            BrowsePreset::RecentReleases | BrowsePreset::Picks => {
+                facets.push(serde_json::json!({"key": "releaseStates", "include": ["released"]}));
+            }
+            BrowsePreset::Planet(slug, _) => {
+                facets.push(serde_json::json!({"key": "planets", "include": [slug]}));
+            }
+            BrowsePreset::Works => {}
+        }
         serde_json::json!({"facets": facets}).to_string()
+    }
+
+    pub fn load(&self, session: &Session, size: u64) -> Result<CatalogPage, CheckError> {
+        let (view, sort) = match &self.preset {
+            BrowsePreset::RecentReleases => ("installments", "latest-released-desc"),
+            BrowsePreset::Picks => ("works", "score-desc"),
+            _ => ("works", "year-desc"),
+        };
+        session.get(
+            "/api/v1/catalog/browse",
+            &[
+                ("view", view),
+                ("sort", sort),
+                (
+                    "privacy",
+                    if self
+                        .entity
+                        .as_ref()
+                        .is_some_and(|entity| entity.include_hidden)
+                    {
+                        "all"
+                    } else {
+                        "public"
+                    },
+                ),
+                ("q", &self.query),
+                ("filters", &self.filters()),
+                ("page", &self.number.to_string()),
+                ("pageSize", &size.to_string()),
+            ],
+        )
     }
 }
 
@@ -99,6 +150,85 @@ pub struct EntityFilter {
     pub kind: EntityKind,
     pub id: Uuid,
     pub name: String,
+    pub include_hidden: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EpisodeQuery {
+    pub text: String,
+    pub kind: &'static str,
+    pub watch: &'static str,
+    pub visibility: &'static str,
+    pub page: u64,
+}
+
+impl Default for EpisodeQuery {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            kind: "episodes",
+            watch: "all",
+            visibility: "public",
+            page: 1,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpisodeResults {
+    pub items: Vec<Viewing>,
+    pub total: u64,
+    pub page: u64,
+    pub page_size: u64,
+}
+
+impl EpisodeResults {
+    pub fn has_more(&self) -> bool {
+        self.page < 100_000 && self.page * self.page_size < self.total
+    }
+
+    pub fn append(&mut self, batch: Self) {
+        let mut ids = self
+            .items
+            .iter()
+            .map(Viewing::id)
+            .collect::<std::collections::HashSet<_>>();
+        self.page = batch.page;
+        // An empty batch ends this feed even if a concurrent catalog edit made the total stale.
+        self.total = if batch.items.is_empty() {
+            self.items.len() as u64
+        } else {
+            batch.total
+        };
+        self.items
+            .extend(batch.items.into_iter().filter(|item| ids.insert(item.id())));
+    }
+}
+
+impl EpisodeQuery {
+    pub fn load(&self, session: &Session) -> Result<EpisodeResults, CheckError> {
+        let results: EpisodeResults = session.get_json(
+            session
+                .request_with_query(
+                    Method::GET,
+                    "/api/v1/catalog/episodes",
+                    &[
+                        ("q", self.text.as_str()),
+                        ("kind", self.kind),
+                        ("watchState", self.watch),
+                        ("visibility", self.visibility),
+                        ("page", &self.page.to_string()),
+                        ("pageSize", "36"),
+                    ],
+                )
+                .header("Prefer", "include=watch-actions"),
+        )?;
+        if results.page != self.page || results.page_size != 36 || results.items.len() > 36 {
+            return Err(CheckError::InvalidResponse);
+        }
+        Ok(results)
+    }
 }
 
 #[derive(Clone)]
@@ -107,7 +237,11 @@ pub enum Destination {
     Admin(Section, u32),
     Home,
     Viewing,
-    Directory(EntityKind),
+    Episodes(EpisodeQuery),
+    Upcoming,
+    Planets,
+    Awards,
+    Directory(EntityKind, bool),
     Browse(Browse),
     Search(Browse),
     Work(Uuid),
@@ -118,7 +252,10 @@ pub enum Page {
     Section(Section),
     Admin(Section, crate::settings::admin::Data),
     Home(HomeFeed),
+    Episodes(EpisodeResults),
     Directory(EntityKind, Vec<Entity>),
+    Planets(Vec<home_data::Planet>),
+    Awards(Vec<home_data::Winner>),
     Browse(CatalogPage),
     Work(WorkDetail, ViewerState),
     Account(User),
@@ -132,38 +269,23 @@ impl Destination {
                 crate::settings::admin::load(*section, *number, session)
                     .map(|data| Page::Admin(*section, data))
             }
-            Self::Home | Self::Viewing => session.get("/api/v1/catalog/home", &[]).map(Page::Home),
-            Self::Directory(kind) => {
-                let request = session
-                    .request(Method::GET, "/api/v1/catalog/facets")
-                    .header("Prefer", "include=contextual-catalog");
-                let facets: Facets = session.get_json(request)?;
-                let entries = facets
-                    .groups
-                    .into_iter()
-                    .find(|group| group.key == kind.facet())
-                    .map(|group| {
-                        group
-                            .options
-                            .into_iter()
-                            .filter_map(Entity::from_option)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                Ok(Page::Directory(*kind, entries))
-            }
-            Self::Browse(browse) | Self::Search(browse) => session
-                .get(
-                    "/api/v1/catalog/browse",
-                    &[
-                        ("view", "works"),
-                        ("q", &browse.query),
-                        ("filters", &browse.filters()),
-                        ("page", &browse.number.to_string()),
-                        ("pageSize", &PAGE_SIZE.to_string()),
-                    ],
+            Self::Home | Self::Viewing | Self::Upcoming => session
+                .get_json(
+                    session
+                        .request(Method::GET, "/api/v1/catalog/home")
+                        .header("Prefer", "include=watch-actions"),
                 )
-                .map(Page::Browse),
+                .map(Page::Home),
+            Self::Episodes(query) => query.load(session).map(Page::Episodes),
+            Self::Planets => home_data::planets(session).map(Page::Planets),
+            Self::Awards => home_data::winners(session).map(Page::Awards),
+            Self::Directory(kind, include_hidden) => Ok(Page::Directory(
+                *kind,
+                Facets::load_with_privacy(session, *include_hidden)?.entries(*kind),
+            )),
+            Self::Browse(browse) | Self::Search(browse) => {
+                browse.load(session, PAGE_SIZE).map(Page::Browse)
+            }
             Self::Work(id) => {
                 let detail: WorkDetail = session.get(&format!("/api/v1/works/{id}"), &[])?;
                 let state: ViewerState = session.get(&format!("/api/v1/works/{id}/state"), &[])?;
@@ -182,11 +304,49 @@ impl Destination {
             _ => None,
         }
     }
+
+    pub fn wide_catalog(&self) -> bool {
+        matches!(
+            self,
+            Self::Episodes(_) | Self::Directory(..) | Self::Planets
+        )
+    }
 }
 
 #[derive(Deserialize)]
-struct Facets {
+pub struct Facets {
     groups: Vec<Facet>,
+}
+
+impl Facets {
+    pub fn load(session: &Session) -> Result<Self, CheckError> {
+        Self::load_with_privacy(session, false)
+    }
+
+    fn load_with_privacy(session: &Session, include_hidden: bool) -> Result<Self, CheckError> {
+        session.get_json(
+            session
+                .request_with_query(
+                    Method::GET,
+                    "/api/v1/catalog/facets",
+                    &[("privacy", if include_hidden { "all" } else { "public" })],
+                )
+                .header("Prefer", "include=contextual-catalog"),
+        )
+    }
+
+    pub fn entries(&mut self, kind: EntityKind) -> Vec<Entity> {
+        self.groups
+            .iter_mut()
+            .find(|group| group.key == kind.facet())
+            .map(|group| {
+                std::mem::take(&mut group.options)
+                    .into_iter()
+                    .filter_map(Entity::from_option)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Deserialize)]
@@ -201,16 +361,31 @@ struct FacetOption {
     value: String,
     label: String,
     count: u64,
-    description: Option<String>,
     artwork_id: Option<Uuid>,
+    #[serde(default)]
+    search_terms: Vec<String>,
+    #[serde(default)]
+    roles: Vec<EntityRole>,
+    #[serde(default)]
+    languages: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct EntityRole {
+    pub value: String,
+    pub label: String,
+    #[serde(default)]
+    pub languages: Vec<String>,
 }
 
 pub struct Entity {
     pub id: Uuid,
     pub label: String,
     pub count: u64,
-    pub description: Option<String>,
     pub artwork_id: Option<Uuid>,
+    pub search_terms: Vec<String>,
+    pub roles: Vec<EntityRole>,
+    pub languages: Vec<String>,
 }
 
 impl Entity {
@@ -219,8 +394,10 @@ impl Entity {
             id: option.value.parse().ok()?,
             label: option.label,
             count: option.count,
-            description: option.description,
             artwork_id: option.artwork_id,
+            search_terms: option.search_terms,
+            roles: option.roles,
+            languages: option.languages,
         })
     }
 }
@@ -325,6 +502,12 @@ pub struct HomeFeed {
     pub following_episodes: Vec<Viewing>,
     #[serde(default)]
     pub recent_episodes: Vec<Viewing>,
+    pub recommendations: Option<Recommendations>,
+}
+
+#[derive(Deserialize)]
+pub struct Recommendations {
+    pub items: Vec<WorkSummary>,
 }
 
 #[derive(Deserialize)]
@@ -337,10 +520,33 @@ pub struct Viewing {
     pub episode_number: Option<String>,
     pub episode_title: Option<String>,
     pub artwork: Option<Artwork>,
+    pub release_date: Option<String>,
     pub position_seconds: u32,
     pub duration_seconds: Option<u32>,
     #[serde(default)]
     pub is_played: bool,
+    pub has_linked_file: Option<bool>,
+    pub is_released: Option<bool>,
+}
+
+impl Viewing {
+    pub fn id(&self) -> Uuid {
+        self.episode_id.unwrap_or(self.installment_id)
+    }
+
+    pub fn target(&self) -> Target {
+        Target {
+            work: self.work.id,
+            installment_id: self.installment_id,
+            episode_id: self.episode_id,
+        }
+    }
+
+    pub fn can_play(&self) -> bool {
+        self.is_released != Some(false)
+            && (self.has_linked_file != Some(false)
+                || self.work.playback_policy.as_deref() != Some("files-only"))
+    }
 }
 
 #[derive(Deserialize)]
@@ -351,6 +557,13 @@ pub struct Upcoming {
     pub work_title: String,
     pub work_title_ar: Option<String>,
     pub title: String,
+    pub kind: Option<String>,
+    pub release_date: Option<String>,
+    pub runtime_minutes: Option<u32>,
+    pub episode_count: Option<u32>,
+    pub poster: Option<Artwork>,
+    pub banner: Option<Artwork>,
+    pub score: Option<Score>,
 }
 
 #[derive(Deserialize)]
@@ -367,6 +580,7 @@ pub struct CatalogEntry {
     pub work: WorkSummary,
     #[serde(rename = "watchState")]
     pub watch_state: Option<String>,
+    pub installment: Option<Upcoming>,
 }
 
 #[derive(Deserialize)]
@@ -380,6 +594,24 @@ pub struct WorkSummary {
     pub summary: String,
     pub poster: Option<Artwork>,
     pub banner: Option<Artwork>,
+    pub logo: Option<Artwork>,
+    pub score: Option<Score>,
+    pub format: Option<String>,
+    pub age: Option<String>,
+    pub playback_policy: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Score {
+    pub rating: Option<f32>,
+}
+
+impl Score {
+    pub fn points(&self) -> Option<u8> {
+        self.rating
+            .filter(|value| (0.0..=10.0).contains(value))
+            .map(|value| (value * 10.0).round() as u8)
+    }
 }
 
 impl WorkSummary {
@@ -422,7 +654,6 @@ pub struct Contribution {
     pub kind: String,
     pub role_label_ar: Option<String>,
     pub role_label_en: Option<String>,
-    pub description: Option<String>,
     #[serde(default)]
     pub artwork: Vec<Assignment>,
 }

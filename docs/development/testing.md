@@ -65,6 +65,13 @@ server switching. Card coverage includes Home artwork, work previews by right-cl
 previews by hold, person previews from the keyboard, and studio-filtered Browse. Set
 `NAHHAS_RUNE_VIEWER_CAPTURES` to an existing private directory to retain
 screenshots and trees. This test does not require a desktop session or the Compose profile.
+The Home captures also cover the inset page frame, negotiated catalog shelves, the floating
+right-edge sidebar, and synthetic keyboard and magnify events. The hero fixture uses a
+1280 px banner response to catch source-dimension regressions. The episode preview test
+checks Up/Down navigation through the action menu.
+The discovery journeys check episode kind, live search and scroll-triggered loading, opening
+Episodes from Home, Arabic names matched by a Latin alias, role selection, studio shape,
+administrator visibility, and planet search.
 
 For native playback in a separate Weston session:
 

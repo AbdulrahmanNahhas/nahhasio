@@ -32,8 +32,9 @@ and form controls with `rune-theme-opencode`. Settings includes administrator-on
 for server health, maintenance, accounts, restrictions, devices, providers and torrent add-ons.
 The signed-in shell shows navigation controls only when needed and uses Rune Kit's bottom
 `Sheet` for its compact menu. Page headings and Settings own the page title and appearance.
-On desktop, hovering the right edge reveals the sidebar over the inset page. The menu button
-or `Ctrl+B` docks or hides it.
+On desktop, hovering the right edge reveals the sidebar over the page. The menu button or
+`Ctrl+B` docks or hides it. `Ctrl+=`, `Ctrl+-`, and `Ctrl+0` zoom and reset the UI; Rune also
+handles touchpad magnification.
 Saved-library selection, remembered accounts, and administrative editing and maintenance actions
 still need Compose parity. Browse, Search, work/episode details and playback stay reachable.
 
@@ -41,6 +42,13 @@ The first content slice adds reusable Watch cards for works, people, studios and
 Right-click, hold or use the keyboard context menu to preview a card; ordinary activation
 opens the work, filters to an entity's works, or expands episode details. Compare the cards
 with the Kotlin client against the same local catalog before refining individual screens.
+
+Home uses a full-width hero inside the inset page frame. It waits for the next banner before
+crossfading and falls back to the poster when the banner is unavailable. Continue Watching,
+recent releases, episodes, recommendations, upcoming releases, planets, studios, people, and
+winners follow the hero. Optional shelves load separately from the feed using the existing
+viewer endpoints. The floating desktop preview presents artwork, title and actions, with arrow
+keys to select an action; compact windows use a bottom sheet.
 
 Review **Home** and **Work Details** one screen at a time, then Browse and Search. Consider an
 OpenCode-style Ctrl+K search dialog in its own slice. Use Compose to inventory screen content,

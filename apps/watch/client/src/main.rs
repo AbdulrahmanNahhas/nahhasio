@@ -3,7 +3,10 @@ mod cards;
 mod catalog;
 mod catalog_view;
 mod connection;
+mod discovery;
 mod entry;
+mod home_data;
+mod home_hero;
 mod navigation;
 mod playback;
 mod settings;
@@ -15,7 +18,7 @@ use connection::{CheckError, Server, ServerInfo, Session, settings_path};
 use nahhas_ui::{FAMILIES, FONTS};
 use navigation::Section;
 use playback::Playback;
-use rune::{AppSpec, Latest, TextEdit};
+use rune::{AppSpec, Key, KeyEvent, Latest, TextEdit};
 use rune_kit::shell::PaneState;
 use sources::{Choices, Source, Target};
 use uuid::Uuid;
@@ -42,10 +45,20 @@ struct Watch {
     sidebar: PaneState,
     sidebar_peeking: bool,
     compact_layout: bool,
+    zoom: Option<f32>,
     navigation_sheet: rune_kit::SheetState,
     card_preview: cards::Preview,
+    hovered_card_art: Option<String>,
     artwork: Option<artwork::ArtworkCache>,
-    directory_page: usize,
+    hero: home_hero::Hero,
+    home_scroll_y: f32,
+    all_home_episodes: bool,
+    home_shelves: Option<home_data::Shelves>,
+    home_shelves_result: Latest<home_data::Shelves>,
+    directories: discovery::Directories,
+    episode_search: TextEdit,
+    episode_feed: discovery::EpisodeFeed,
+    planet_search: TextEdit,
     connection_options: bool,
     editing_server: bool,
     address: TextEdit,
@@ -60,11 +73,13 @@ struct Watch {
     wake: Option<rune::Waker>,
     player: Option<Playback>,
     sources: Option<Choices>,
+    pending_sources: Option<Target>,
     server: Option<Server>,
     server_info: Option<ServerInfo>,
     enrolled: bool,
     session: Option<Session>,
     destination: Option<Destination>,
+    pending_destination: Option<Destination>,
     history: Vec<Destination>,
     page: Option<Page>,
     installment: Option<Uuid>,
@@ -75,6 +90,35 @@ struct Watch {
 }
 
 impl Watch {
+    fn zoom_factor(&self) -> f32 {
+        self.zoom.unwrap_or(1.0)
+    }
+
+    fn set_zoom(&mut self, zoom: f32) {
+        if zoom.is_finite() {
+            self.zoom = Some(zoom.clamp(0.65, 1.75));
+        }
+    }
+
+    fn zoom_key(&mut self, event: &KeyEvent) -> bool {
+        if !(event.mods.cmd || event.mods.ctrl) || event.mods.alt {
+            return false;
+        }
+        let key = match &event.key {
+            Key::Text(key) => key.chars().next(),
+            Key::Command(key) => Some(*key),
+            _ => None,
+        };
+        let zoom = match key {
+            Some('=' | '+') => self.zoom_factor() * 1.1,
+            Some('-') => self.zoom_factor() / 1.1,
+            Some('0') => 1.0,
+            _ => return false,
+        };
+        self.set_zoom(zoom);
+        true
+    }
+
     fn set_appearance(&mut self, dark: Option<bool>) {
         if self.appearance_pending || (self.dark == dark && !self.appearance_error) {
             return;
@@ -148,6 +192,41 @@ impl Watch {
         {
             self.sources = None;
             self.request(move || target.choices(&session, torrents).map(Update::Sources));
+        }
+    }
+
+    fn select_playback_source(&mut self, target: Target) {
+        self.card_preview.close();
+        if self.busy {
+            return;
+        }
+        if matches!(&self.page, Some(Page::Work(detail, _)) if detail.work.id == target.work) {
+            self.installment = Some(target.installment_id);
+            self.episode = target.episode_id;
+            self.preferred_sources(target);
+        } else {
+            self.follow(Destination::Work(target.work));
+            self.installment = Some(target.installment_id);
+            self.episode = target.episode_id;
+            self.pending_sources = Some(target);
+        }
+    }
+
+    fn preferred_sources(&mut self, target: Target) {
+        if let Some(session) = self.session.clone() {
+            self.sources = None;
+            self.request(move || {
+                let linked = target.choices(&session, false)?;
+                if !linked.items.is_empty()
+                    || matches!(
+                        session.server.verify()?.capabilities.torrent_playback,
+                        Some(false)
+                    )
+                {
+                    return Ok(Update::Sources(linked));
+                }
+                target.choices(&session, true).map(Update::Sources)
+            });
         }
     }
 
@@ -291,15 +370,27 @@ impl Watch {
 
     fn clear_viewer(&mut self) {
         self.artwork = None;
+        self.hero = home_hero::Hero::default();
+        self.home_scroll_y = 0.0;
+        self.all_home_episodes = false;
+        self.home_shelves = None;
+        self.home_shelves_result.cancel();
         self.card_preview.close();
+        self.hovered_card_art = None;
         self.player = None;
         self.sources = None;
+        self.pending_sources = None;
         self.page = None;
         self.destination = None;
+        self.pending_destination = None;
         self.history.clear();
         self.sidebar_peeking = false;
         drop(self.navigation_sheet.close());
         self.search = TextEdit::default();
+        self.episode_search = TextEdit::default();
+        self.episode_feed.clear();
+        self.planet_search = TextEdit::default();
+        self.directories = discovery::Directories::default();
         self.installment = None;
         self.episode = None;
         self.password_form = settings::PasswordForm::default();
@@ -318,6 +409,9 @@ impl Watch {
             query,
             shelf: filters.map_or_default(|browse| browse.shelf),
             entity: filters.and_then(|browse| browse.entity.clone()),
+            preset: filters
+                .map(|browse| browse.preset.clone())
+                .unwrap_or_default(),
             number: 1,
         });
         if matches!(self.destination, Some(Destination::Browse(_))) {
@@ -348,6 +442,11 @@ impl Watch {
         if let Some(previous) = &self.destination {
             self.history.push(previous.clone());
         }
+        if matches!(self.destination, Some(Destination::Home))
+            && let Destination::Directory(kind, false) = &destination
+        {
+            self.directories.reset(*kind);
+        }
         self.load(destination);
     }
 
@@ -376,31 +475,46 @@ impl Watch {
         {
             return;
         }
-        self.destination = Some(destination.clone());
         self.card_preview.close();
-        self.directory_page = 0;
+        self.directories.close_menus();
+        self.episode_feed.clear();
+        if let Destination::Episodes(query) = &destination
+            && self.episode_search.text != query.text
+        {
+            self.episode_search = TextEdit::new(&query.text);
+        }
         if let Some(browse) = destination.results() {
             self.search = TextEdit::new(&browse.query);
         } else if matches!(destination, Destination::Section(Section::Search)) {
             self.search = TextEdit::default();
         }
         self.sources = None;
+        self.pending_sources = None;
         self.password_form = settings::PasswordForm::default();
         self.settings_confirmation = None;
         self.connection_ms = None;
-        self.page = None;
         self.installment = None;
         self.episode = None;
         if let Destination::Section(section) = destination {
             self.error = None;
+            self.destination = Some(Destination::Section(section));
             self.page = Some(Page::Section(section));
             return;
         }
+        self.pending_destination = Some(destination.clone());
         self.request(move || destination.load(&session).map(Update::Page));
     }
 
-    fn poll(&mut self) -> bool {
+    fn poll(&mut self, tx: &mut rune::Tx) -> bool {
         let mut updated = self.player.as_mut().is_some_and(Playback::poll);
+        updated |= self.poll_episodes(tx);
+        if matches!(self.destination, Some(Destination::Home)) {
+            updated |= self.poll_hero(tx);
+        }
+        if let Some(shelves) = self.home_shelves_result.take() {
+            self.home_shelves = Some(shelves);
+            updated = true;
+        }
         if let Some(result) = self.appearance_result.take() {
             self.appearance_pending = false;
             match result {
@@ -412,6 +526,30 @@ impl Watch {
         let Some(result) = self.result.take() else {
             return updated;
         };
+        if let Some(destination) = self.pending_destination.take() {
+            if result.is_ok()
+                && let (Some(Destination::Episodes(previous)), Destination::Episodes(next)) =
+                    (&self.destination, &destination)
+                && previous != next
+            {
+                tx.scroll_to_y("page-viewport-episodes", 0.0);
+            }
+            if result.is_ok()
+                && matches!(
+                    (&self.destination, &destination),
+                    (Some(Destination::Home), Destination::Episodes(_))
+                        | (Some(Destination::Episodes(_)), Destination::Home)
+                )
+            {
+                tx.unclipped_flights();
+            }
+            self.destination = Some(destination);
+            if result.is_err() {
+                self.page = None;
+            } else {
+                tx.animated();
+            }
+        }
         self.busy = false;
         match result {
             Ok(Update::Restored(Some((server, info)))) => {
@@ -445,7 +583,22 @@ impl Watch {
                 self.session = Some(session);
                 self.load(Destination::Home);
             }
-            Ok(Update::Page(page)) => self.page = Some(page),
+            Ok(Update::Page(page)) => {
+                if matches!(self.destination, Some(Destination::Home))
+                    && self.home_shelves.is_none()
+                    && let Some(session) = self.session.clone()
+                {
+                    self.home_shelves_result
+                        .request(session, home_data::Shelves::load);
+                }
+                self.page = Some(page);
+                if matches!(self.destination, Some(Destination::Home)) {
+                    self.refresh_hero();
+                }
+                if let Some(target) = self.pending_sources.take() {
+                    self.preferred_sources(target);
+                }
+            }
             Ok(Update::ConnectionChecked(info, elapsed)) => {
                 self.server_info = Some(info);
                 self.connection_ms = Some(elapsed);
@@ -459,6 +612,10 @@ impl Watch {
                     && work.work.id == updated.work_id
                 {
                     *state = updated;
+                } else if matches!(self.page, Some(Page::Home(_) | Page::Episodes(_)))
+                    && let Some(destination) = self.destination.clone()
+                {
+                    self.load(destination);
                 }
             }
             Ok(Update::Restored(None) | Update::SignedOut) => {}
@@ -497,6 +654,8 @@ fn main() {
             watch.sidebar.set_open(false);
             watch.wake = Some(waker.clone());
             watch.appearance_result.set_waker(waker.clone());
+            watch.home_shelves_result.set_waker(waker.clone());
+            watch.episode_feed.set_waker(waker.clone());
             watch.result.set_waker(waker);
             if watch.dark.is_none() {
                 watch.appearance_pending = true;
@@ -510,7 +669,7 @@ fn main() {
                 watch.restore();
             }
         }),
-        poll: Some(|watch, _, _| watch.poll()),
+        poll: Some(|watch, _, tx| watch.poll(tx)),
         on_key: Some(|watch, event, tx| {
             use rune::{Key, MediaKey};
             use watch_mpv::Command;
@@ -529,7 +688,7 @@ fn main() {
                     navigation::toggle_navigation(watch, watch.compact_layout);
                     return true;
                 }
-                return false;
+                return watch.zoom_key(event);
             };
             match &event.key {
                 Key::Text(t) if t == " " => player.send(Command::Pause),

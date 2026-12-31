@@ -26,8 +26,12 @@ def check(name, actions, expected, *, size="900x880", required=(), absent=(), sc
             events.append({"t": at, "type": "key", "name": value})
         elif kind == "shortcut":
             events.append({"t": at, "type": "key", "name": value, "ctrl": True, "cmd": True})
+        elif kind == "magnify":
+            events.append({"t": at, "type": "magnify", "key": "home-hero", "delta": value})
         elif kind == "move":
             events.append({"t": at, "type": "move", "key": value})
+        elif kind == "advance":
+            events.append({"t": at + value, "type": "mark", "name": "clock-advanced"})
         elif kind == "hold":
             events.append({"t": at, "type": "tap", "key": value, "hold": 0.65})
             # The next script step must run after the held pointer has lifted.
@@ -104,13 +108,132 @@ catalog = [
 enroll = probe(origin) + [("wait", "server-found"), ("tap", "enroll")]
 tree = check("enroll-sign-in-and-view", enroll + desktop_sign_in + catalog, "رحلة القمر")
 episode = next(node["key"] for node in tree["elements"] if (node.get("key") or "").startswith("episode-"))
-check(
+forest_banner = "hero-banner-97100000-0000-4000-8000-000000000002"
+amber_banner = "hero-banner-97100000-0000-4000-8000-000000000003"
+home_tree = check(
     "wide-home-cards",
-    sign_in,
-    "أعمال مختارة",
-    required=("home-page", "featured", work),
-    absent=("toolbar", "appearance", "sidebar-titlebar"),
+    sign_in + [("wait", forest_banner), ("wait", "filmstrip-latest-releases")],
+    "صدر حديثًا",
+    required=("home-page", "home-hero", "hero-details", "latest-releases", "recent", "home-planets", "home-studios", "home-people", "winners"),
+    absent=("toolbar", "appearance", "sidebar-titlebar", "hero-poster-97100000-0000-4000-8000-000000000002"),
     scene="arabic-dark",
+    size="1560x900",
+)
+home_boxes = {node["key"]: node["rect"] for node in home_tree["elements"] if "key" in node}
+assert home_boxes["home-hero"][2] > 1010, home_boxes["home-hero"]
+assert abs(home_boxes["home-hero"][2] - home_boxes["filmstrip-latest-releases"][2]) < 2, home_boxes
+assert abs(home_boxes["main-pane"][1] - home_boxes["home-hero"][1]) < 2, home_boxes["home-hero"]
+assert home_boxes["main-pane"][0] >= 5 and home_boxes["main-pane"][1] >= 5, home_boxes["main-pane"]
+hidden_tree = check(
+    "home-sidebar-hidden",
+    desktop_sign_in + [("shortcut", "b"), ("magnify", 0.10), ("shortcut", "-"), ("shortcut", "=")],
+    "صدر حديثًا",
+    required=("navigation-toggle", "home-hero"),
+    scene="arabic-dark",
+    size="1560x900",
+)
+hidden_boxes = {node["key"]: node["rect"] for node in hidden_tree["elements"] if "key" in node}
+assert hidden_boxes["sidebar"][2] < 2, hidden_boxes["sidebar"]
+hover_tree = check(
+    "home-sidebar-hover",
+    sign_in + [("move", "sidebar-peek-edge"), ("wait", "sidebar-peek-panel"), ("move", "browse")],
+    "تصفّح المكتبة",
+    required=("sidebar-brand", "home-hero"),
+    scene="arabic-light",
+    size="1560x900",
+)
+hover_boxes = {node["key"]: node["rect"] for node in hover_tree["elements"] if "key" in node}
+assert hover_boxes["viewer-nav"][2] > 180, hover_boxes["viewer-nav"]
+assert hover_boxes["viewer-nav"][0] > 1200, hover_boxes["viewer-nav"]
+assert hover_boxes["main-pane"] == home_boxes["main-pane"], hover_boxes["main-pane"]
+left_tree = check(
+    "home-sidebar-pointer-leave",
+    sign_in + [("move", "sidebar-peek-edge"), ("wait", "sidebar-peek-panel"),
+               ("move", "home-hero")],
+    "صدر حديثًا",
+    absent=("sidebar-peek-panel",),
+    size="1560x900",
+)
+assert next(node["rect"][2] for node in left_tree["elements"] if node.get("key") == "sidebar") < 2
+check(
+    "home-sidebar-hover-navigation",
+    sign_in + [("move", "sidebar-peek-edge"), ("wait", "sidebar-peek-panel"),
+               ("tap", "watch-nav"), ("wait", "watch-nav-page")],
+    "متابعة المشاهدة",
+    required=("watch-nav-page",),
+    absent=("sidebar-peek-panel",),
+)
+check(
+    "compact-home-hero",
+    sign_in + [("wait", forest_banner), ("tap", "hero-next"), ("wait", amber_banner),
+               ("tap", "hero-details"), ("wait", "work-page")],
+    "مدينة الكهرمان",
+    required=("work-page",),
+    size="360x800",
+    scene="arabic-light",
+)
+home_episode = next(
+    node["key"] for node in home_tree["elements"]
+    if "/filmstrip-recent/" in node["path"] and (node.get("key") or "").startswith("recent-")
+)
+preview_tree = check(
+    "home-episode-preview",
+    sign_in + [("wait", "filmstrip-latest-releases"), ("focus", home_episode),
+               ("key", "ContextMenu"), ("wait", "preview-play"),
+               ("key", "Down"), ("key", "Up"), ("key", "Down")],
+    "اعرض تفاصيل المشاهدة",
+    required=("preview-actions", "preview-play", "preview-open", "preview-work", "preview-watched"),
+    absent=("preview-close",),
+    size="1560x900",
+    scene="arabic-dark",
+)
+assert any(node.get("key") == "preview-open" and node.get("focused")
+           for node in preview_tree["elements"]), "Down must focus the next preview action"
+return_to_episode = [
+    ("wait", "filmstrip-latest-releases"),
+    ("scroll", ("page-viewport-home", -780)),
+    ("focus", home_episode),
+    ("key", "ContextMenu"), ("wait", "preview-play"), ("key", "Escape"),
+]
+returned_tree = check(
+    "home-episode-preview-dismissed",
+    sign_in + return_to_episode,
+    "أحدث الحلقات",
+    absent=("preview-actions",),
+    size="1560x900",
+)
+returned_episode = next(node for node in returned_tree["elements"] if node.get("key") == home_episode)
+assert returned_episode["focused"], "Escape must return focus to the episode card"
+glided_tree = check(
+    "home-rtl-shelf-glide",
+    sign_in + return_to_episode + [("tap", "recent-next")],
+    "أحدث الحلقات",
+    size="1560x900",
+)
+glided_episode = next(node for node in glided_tree["elements"] if node.get("key") == home_episode)
+assert glided_episode["rect"][0] > returned_episode["rect"][0] + 100, glided_episode
+restored_tree = check(
+    "home-back-restores-scroll",
+    sign_in + return_to_episode + [
+        ("tap", f"release-{season.removeprefix('installment-')}"), ("wait", "work-page"),
+        ("tap", "page-back"), ("wait", "home-page"),
+    ],
+    "أحدث الحلقات",
+    size="1560x900",
+)
+restored_episode = next(node for node in restored_tree["elements"] if node.get("key") == home_episode)
+assert 0 < restored_episode["rect"][1] < 660, restored_episode
+assert abs(restored_episode["rect"][1] - returned_episode["rect"][1]) < 2, restored_episode
+planet = "planet-fixture-orbit"
+check(
+    "home-planet-preview",
+    sign_in + [
+        ("wait", planet), ("focus", planet), ("key", "ContextMenu"), ("wait", "preview-open"),
+    ],
+    "عالم المدار",
+    required=("card-preview-details", "art-space", "preview-open"),
+    absent=("browse-page", "preview-close"),
+    scene="arabic-light",
 )
 check(
     "wide-work-card-preview",
@@ -146,6 +269,87 @@ check(
 )
 studio = "entity-97600000-0000-4000-8000-000000000001"
 check(
+    "episodes-filters-and-search",
+    desktop_sign_in + [
+        ("tap", "episodes"), ("wait", "episodes-results-episodes-all-public-1"),
+        ("tap", "episode-kind-movies"), ("wait", "episodes-results-movies-all-public-1"),
+        ("tap", "episodes-search"), ("type", "رسائل الغابة"), ("key", "Enter"),
+    ],
+    "فيلم رسائل الغابة",
+    required=("episodes-page", "episodes-calendar", "catalog-episode-97200000-0000-4000-8000-000000000004"),
+    absent=("catalog-episode-97200000-0000-4000-8000-000000000005",),
+    size="1320x900",
+)
+check(
+    "episode-live-search",
+    desktop_sign_in + [
+        ("tap", "episodes"), ("wait", "episodes-loaded-1"),
+        ("tap", "episodes-search"), ("type", "لا يوجد"),
+        ("advance", 0.4), ("wait", "episodes-empty"),
+    ],
+    "لا توجد إصدارات مطابقة.",
+)
+check(
+    "people-name-and-role-filter",
+    desktop_sign_in + [
+        ("tap", "people"), ("wait", entity),
+        ("tap", "directory-search"), ("type", "Reem Salim"),
+        ("tap", "person-role-trigger"), ("wait", "person-role-option-director"),
+        ("tap", "person-role-option-director"),
+    ],
+    "مخرج",
+    required=("people-page", entity, "directory-clear"),
+    absent=("entity-97600000-0000-4000-8000-000000000003",),
+)
+check(
+    "studios-hidden-and-shape",
+    desktop_sign_in + [
+        ("tap", "studios"), ("wait", studio),
+        ("tap", "studio-shape-trigger"), ("wait", "studio-shape-option-wide"),
+        ("tap", "studio-shape-option-wide"),
+        ("tap", "directory-visibility-trigger"),
+        ("wait", "directory-visibility-option-all"),
+        ("tap", "directory-visibility-option-all"),
+        ("wait", "entity-97600000-0000-4000-8000-000000000004"),
+    ],
+    "استوديو الظل التجريبي",
+    required=("studios-page", studio),
+    size="1320x900",
+    scene="arabic-light",
+)
+check(
+    "episodes-append-on-scroll",
+    desktop_sign_in + [
+        ("tap", "episodes"), ("wait", "episodes-loaded-1"),
+        ("scroll", ("page-viewport-episodes", -5000)), ("wait", "episodes-loaded-2"),
+    ],
+    "episodes-loaded-2",
+    absent=("episodes-next", "episodes-previous"),
+    size="1320x900",
+)
+check(
+    "home-recent-opens-episodes",
+    sign_in + [
+        ("wait", "filmstrip-latest-releases"),
+        ("scroll", ("page-viewport-home", -690)),
+        ("tap", "open-recent"), ("wait", "episodes-loaded-1"),
+    ],
+    "episodes-page",
+    required=("page-back",),
+    size="1560x900",
+)
+check(
+    "planets-search",
+    desktop_sign_in + [
+        ("tap", "planets"), ("wait", "planet-fixture-orbit"),
+        ("tap", "planet-search"), ("type", "لا يوجد"),
+    ],
+    "لا توجد كواكب مطابقة.",
+    required=("planets-page", "planet-search"),
+    absent=("planet-fixture-orbit",),
+    size="1320x900",
+)
+check(
     "studio-card-opens-filtered-works",
     desktop_sign_in + [
         ("tap", "studios"), ("wait", studio), ("tap", studio),
@@ -155,20 +359,6 @@ check(
     required=(work, "page-back"),
     absent=("work-97100000-0000-4000-8000-000000000002",),
 )
-hidden = check("home-sidebar-hidden", desktop_sign_in + [("shortcut", "b")],
-               "home-page", absent=("sidebar-peek-panel", "viewer-nav"))
-hover = check("home-sidebar-hover", sign_in + [("move", "sidebar-peek-edge"),
-              ("wait", "sidebar-peek-panel"), ("move", "browse")],
-              "تصفّح المكتبة", required=("sidebar-peek-panel", "sidebar-brand"))
-assert next(n["rect"] for n in hidden["elements"] if n.get("key") == "main-pane") == next(
-    n["rect"] for n in hover["elements"] if n.get("key") == "main-pane"
-)
-check("home-sidebar-pointer-leave", sign_in + [("move", "sidebar-peek-edge"),
-      ("wait", "sidebar-peek-panel"), ("move", "main-pane")],
-      "home-page", absent=("sidebar-peek-panel",))
-check("home-sidebar-hover-navigation", sign_in + [("move", "sidebar-peek-edge"),
-      ("wait", "sidebar-peek-panel"), ("tap", "watch-nav"), ("wait", "watch-nav-page")],
-      "watch-nav-page", absent=("sidebar-peek-panel",))
 check(
     "reopen-and-view-episode",
     desktop_sign_in + catalog + [
@@ -237,6 +427,7 @@ check(
     ],
     "المشاهدة",
     size="360x800",
+    scene="arabic-dark",
     required=("navigation-toggle", "viewer-nav", "watch-nav-page"),
     absent=("sidebar", "admin"),
 )

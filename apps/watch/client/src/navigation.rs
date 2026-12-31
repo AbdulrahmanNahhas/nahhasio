@@ -1,5 +1,7 @@
 use nahhas_ui::{heading, icons, muted};
-use rune::{Cx, El, Icon, ScrollSpec, TextStyle, Transition, col, el, icon, row, text};
+use rune::{
+    Curve, Cx, Easing, El, Icon, ScrollSpec, TextStyle, Transition, col, el, icon, row, text,
+};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Kit, Sheet, SheetDesktopPresentation, SheetDetent,
     shell::{Page as ShellPage, Sidebar, SidebarRow, SidebarToggle, SplitView, Toolbar},
@@ -32,13 +34,30 @@ pub fn content_padding(compact: bool) -> f32 {
     if compact { 16.0 } else { 28.0 }
 }
 
-pub fn content_width(width: f32, compact: bool) -> f32 {
+pub fn content_width(
+    width: f32,
+    compact: bool,
+    docked: bool,
+    home: bool,
+    wide_catalog: bool,
+) -> f32 {
     let frame = if compact {
-        COMPACT_FRAME
-    } else {
+        2.0 * COMPACT_FRAME
+    } else if docked {
         DESKTOP_FRAME
+    } else {
+        2.0 * DESKTOP_FRAME
     };
-    (width - 2.0 * (frame + content_padding(compact)) - 2.0).clamp(1.0, CONTENT_MAX_WIDTH)
+    let width = width - frame - 2.0;
+    if home {
+        return width.max(1.0);
+    }
+    let width = (width - 2.0 * content_padding(compact)).max(1.0);
+    if wide_catalog {
+        width
+    } else {
+        width.min(CONTENT_MAX_WIDTH)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,8 +162,12 @@ impl Section {
                 ..Default::default()
             }),
             Self::Viewing => Destination::Viewing,
-            Self::People => Destination::Directory(EntityKind::Person),
-            Self::Studios => Destination::Directory(EntityKind::Studio),
+            Self::Episodes => Destination::Episodes(Default::default()),
+            Self::Calendar => Destination::Upcoming,
+            Self::Planets => Destination::Planets,
+            Self::Awards => Destination::Awards,
+            Self::People => Destination::Directory(EntityKind::Person, false),
+            Self::Studios => Destination::Directory(EntityKind::Studio, false),
             Self::Profile => Destination::Account,
             section if section.server_setting() => Destination::Admin(section, 1),
             _ => Destination::Section(self),
@@ -174,8 +197,12 @@ fn section(destination: &Destination) -> Option<Section> {
         Destination::Section(section) | Destination::Admin(section, _) => Some(*section),
         Destination::Home => Some(Section::Home),
         Destination::Viewing => Some(Section::Viewing),
-        Destination::Directory(EntityKind::Person) => Some(Section::People),
-        Destination::Directory(EntityKind::Studio) => Some(Section::Studios),
+        Destination::Episodes(_) => Some(Section::Episodes),
+        Destination::Upcoming => Some(Section::Calendar),
+        Destination::Planets => Some(Section::Planets),
+        Destination::Awards => Some(Section::Awards),
+        Destination::Directory(EntityKind::Person, _) => Some(Section::People),
+        Destination::Directory(EntityKind::Studio, _) => Some(Section::Studios),
         Destination::Browse(_) => Some(Section::Browse),
         Destination::Search(_) => Some(Section::Search),
         Destination::Account => Some(Section::Profile),
@@ -461,7 +488,9 @@ fn route_row(page: Section, active: Option<Section>, theme: &Kit) -> El {
 }
 
 pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, page: El) -> El {
-    let has_back = !watch.history.is_empty();
+    let home = matches!(watch.page, Some(crate::catalog::Page::Home(_)))
+        && matches!(watch.destination, Some(Destination::Home));
+    let has_back = !watch.history.is_empty() && !(home && watch.pending_destination.is_some());
     let mut toolbar = Toolbar::new();
     if compact {
         toolbar = toolbar.leading(compact_toggle(watch, theme));
@@ -482,20 +511,55 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
         }
         None => "page-viewport".into(),
     };
-    let content = col()
+    let mut page = col().w_full().child(page);
+    if !home
+        && !watch
+            .destination
+            .as_ref()
+            .is_some_and(Destination::wide_catalog)
+    {
+        page = page.max_w(CONTENT_MAX_WIDTH);
+    }
+    let mut content = col()
         .key(viewport_key)
         .grow(1.0)
         .min_h(0.0)
         .w_full()
         .scroll(ScrollSpec::default())
+        .transition_motion(
+            Curve::Tween {
+                duration: 0.18,
+                easing: Easing::EASE_OUT,
+            },
+            rune::Anim::INSTANT,
+        )
         .child(
             col()
                 .w_full()
                 .items_center()
-                .px(content_padding(compact))
-                .py(22.0)
-                .child(col().w_full().max_w(CONTENT_MAX_WIDTH).child(page)),
+                .px(if home { 0.0 } else { content_padding(compact) })
+                .py(if home { 0.0 } else { 22.0 })
+                .child(page),
         );
+    if !matches!(
+        watch.destination,
+        Some(Destination::Home | Destination::Episodes(_))
+    ) {
+        content = content.transition(Transition::asymmetric(
+            Transition::opacity(),
+            Transition::none(),
+        ));
+    }
+    if home {
+        content = content
+            .on_mount(|watch: &mut Watch, tx| {
+                tx.scroll_to_y("page-viewport-home", watch.home_scroll_y)
+            })
+            .on_scroll_offset_state(|watch: &mut Watch, pos, tx| {
+                watch.home_scroll_y = pos.offset[1];
+                tx.live_only();
+            });
+    }
     if compact {
         ShellPage::new(content)
             .key("viewer")

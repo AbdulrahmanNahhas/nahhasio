@@ -321,9 +321,22 @@ pub struct Session {
 
 impl Session {
     pub fn request(&self, method: reqwest::Method, path: &str) -> RequestBuilder {
+        self.request_with_query(method, path, &[])
+    }
+
+    pub fn request_with_query(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> RequestBuilder {
+        let mut url = self.server.url(path);
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query.iter().copied());
+        }
         self.server
             .client
-            .request(method, self.server.url(path))
+            .request(method, url)
             .bearer_auth(&self.token)
     }
 
@@ -411,11 +424,7 @@ impl Session {
         path: &str,
         query: &[(&str, &str)],
     ) -> Result<T, CheckError> {
-        let mut url = self.server.url(path);
-        if !query.is_empty() {
-            url.query_pairs_mut().extend_pairs(query.iter().copied());
-        }
-        self.get_json(self.server.client.get(url).bearer_auth(&self.token))
+        self.get_json(self.request_with_query(reqwest::Method::GET, path, query))
     }
 
     pub fn get_json<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, CheckError> {

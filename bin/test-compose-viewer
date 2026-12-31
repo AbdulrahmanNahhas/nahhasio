@@ -216,6 +216,19 @@ wait_for_server() {
 
 if [[ "$mode" == --rune ]]; then
   cargo build --locked -p nahhas-watch
+  # The hero must accept a server variant wider than the small card textures.
+  ffmpeg -v error -i "$root/artwork/poster-2.png" -vf scale=1600:900 \
+    -frames:v 1 -threads 1 "$root/artwork/hero-banner.png"
+  banner_size=$(wc -c < "$root/artwork/hero-banner.png" | tr -d '[:space:]')
+  banner_hash=$(sha256sum "$root/artwork/hero-banner.png" | cut -d ' ' -f 1)
+  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v size="$banner_size" -v digest="$banner_hash" <<'SQL'
+SET default_transaction_read_only = off;
+INSERT INTO media_assets(id,path,mime_type,byte_size,width,height,sha256,original_filename)
+VALUES ('97300000-0000-4000-8000-000000000005','/media/uploads/hero-banner.png',
+        'image/png',:size,1600,900,:'digest','hero-banner.png');
+UPDATE media_asset_assignments SET asset_id='97300000-0000-4000-8000-000000000005'
+WHERE title_id='97100000-0000-4000-8000-000000000002' AND role='banner' AND is_primary;
+SQL
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
     -subj '/CN=Watch fixture root' -addext 'basicConstraints=critical,CA:TRUE' \
     -addext 'keyUsage=critical,keyCertSign' -keyout "$root/ca.key" -out "$root/ca.pem" 2>"$root/tls.log"

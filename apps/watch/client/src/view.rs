@@ -5,7 +5,7 @@ use rune_kit::Kit;
 use crate::{
     Watch,
     cards::{self, Card, Kind},
-    catalog::{Browse, Change, Destination, Page, Shelf, Unit},
+    catalog::{Browse, BrowsePreset, Change, Destination, Page, Shelf, Unit},
     catalog_view,
     connection::CheckError,
     entry, navigation,
@@ -28,10 +28,11 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
         };
         return player_view(player, cx.is_full_screen(), unit);
     }
+    cx.zoom(watch.zoom_factor());
     let (width, height) = cx.window_size();
+    let compact = width < navigation::COMPACT_BREAKPOINT;
     let mut overlays = Vec::new();
     let page = if watch.session.is_some() {
-        let compact = width < navigation::COMPACT_BREAKPOINT;
         let pane_width = if compact {
             0.0
         } else {
@@ -45,7 +46,14 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
             theme,
             compact,
             cx.is_reduced_motion(),
-            viewer(watch, theme, width - pane_width, compact),
+            viewer(
+                watch,
+                theme,
+                width - pane_width,
+                compact,
+                pane_width > 0.0,
+                &mut overlays,
+            ),
         )
     } else {
         entry::render(watch, theme, dark, height)
@@ -59,6 +67,12 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
             .h_full()
             .fill(theme.c.page)
             .child(page)
+            .on_magnify(|watch: &mut Watch, event, _| {
+                if !event.cancelled && event.delta != 0.0 {
+                    watch.set_zoom(watch.zoom_factor() * (1.0 + event.delta));
+                }
+                true
+            })
             .on_layout_tx(move |watch: &mut Watch, rect, tx| {
                 watch.compact_layout = rect[2] < navigation::COMPACT_BREAKPOINT;
                 if watch.compact_layout {
@@ -344,8 +358,24 @@ fn submit(label: &str, theme: &Kit, watch: &Watch, press: fn(&mut Watch)) -> El 
     nahhas_ui::primary(label, theme, watch.busy, press).default_button()
 }
 
-fn viewer(watch: &Watch, theme: &Kit, width: f32, compact: bool) -> El {
-    let card_width = navigation::content_width(width, compact);
+fn viewer(
+    watch: &Watch,
+    theme: &Kit,
+    width: f32,
+    compact: bool,
+    docked: bool,
+    overlays: &mut Vec<El>,
+) -> El {
+    let card_width = navigation::content_width(
+        width,
+        compact,
+        docked,
+        matches!(watch.destination, Some(Destination::Home)),
+        watch
+            .destination
+            .as_ref()
+            .is_some_and(Destination::wide_catalog),
+    );
     let page = match &watch.page {
         Some(Page::Section(Section::Settings)) => settings::render(watch, theme, width),
         Some(Page::Section(Section::Password)) => settings::password(watch, theme),
@@ -389,9 +419,16 @@ fn viewer(watch: &Watch, theme: &Kit, width: f32, compact: bool) -> El {
             }
         }
         Some(Page::Home(home)) => catalog_view::home(watch, home, card_width, theme),
-        Some(Page::Directory(kind, entries)) => {
-            catalog_view::directory(watch, *kind, entries, card_width, theme)
+        Some(Page::Episodes(episodes)) => {
+            crate::discovery::episodes(watch, episodes, card_width, theme, overlays)
         }
+        Some(Page::Directory(kind, entries)) => {
+            crate::discovery::directory(watch, *kind, entries, card_width, theme, overlays)
+        }
+        Some(Page::Planets(entries)) => {
+            crate::discovery::planets(watch, entries, card_width, theme)
+        }
+        Some(Page::Awards(entries)) => catalog_view::winners(watch, entries, card_width, theme),
         Some(Page::Browse(page)) => {
             let Some(browse) = watch.destination.as_ref().and_then(Destination::results) else {
                 return el();
@@ -402,7 +439,12 @@ fn viewer(watch: &Watch, theme: &Kit, width: f32, compact: bool) -> El {
             } else if let Some(entity) = &browse.entity {
                 &entity.name
             } else {
-                Section::Browse.title()
+                match &browse.preset {
+                    BrowsePreset::RecentReleases => "صدر حديثًا",
+                    BrowsePreset::Picks => "مختارات المكتبة",
+                    BrowsePreset::Planet(_, title) => title,
+                    BrowsePreset::Works => Section::Browse.title(),
+                }
             };
             let section = col()
                 .w_full()
@@ -422,9 +464,7 @@ fn viewer(watch: &Watch, theme: &Kit, width: f32, compact: bool) -> El {
                 )
                 .child(
                     cards::grid(
-                        page.items
-                            .iter()
-                            .map(|entry| Card::work(&entry.work, entry.watch_state.as_deref())),
+                        page.items.iter().map(Card::release),
                         Kind::Work,
                         watch,
                         card_width,
@@ -474,30 +514,47 @@ fn viewer(watch: &Watch, theme: &Kit, width: f32, compact: bool) -> El {
         None if !watch.busy
             && matches!(
                 watch.destination,
-                Some(Destination::Home | Destination::Viewing)
+                Some(
+                    Destination::Home
+                        | Destination::Viewing
+                        | Destination::Episodes(_)
+                        | Destination::Upcoming
+                        | Destination::Planets
+                        | Destination::Awards
+                )
             ) =>
         {
-            let home = matches!(watch.destination, Some(Destination::Home));
+            let (key, title) = match watch.destination {
+                Some(Destination::Home) => ("home-page", "الرئيسية"),
+                Some(Destination::Episodes(_)) => ("episodes-error", "الحلقات"),
+                Some(Destination::Upcoming) => ("calendar-page", "تقويم المكتبة"),
+                Some(Destination::Planets) => ("planets-page", "الكواكب"),
+                Some(Destination::Awards) => ("awards-page", "الجوائز"),
+                _ => ("viewing-page", "متابعة المشاهدة"),
+            };
             col()
-                .key(if home { "home-page" } else { "viewing-page" })
+                .key(key)
                 .gap(12.0)
-                .child(heading(
-                    if home {
-                        "الرئيسية"
-                    } else {
-                        "متابعة المشاهدة"
-                    },
-                    theme,
-                ))
+                .child(heading(title, theme))
                 .child(retry_page(theme))
         }
         None if watch.error.is_some() && !watch.busy => retry_page(theme),
         None => el(),
     };
+    let retaining_catalog = watch.pending_destination.is_some()
+        && matches!(
+            watch.destination,
+            Some(Destination::Home | Destination::Episodes(_))
+        )
+        && watch.page.is_some();
     col()
         .w_full()
         .gap(14.0)
-        .children(entry::feedback(watch, theme))
+        .children(
+            (!retaining_catalog)
+                .then(|| entry::feedback(watch, theme))
+                .flatten(),
+        )
         .child(page)
 }
 
@@ -567,6 +624,7 @@ fn browse_filters(browse: &Browse, theme: &Kit) -> El {
     }
     filters
 }
+
 pub fn error_text(error: &CheckError) -> &'static str {
     match error {
         CheckError::Address => "أدخل عنوان HTTPS للخادم. يُسمح بـ HTTP على هذا الجهاز فقط.",
