@@ -189,6 +189,12 @@ async fn public_profiles_and_curated_avatars_preserve_privacy() {
     activity_acceptance(&api, &pool).await;
     let path = format!("/api/v1/profiles/{ACTOR}");
     assert_eq!(
+        request(&api, "GET", "/api/v1/profiles", None, Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
         request(&api, "GET", &path, None, Value::Null).await.0,
         StatusCode::UNAUTHORIZED
     );
@@ -294,6 +300,19 @@ async fn public_profiles_and_curated_avatars_preserve_privacy() {
             .0,
         StatusCode::NOT_FOUND
     );
+    for owner in [false, true] {
+        let (status, bytes, _) =
+            request(&api, "GET", "/api/v1/profiles", Some(owner), Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        let members: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(members.iter().any(|member| member["id"] == ACTOR), owner);
+        assert!(members.iter().all(|member| {
+            member.as_object().unwrap().len() == 3
+                && ["id", "name", "avatarKey"]
+                    .iter()
+                    .all(|field| member.get(*field).is_some())
+        }));
+    }
     assert_eq!(
         request(&api, "GET", &path, Some(true), Value::Null).await.0,
         StatusCode::OK

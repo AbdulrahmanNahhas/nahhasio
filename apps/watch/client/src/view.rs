@@ -4,8 +4,8 @@ use rune_kit::Kit;
 
 use crate::{
     Watch,
-    cards::{self, Card, Kind},
-    catalog::{Browse, BrowsePreset, Change, Destination, Page, Shelf, Unit},
+    cards::{self, Card},
+    catalog::{Browse, BrowsePreset, Change, Destination, Page, Unit},
     catalog_view,
     connection::CheckError,
     entry, navigation,
@@ -50,6 +50,7 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
                 watch,
                 theme,
                 width - pane_width,
+                height,
                 compact,
                 pane_width > 0.0,
                 &mut overlays,
@@ -59,6 +60,8 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
         entry::render(watch, theme, dark, width, height)
     };
     cards::preview(watch, theme, cx, &mut overlays);
+    crate::browse::overlays(watch, theme, cx, &mut overlays);
+    crate::work_page::overlays(watch, theme, cx, &mut overlays);
     settings::confirmation(watch, theme, &mut overlays);
     Language::Arabic.apply(rune_kit::root(
         col()
@@ -298,6 +301,7 @@ pub(super) fn media(watch: &Watch, target: Target, theme: &Kit) -> El {
     let mut content = col().gap(6.0).child(
         row()
             .gap(6.0)
+            .flex_wrap()
             .child(
                 button("ملفات الخادم", theme, move |w| {
                     w.choices(target, false)
@@ -337,15 +341,17 @@ pub(super) fn media(watch: &Watch, target: Target, theme: &Kit) -> El {
     if let Some(choices) = &watch.sources
         && choices.target == target
     {
+        let mut results = col().key("watch-source-results").gap(6.0);
         if choices.items.is_empty() {
-            content = content.child(label("لا توجد مصادر متاحة.", theme));
+            results = results.child(label("لا توجد مصادر متاحة.", theme));
         }
         for (i, (title, source)) in choices.items.iter().enumerate() {
             let source = source.clone();
-            content = content.child(
+            results = results.child(
                 button(title, theme, move |w| w.play(source.clone())).key(format!("play-{i}")),
             );
         }
+        content = content.child(results);
     }
     content
 }
@@ -362,21 +368,25 @@ fn viewer(
     watch: &Watch,
     theme: &Kit,
     width: f32,
+    height: f32,
     compact: bool,
     docked: bool,
     overlays: &mut Vec<El>,
 ) -> El {
+    let work_masthead = matches!(watch.page, Some(Page::Work(..))) && watch.episode.is_none();
     let card_width = navigation::content_width(
         width,
         compact,
         docked,
-        matches!(watch.destination, Some(Destination::Home)),
+        matches!(watch.destination, Some(Destination::Home)) || work_masthead,
         watch
             .destination
             .as_ref()
             .is_some_and(Destination::wide_catalog),
     );
     let page = match &watch.page {
+        Some(Page::Discover(members)) => crate::browse::landing(watch, members, card_width, theme),
+        Some(Page::Activity(entries)) => crate::family::activity(watch, entries, theme),
         Some(Page::Section(Section::Settings)) => settings::render(watch, theme, width),
         Some(Page::Section(Section::Password)) => settings::password(watch, theme),
         Some(Page::Admin(section, data)) => {
@@ -446,7 +456,7 @@ fn viewer(
                     BrowsePreset::RecentReleases => "صدر حديثًا",
                     BrowsePreset::Picks => "مختارات المكتبة",
                     BrowsePreset::Planet(planet) => &planet.name_ar,
-                    BrowsePreset::Works => Section::Browse.title(),
+                    BrowsePreset::Works => browse.options.library_title(),
                 }
             };
             let planet = match &browse.preset {
@@ -458,16 +468,9 @@ fn viewer(
                     watch, planet, browse, page.total, card_width, theme, overlays,
                 )
             } else {
-                col()
-                    .gap(12.0)
-                    .child(heading(title, theme).key(if searching {
-                        "search-results"
-                    } else {
-                        "browse-heading"
-                    }))
-                    .child(search_form(watch, theme))
-                    .child(browse_filters(browse, theme))
-                    .child(label(format!("عدد الأعمال: {}", page.total), theme))
+                crate::browse::header(
+                    watch, browse, title, page.total, card_width, theme, overlays,
+                )
             };
             let grid = if planet.is_some() {
                 cards::grid_with(
@@ -480,13 +483,7 @@ fn viewer(
                     theme,
                 )
             } else {
-                cards::grid(
-                    page.items.iter().map(Card::release),
-                    Kind::Work,
-                    watch,
-                    card_width,
-                    theme,
-                )
+                crate::browse::results(watch, browse, page, card_width, theme)
             };
             let section = col()
                 .w_full()
@@ -532,13 +529,10 @@ fn viewer(
                         )),
                 )
         }
-        Some(Page::Work(work, state)) => catalog_view::work(watch, work, state, card_width, theme),
-        Some(Page::Account(user)) => surface(theme)
-            .child(heading("الحساب", theme))
-            .child(label(&user.name, theme))
-            .child(label(&user.email, theme).dir(Direction::Ltr))
-            .child(settings::sign_out_button(watch, theme))
-            .key("account-page"),
+        Some(Page::Work(work, state)) => {
+            crate::work_page::view(watch, work, state, [card_width, height], theme)
+        }
+        Some(Page::Account(profile)) => crate::family::profile(watch, profile, theme),
         None if !watch.busy
             && matches!(
                 watch.destination,
@@ -572,7 +566,13 @@ fn viewer(
     let retaining_catalog = watch.pending_destination.is_some()
         && matches!(
             watch.destination,
-            Some(Destination::Home | Destination::Episodes(_) | Destination::Calendar(_))
+            Some(
+                Destination::Home
+                    | Destination::Episodes(_)
+                    | Destination::Calendar(_)
+                    | Destination::Browse(_)
+                    | Destination::Search(_)
+            )
         )
         && watch.page.is_some();
     col()
@@ -594,7 +594,7 @@ fn retry_page(theme: &Kit) -> El {
     })
 }
 
-fn search_form(watch: &Watch, theme: &Kit) -> El {
+pub fn search_form(watch: &Watch, theme: &Kit) -> El {
     row()
         .key("viewer-search")
         .w_full()
@@ -609,42 +609,13 @@ fn search_form(watch: &Watch, theme: &Kit) -> El {
                 watch.busy,
                 |w: &mut Watch| &mut w.search,
             )
+            .on_submit(|w: &mut Watch, _| w.search())
             .build(theme)
             .key("catalog-search")
             .grow(1.0)
             .shrink(),
         )
         .child(submit("ابحث", theme, watch, Watch::search).key("search"))
-}
-
-fn browse_filters(browse: &Browse, theme: &Kit) -> El {
-    let mut filters = col().key("filters").gap(6.0);
-    for chunk in Shelf::ALL.chunks(3) {
-        let mut line = row().gap(6.0);
-        for &shelf in chunk {
-            let name = shelf.label();
-            let selected = shelf == browse.shelf;
-            let browse = browse.clone();
-            let press = move |w: &mut Watch| {
-                w.show_results(Browse {
-                    shelf,
-                    number: 1,
-                    ..browse.clone()
-                })
-            };
-            let item = if selected {
-                nahhas_ui::primary(name, theme, false, press)
-            } else {
-                button(name, theme, press)
-            };
-            line = line.child(
-                item.key(format!("filter-{}", shelf.key()))
-                    .a11y_selected(selected),
-            );
-        }
-        filters = filters.child(line);
-    }
-    filters
 }
 
 pub fn error_text(error: &CheckError) -> &'static str {

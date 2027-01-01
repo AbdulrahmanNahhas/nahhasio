@@ -149,10 +149,28 @@ def viewer_contract(document):
             parameters.remove(watch_actions)
             if not parameters:
                 del operation["parameters"]
+    # Rune can narrow the same release feed; Compose omits the optional library
+    # scope and continues sending its original watch-state values.
+    episode_params = paths["/api/v1/catalog/episodes"]["get"]["parameters"]
+    scope = {
+        "name": "library", "in": "query", "schema": {
+            "type": "string", "default": "all",
+            "enum": ["all", "modern-cartoon", "arabic-cartoon", "eastern-animation",
+                     "western-animation", "live-movies", "western-series", "arabic-series"],
+        },
+    }
+    if scope in episode_params:
+        episode_params.remove(scope)
+    for param in episode_params:
+        if param["name"] == "watchState" and param["schema"].get("enum") == ["all", "watched", "unwatched", "following"]:
+            param["schema"]["enum"].remove("following")
     viewing = schemas["HomeViewingItem"]
     for field in ("hasLinkedFile", "startsNewSeason"):
         if field not in viewing["required"]:
             viewing["properties"].pop(field, None)
+    work = schemas["WorkSummary"]
+    if "releaseStatus" not in work["required"]:
+        work["properties"].pop("releaseStatus", None)
     installment = schemas["UpcomingInstallment"]
     for optional_addition in ("banner", "summary"):
         if optional_addition not in installment["required"]:

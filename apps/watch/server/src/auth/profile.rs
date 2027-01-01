@@ -23,6 +23,24 @@ pub(super) async fn get(
 ) -> Result<Json<User>, AuthError> {
     Ok(Json(lookup(&state.pool, &headers).await?.user))
 }
+pub(super) async fn directory(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<serde_json::Value>>, AuthError> {
+    let viewer = lookup(&state.pool, &headers).await?.user;
+    let rows = sqlx::query("SELECT id::text, display_name, avatar_key FROM accounts WHERE status='active' AND (is_discoverable OR id=$1::uuid) ORDER BY display_name, id")
+        .bind(&viewer.account_id).fetch_all(&state.pool).await.map_err(unavailable)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| {
+                serde_json::json!({
+                    "id": row.get::<String,_>("id"), "name": row.get::<String,_>("display_name"),
+                    "avatarKey": row.get::<String,_>("avatar_key")
+                })
+            })
+            .collect(),
+    ))
+}
 /// Public means other authenticated library members, never anonymous Internet access.
 /// Respect existing discoverability; do not project email, permissions or viewing history.
 pub(super) async fn public(

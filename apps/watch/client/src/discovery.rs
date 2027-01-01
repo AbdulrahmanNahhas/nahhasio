@@ -18,8 +18,9 @@ use crate::{
 
 const DIRECTORY_BATCH: usize = 24;
 const EPISODE_SEARCH_WAKE: WakeKey = WakeKey::new(1);
-const WATCH: [(&str, &str); 3] = [
+const WATCH: [(&str, &str); 4] = [
     ("all", "الكل"),
+    ("following", "متابعتي"),
     ("unwatched", "غير مشاهد"),
     ("watched", "مشاهد"),
 ];
@@ -296,6 +297,16 @@ pub fn episodes(
         ),
     ];
     let mut controls = Vec::new();
+    if query.library != "all"
+        && let Some(title) = crate::browse::scope_title(query.library)
+    {
+        controls.push(
+            button(&format!("{title} ×"), theme, |w: &mut Watch| {
+                episode_filter(w, |q| q.library = "all")
+            })
+            .key("clear-library-scope"),
+        );
+    }
     if watch
         .session
         .as_ref()
@@ -316,7 +327,9 @@ pub fn episodes(
     }
     controls.push(
         button("تقويم المكتبة", theme, |watch: &mut Watch| {
-            watch.follow(Destination::Calendar(Default::default()));
+            watch.follow(Destination::Calendar(crate::calendar::Query::for_screen(
+                watch.compact_layout,
+            )));
         })
         .key("episodes-calendar"),
     );
@@ -597,7 +610,10 @@ pub fn planet_header(
                     "العودة إلى الكواكب",
                     theme,
                     |w: &mut Watch| {
-                        if matches!(w.history.last(), Some(Destination::Planets)) {
+                        if matches!(
+                            w.history.last().map(|visit| &visit.destination),
+                            Some(Destination::Planets)
+                        ) {
                             w.back();
                         } else {
                             w.navigate(Destination::Planets);
@@ -646,11 +662,11 @@ pub fn planet_header(
         ))
 }
 
-fn language_label(language: &str) -> &str {
+pub(crate) fn language_label(language: &str) -> &str {
     match language.split('-').next().unwrap_or(language) {
         "ar" => "العربية",
         "en" => "الإنجليزية",
-        "ja" => "اليابانية",
+        "ja" | "jpn" => "اليابانية",
         "ko" => "الكورية",
         "zh" => "الصينية",
         "fr" => "الفرنسية",

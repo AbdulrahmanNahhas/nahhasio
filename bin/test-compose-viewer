@@ -221,13 +221,25 @@ if [[ "$mode" == --rune ]]; then
     -frames:v 1 -threads 1 "$root/artwork/hero-banner.png"
   banner_size=$(wc -c < "$root/artwork/hero-banner.png" | tr -d '[:space:]')
   banner_hash=$(sha256sum "$root/artwork/hero-banner.png" | cut -d ' ' -f 1)
-  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v size="$banner_size" -v digest="$banner_hash" <<'SQL'
+  ffmpeg -v error -f lavfi -i 'color=black@0:s=520x160,format=rgba' \
+    -vf "drawtext=fontfile=assets/fonts/IBMPlexSansArabic-SemiBold.ttf:text=رحلة القمر:fontsize=76:fontcolor=white:x=(w-tw)/2:y=(h-th)/2" \
+    -frames:v 1 -threads 1 "$root/artwork/work-logo.png"
+  logo_size=$(wc -c < "$root/artwork/work-logo.png" | tr -d '[:space:]')
+  logo_hash=$(sha256sum "$root/artwork/work-logo.png" | cut -d ' ' -f 1)
+  psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -v size="$banner_size" -v digest="$banner_hash" \
+    -v logo_size="$logo_size" -v logo_hash="$logo_hash" <<'SQL'
 SET default_transaction_read_only = off;
 INSERT INTO media_assets(id,path,mime_type,byte_size,width,height,sha256,original_filename)
 VALUES ('97300000-0000-4000-8000-000000000005','/media/uploads/hero-banner.png',
-        'image/png',:size,1600,900,:'digest','hero-banner.png');
+        'image/png',:size,1600,900,:'digest','hero-banner.png'),
+       ('97300000-0000-4000-8000-000000000006','/media/uploads/work-logo.png',
+        'image/png',:logo_size,520,160,:'logo_hash','work-logo.png');
 UPDATE media_asset_assignments SET asset_id='97300000-0000-4000-8000-000000000005'
 WHERE title_id='97100000-0000-4000-8000-000000000002' AND role='banner' AND is_primary;
+INSERT INTO media_asset_assignments(asset_id,title_id,role,is_primary)
+VALUES ('97300000-0000-4000-8000-000000000006','97100000-0000-4000-8000-000000000001','logo',true);
+INSERT INTO installment_scores(installment_id,story,characters,depth,world_building,originality,craft)
+VALUES ('97200000-0000-4000-8000-000000000001',9,8.5,8,9.5,8,9);
 SQL
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
     -subj '/CN=Watch fixture root' -addext 'basicConstraints=critical,CA:TRUE' \

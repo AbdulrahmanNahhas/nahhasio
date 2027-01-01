@@ -8,8 +8,8 @@ use std::{
 
 use nahhas_ui::{icons, label, muted};
 use rune::{
-    Align, Color, Curve, Cx, Easing, El, Icon, Key, ScrollSpec, Spring, SurfaceFit, TextStyle,
-    Transition, col, el, hex, icon, row,
+    Align, Color, Curve, Cx, Easing, El, Icon, Key, Live, ScrollSpec, Spring, SurfaceFit,
+    TextStyle, Transition, col, el, hex, icon, row,
 };
 use rune_kit::{
     Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, Sheet, SheetDetent, SheetState,
@@ -27,14 +27,14 @@ use crate::{
     sources::Target,
 };
 
-const GAP: f32 = 12.0;
+pub const GAP: f32 = 12.0;
 pub const SHELF_GAP: f32 = 18.0;
 const PREVIEW_FLIGHT: Curve = Curve::Tween {
-    duration: 0.22,
+    duration: 0.17,
     easing: Easing::EASE_OUT,
 };
 const PREVIEW_FADE: Curve = Curve::Tween {
-    duration: 0.15,
+    duration: 0.11,
     easing: Easing::EASE_OUT,
 };
 
@@ -101,7 +101,7 @@ impl Action {
         }
     }
 
-    fn activate(&self, watch: &mut Watch, toggle_episode: bool) {
+    fn activate(&self, watch: &mut Watch) {
         if watch.busy {
             return;
         }
@@ -116,14 +116,7 @@ impl Action {
                 {
                     watch.navigate(Destination::Work(target.work));
                 }
-                let already_open = watch.installment == Some(target.installment_id)
-                    && watch.episode == target.episode_id;
-                watch.installment = Some(target.installment_id);
-                watch.episode = if toggle_episode && already_open {
-                    None
-                } else {
-                    target.episode_id
-                };
+                watch.open_work_unit(*target);
             }
             Self::Entity(entity) => watch.follow(Destination::Browse(Browse {
                 entity: Some(entity.clone()),
@@ -168,6 +161,33 @@ pub struct Card {
     action: Action,
     status: Option<Status>,
     progress: Option<f32>,
+    release_edge: ReleaseEdge,
+}
+
+#[derive(Clone, Copy, Default)]
+enum ReleaseEdge {
+    #[default]
+    Unknown,
+    Ongoing,
+    Complete,
+}
+
+impl ReleaseEdge {
+    fn from_status(status: Option<&str>) -> Self {
+        match status {
+            Some("completed") => Self::Complete,
+            Some("airing" | "ongoing") => Self::Ongoing,
+            _ => Self::Unknown,
+        }
+    }
+
+    fn color(self, theme: &Kit) -> Color {
+        match self {
+            Self::Complete => Color::srgb(0x52c485),
+            Self::Ongoing => Color::srgb(0xe4bc5d),
+            Self::Unknown => theme.c.text_muted,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -179,6 +199,8 @@ pub struct Display {
     pub play: bool,
     pub watched_badge: bool,
     pub aspect_ratio: Option<f32>,
+    pub fit_art: bool,
+    pub watch_overlay: bool,
 }
 
 impl Default for Display {
@@ -191,6 +213,8 @@ impl Default for Display {
             play: false,
             watched_badge: false,
             aspect_ratio: None,
+            fit_art: false,
+            watch_overlay: false,
         }
     }
 }
@@ -211,16 +235,25 @@ impl Card {
             action: Action::Planet(Rc::new(planet.clone())),
             status: None,
             progress: None,
+            release_edge: ReleaseEdge::Unknown,
         }
     }
 
     pub fn work(work: &WorkSummary, watch_state: Option<&str>) -> Self {
+        let year = work.release_year.map(|year| year.to_string());
+        let format = work.format.as_deref().and_then(|format| match format {
+            "animated" => Some("رسوم متحركة"),
+            "live-action" => Some("تمثيل حي"),
+            _ => None,
+        });
         Self {
             key: format!("work-{}", work.id),
             title: work.title().into(),
-            caption: work
-                .release_year
-                .map_or_else(String::new, |year| year.to_string()),
+            caption: [year.as_deref(), format]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · "),
             preview_title: None,
             art: work.poster.or(work.banner).map(|art| art.id),
             episode_tag: None,
@@ -235,11 +268,22 @@ impl Card {
                 _ => None,
             },
             progress: None,
+            release_edge: ReleaseEdge::from_status(work.release_status.as_deref()),
         }
+    }
+
+    pub fn recommendation(work: &WorkSummary, similarity: Option<u8>) -> Self {
+        let mut card = Self::work(work, None);
+        card.score = None;
+        card.extra_tag = similarity.map(|percent| format!("تشابه \u{2066}{percent}%\u{2069}"));
+        card
     }
 
     pub fn release(entry: &CatalogEntry) -> Self {
         let mut card = Self::work(&entry.work, entry.watch_state.as_deref());
+        if entry.status.is_some() {
+            card.release_edge = ReleaseEdge::from_status(entry.status.as_deref());
+        }
         if let Some(part) = &entry.installment {
             card.key = format!("release-{}", part.id);
             card.action = Action::Work(entry.work.id, Some(part.id));
@@ -279,6 +323,7 @@ impl Card {
 
     pub fn calendar(work: &WorkSummary, entry: &crate::calendar::Release) -> Self {
         let mut card = Self::work(work, None);
+        card.release_edge = ReleaseEdge::from_status(Some(&entry.status));
         card.key = format!("calendar-release-{}", entry.id);
         card.action = Action::Work(work.id, Some(entry.installment_id));
         card.art = entry.poster.map(|art| art.id).or(card.art);
@@ -289,6 +334,47 @@ impl Card {
             .and_then(|score| score.points())
             .or(card.score);
         card.caption = entry.caption();
+        card
+    }
+
+    pub fn browse(
+        entry: &CatalogEntry,
+        art: crate::browse::Art,
+        release: bool,
+        group: Option<&str>,
+    ) -> Self {
+        use crate::browse::Art;
+        let mut card = Self::release(entry);
+        if let Some(group) = group {
+            card.key = format!("{}-{group}", card.key);
+        }
+        let banner = entry
+            .installment
+            .as_ref()
+            .and_then(|part| part.banner)
+            .or(entry.work.banner);
+        card.art = match art {
+            Art::Banner => banner.map(|art| art.id).or(card.art),
+            Art::Logo => entry.work.logo.or(banner).map(|art| art.id).or(card.art),
+            _ => card.art,
+        };
+        if release {
+            card.extra_tag = match entry.status.as_deref() {
+                Some("announced") => Some("مُعلن"),
+                Some("airing" | "ongoing") => Some("يُعرض"),
+                Some("completed") => Some("مكتمل"),
+                _ => None,
+            }
+            .map(str::to_owned);
+        }
+        card.progress = entry
+            .watch_progress
+            .as_ref()
+            .filter(|progress| progress.released_units > 0)
+            .map(|progress| {
+                (progress.watched_released_units as f32 / progress.released_units as f32)
+                    .clamp(0.0, 1.0)
+            });
         card
     }
 
@@ -322,15 +408,21 @@ impl Card {
             action: Action::Work(entry.work_id, entry.installment_id),
             status: None,
             progress: None,
+            release_edge: ReleaseEdge::from_status(
+                entry
+                    .work
+                    .as_ref()
+                    .and_then(|work| work.release_status.as_deref()),
+            ),
         }
     }
 
     pub fn viewing(section: &str, item: &Viewing) -> Self {
         let target = item.target();
-        let episode_tag = item.episode_number.as_ref().map(|number| {
-            let number = number.strip_suffix(".00").unwrap_or(number);
-            format!("الحلقة \u{2066}{number}\u{2069}")
-        });
+        let episode_tag = item
+            .episode_number
+            .as_deref()
+            .map(crate::catalog::episode_label);
         let episode_title = item
             .episode_title
             .as_deref()
@@ -379,6 +471,7 @@ impl Card {
             action: Action::Episode(target),
             status,
             progress,
+            release_edge: ReleaseEdge::Unknown,
         }
     }
 
@@ -403,37 +496,31 @@ impl Card {
     }
 
     pub fn episode(episode: &Episode, target: Target, played: bool) -> Self {
-        let number = format!("الحلقة \u{2066}{}\u{2069}", episode.number);
-        let (title, caption) = match episode
+        let number = crate::catalog::episode_label(&episode.number);
+        let title = episode
             .title
             .as_deref()
             .filter(|title| !title.trim().is_empty())
-        {
-            Some(title) => (title.to_owned(), number),
-            None => (number, String::new()),
-        };
+            .unwrap_or(&number)
+            .to_owned();
         let runtime = episode
             .runtime_minutes
             .map(|minutes| format!("{minutes} دقيقة"));
-        let caption = [(!caption.is_empty()).then_some(caption), runtime]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ");
         Self {
             key: format!("episode-{}", episode.id),
             title,
-            caption,
+            caption: episode.release_date.clone().unwrap_or_default(),
             preview_title: None,
             art: assigned_artwork(&episode.artwork, "still"),
-            episode_tag: None,
-            extra_tag: None,
+            episode_tag: Some(number),
+            extra_tag: runtime,
             score: None,
             playable: false,
             kind: Kind::Episode,
             action: Action::Episode(target),
             status: played.then_some(Status::Watched),
             progress: None,
+            release_edge: ReleaseEdge::Unknown,
         }
     }
 
@@ -457,6 +544,7 @@ impl Card {
             }),
             status: None,
             progress: None,
+            release_edge: ReleaseEdge::Unknown,
         }
     }
 
@@ -503,6 +591,7 @@ impl Card {
             }),
             status: None,
             progress: None,
+            release_edge: ReleaseEdge::Unknown,
         }
     }
 
@@ -581,17 +670,31 @@ impl Card {
                         )
                 });
         }
-        let image_width = if matches!(self.kind, Kind::Episode) {
+        let image_width = if matches!(self.kind, Kind::Episode) || width > 300.0 {
             640
         } else {
             320
         };
-        art = if let Some(image) = artwork::cached(watch, self.art, image_width)
+        let image = artwork::cached(watch, self.art, image_width);
+        let image = if lifted
+            && image_width > 320
+            && !matches!(self.kind, Kind::Episode)
+            && !image.as_ref().is_some_and(rune::Image::is_ready)
+        {
+            artwork::cached(watch, self.art, 320)
+                .filter(rune::Image::is_ready)
+                .or(image)
+        } else {
+            image
+        };
+        art = if let Some(image) = image
             && image.error().is_none()
         {
             let (fit, inset) = if matches!(self.kind, Kind::Studio) {
                 art = art.fill(Color::WHITE);
                 (SurfaceFit::Fit, 14.0)
+            } else if display.fit_art {
+                (SurfaceFit::Fit, 10.0)
             } else {
                 (SurfaceFit::Fill, 0.0)
             };
@@ -650,12 +753,13 @@ impl Card {
                     .h(3.0)
                     .radius(2.0)
                     .fill(Color::BLACK.alpha(0.62))
-                    .child(
-                        el().w_frac(progress)
-                            .h_full()
-                            .radius(2.0)
-                            .fill(theme.c.icon_accent),
-                    ),
+                    .child(el().w_frac(progress).h_full().radius(2.0).fill(
+                        if display.watch_overlay && progress >= 1.0 {
+                            Color::srgb(0x52c485)
+                        } else {
+                            theme.c.icon_accent
+                        },
+                    )),
             );
         }
         if display.score
@@ -674,6 +778,18 @@ impl Card {
                         .fill(color)
                         .child(label(score.to_string(), theme).color(Color::BLACK)),
                 ),
+            );
+        }
+        if matches!(self.kind, Kind::Work) {
+            let edge = self.release_edge.color(theme);
+            art = art.child(
+                el().key("work-release-edge")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .radius(radius)
+                    .border(1.0, edge.alpha(0.62))
+                    .group_border(edge)
+                    .group_motion(PREVIEW_FADE, PREVIEW_FADE)
+                    .a11y_hidden(),
             );
         }
         if matches!(self.kind, Kind::Episode) {
@@ -725,6 +841,7 @@ impl Card {
             );
         }
         if display.status
+            && !display.watch_overlay
             && !matches!(self.kind, Kind::Episode)
             && let Some(status) = self.status
         {
@@ -738,8 +855,8 @@ impl Card {
         details
     }
 
-    fn interactive(self, content: El, watch: &Watch, expanded: Option<bool>, theme: &Kit) -> El {
-        let mut card = content
+    fn interactive(self, content: El, watch: &Watch, display: Display, theme: &Kit) -> El {
+        let card = content
             .key(&self.key)
             .role("button")
             .label(&self.title)
@@ -747,6 +864,7 @@ impl Card {
                 [
                     &self.caption[..],
                     self.episode_tag.as_deref().unwrap_or_default(),
+                    self.extra_tag.as_deref().unwrap_or_default(),
                     self.status.map_or("", Status::label),
                     "معاينة: اضغط مطوّلًا أو استخدم قائمة السياق",
                 ]
@@ -759,77 +877,69 @@ impl Card {
             .disabled(watch.busy)
             .radius(theme.radius.md)
             .press_scale(0.975);
-        if let Some(expanded) = expanded {
-            card = card
-                .expanded(expanded)
-                .focus_ring(2.0, 1.0, theme.c.border_focus);
-        }
         let action = self.action.clone();
+        let key = self.key.clone();
         let preview = Rc::new(self);
         let hold = Rc::clone(&preview);
         let menu = Rc::clone(&preview);
-        card.on_press(move |watch: &mut Watch| action.activate(watch, true))
-            .on_long_press(move |watch: &mut Watch, _, tx| watch.show_card(&hold, tx))
-            .on_secondary_press(move |watch: &mut Watch, _, tx| watch.show_card(&menu, tx))
-            .on_key(move |watch: &mut Watch, key, tx| {
-                if key.key == Key::ContextMenu || (key.key == Key::Function(10) && key.mods.shift) {
-                    watch.show_card(&preview, tx);
-                    return true;
-                }
-                false
-            })
+        card.on_press(move |watch: &mut Watch| {
+            watch.selected_catalog_card = Some(key.clone());
+            action.activate(watch);
+        })
+        .on_long_press(move |watch: &mut Watch, _, tx| watch.show_card(&hold, display, tx))
+        .on_secondary_press(move |watch: &mut Watch, _, tx| watch.show_card(&menu, display, tx))
+        .on_key(move |watch: &mut Watch, key, tx| {
+            if key.key == Key::ContextMenu || (key.key == Key::Function(10) && key.mods.shift) {
+                watch.show_card(&preview, display, tx);
+                return true;
+            }
+            false
+        })
     }
 
-    pub fn compact(self, watch: &Watch, expanded: bool, theme: &Kit) -> El {
-        let display = Display::default();
-        let details = self.details(display, theme).grow(1.0).w(0.0);
+    pub fn browse_row(self, watch: &Watch, display: Display, theme: &Kit) -> El {
         let content = row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .padding(6.0)
             .center_y()
-            .fill(if expanded {
-                theme.c.layer_03
-            } else {
-                theme.c.layer_01
-            })
-            .child(self.face(watch, 96.0, false, display, theme))
-            .child(details);
-        self.interactive(content, watch, Some(expanded), theme)
+            .fill(theme.c.layer_01)
+            .hover_fill(theme.c.layer_02)
+            .child(self.face(
+                watch,
+                43.0,
+                false,
+                Display {
+                    score: false,
+                    ..display
+                },
+                theme,
+            ))
+            .child(self.details(display, theme).grow(1.0).w(0.0))
+            .children(
+                self.score
+                    .filter(|_| display.score)
+                    .map(|score| muted(score.to_string(), theme)),
+            );
+        self.interactive(content, watch, display, theme)
     }
 
     pub fn tile(self, watch: &Watch, width: f32, display: Display, theme: &Kit) -> El {
         static TILT_SEED: LazyLock<RandomState> = LazyLock::new(RandomState::new);
         let key = self.key.clone();
         let tile_key = format!("tile-{key}");
-        let tilts = matches!(self.kind, Kind::Work | Kind::Person | Kind::Studio);
-        let mut art = self
+        let angle = watch
+            .hovered_card_art
+            .as_ref()
+            .filter(|(active, _)| active == &key)
+            .map_or_else(|| Live::new(0.0), |(_, angle)| angle.clone());
+        let motion = Spring::new(0.15, 0.0);
+        let art = self
             .face(watch, width, false, display, theme)
-            .focus_ring_for(&key, 2.0, 1.0, theme.c.border_focus);
-        if tilts {
-            let hovered = watch.hovered_card_art.as_deref() == Some(key.as_str())
-                && watch.card_preview.card.is_none();
-            let angle = if hovered {
-                let sample = TILT_SEED.hash_one(&key);
-                let degrees = 1.25 + ((sample >> 1) % 26) as f32 * 0.05;
-                (if sample & 1 == 0 { degrees } else { -degrees }).to_radians()
-            } else {
-                0.0
-            };
-            let motion = Spring::new(0.25, 0.0);
-            art = art
-                .group_scale(1.035)
-                .group_motion(motion, motion)
-                .rotate(angle)
-                .rotate_motion(motion)
-                .offset(0.0, if hovered { -3.0 } else { 0.0 })
-                .offset_motion(motion)
-                .pixel_snap_offset(false);
-        } else {
-            art = art
-                .group_scale(1.045)
-                .group_motion(PREVIEW_FADE, PREVIEW_FADE);
-        }
+            .focus_ring_for(&key, 2.0, 1.0, theme.c.border_focus)
+            .group_scale(1.04)
+            .group_motion(motion, motion)
+            .live_rotation(angle.smooth(motion));
         let play = match &self.action {
             Action::Episode(target)
                 if display.play && self.playable && watch.card_preview.card.is_none() =>
@@ -839,26 +949,42 @@ impl Card {
             _ => None,
         };
         let content = col().w(width).gap(8.0).child(art).children(
-            (!matches!(self.kind, Kind::Planet))
-                .then(|| self.details(display, theme).px(3.0).pb(5.0)),
+            (!matches!(self.kind, Kind::Planet)
+                && (display.title
+                    || display.metadata
+                    || (display.status && !display.watch_overlay && self.status.is_some())))
+            .then(|| self.details(display, theme).px(3.0).pb(5.0)),
         );
         let mut tile = col()
             .w(width)
             .key(&tile_key)
             .hover_group()
             .group_focus_within(tile_key.as_str())
-            .child(self.interactive(content, watch, None, theme));
-        if tilts {
-            tile = tile.on_hover_change(move |watch: &mut Watch, hover, tx| {
-                let is_current = watch.hovered_card_art.as_deref() == Some(key.as_str());
-                if hover == is_current {
-                    tx.live_only();
-                    return;
+            .child(self.interactive(content, watch, display, theme))
+            .on_hover_change(move |watch: &mut Watch, hover, tx| {
+                if hover && watch.card_preview.card.is_none() {
+                    let radians: f32 = if TILT_SEED.hash_one(&key) & 1 == 0 {
+                        1.7
+                    } else {
+                        -1.7
+                    };
+                    angle.set(radians.to_radians());
+                    if let Some((active, previous)) =
+                        watch.hovered_card_art.replace((key.clone(), angle.clone()))
+                        && active != key
+                    {
+                        previous.set(0.0);
+                    }
+                } else if watch
+                    .hovered_card_art
+                    .as_ref()
+                    .is_some_and(|(active, _)| active == &key)
+                    && let Some((_, previous)) = watch.hovered_card_art.take()
+                {
+                    previous.set(0.0);
                 }
-                watch.hovered_card_art = hover.then(|| key.clone());
-                tx.animated();
+                tx.live_only();
             });
-        }
         if let Some(target) = play {
             let top = (width / Kind::Episode.ratio() - 40.0) / 2.0;
             tile = tile.child(
@@ -973,10 +1099,6 @@ pub fn strip(key: &str, gutter: f32, tiles: Vec<El>) -> El {
         )
 }
 
-pub fn work_art(watch: &Watch, work: &WorkSummary, width: f32, theme: &Kit) -> El {
-    Card::work(work, None).face(watch, width, false, Display::default(), theme)
-}
-
 pub fn planet_emblem(watch: &Watch, planet: &Planet, size: f32, theme: &Kit) -> El {
     Card::planet(planet).face(
         watch,
@@ -994,6 +1116,7 @@ pub fn planet_emblem(watch: &Watch, planet: &Planet, size: f32, theme: &Kit) -> 
 pub struct Preview {
     sheet: SheetState,
     card: Option<Rc<Card>>,
+    display: Display,
 }
 
 impl Preview {
@@ -1004,14 +1127,16 @@ impl Preview {
 }
 
 impl Watch {
-    fn show_card(&mut self, card: &Rc<Card>, tx: &mut rune::Tx) {
+    fn show_card(&mut self, card: &Rc<Card>, display: Display, tx: &mut rune::Tx) {
         if !self.busy {
             let detent = match card.kind {
                 Kind::Person | Kind::Studio => SheetDetent::Medium,
                 _ => SheetDetent::Large,
             };
             self.card_preview.card = Some(Rc::clone(card));
+            self.card_preview.display = display;
             drop(self.card_preview.sheet.open_at(detent));
+            tx.unclipped_flights();
             tx.animated();
         }
     }
@@ -1023,7 +1148,7 @@ pub fn preview(watch: &Watch, theme: &Kit, cx: &Cx<Watch>, overlays: &mut Vec<El
     };
     let (width, height) = cx.window_size();
     if width >= crate::navigation::COMPACT_BREAKPOINT {
-        desktop_preview(watch, card, height, overlays);
+        desktop_preview(watch, card, width, height, overlays);
         return;
     }
     let art_fraction = if matches!(card.kind, Kind::Person | Kind::Studio) {
@@ -1031,19 +1156,20 @@ pub fn preview(watch: &Watch, theme: &Kit, cx: &Cx<Watch>, overlays: &mut Vec<El
     } else {
         0.42
     };
-    let art_width = (height * art_fraction * card.kind.ratio())
+    let display = watch.card_preview.display;
+    let ratio = display.aspect_ratio.unwrap_or_else(|| card.kind.ratio());
+    let art_width = (height * art_fraction * ratio)
         .clamp(90.0, 320.0)
         .min(width - 64.0);
     let body = col()
         .w_full()
         .gap(12.0)
-        .child(row().w_full().justify_center().child(card.face(
-            watch,
-            art_width,
-            true,
-            Display::default(),
-            theme,
-        )))
+        .child(
+            row().w_full().justify_center().child(
+                card.face(watch, art_width, true, display, theme)
+                    .key("preview-art"),
+            ),
+        )
         .children(
             (!card.preview_caption().is_empty()).then(|| muted(card.preview_caption(), theme)),
         )
@@ -1051,12 +1177,15 @@ pub fn preview(watch: &Watch, theme: &Kit, cx: &Cx<Watch>, overlays: &mut Vec<El
     Sheet::new("card-preview", &watch.card_preview.sheet)
         .bind(|watch: &mut Watch| &mut watch.card_preview.sheet)
         .desktop_breakpoint(crate::navigation::COMPACT_BREAKPOINT)
-        .motion(Spring::new(0.24, 0.0))
+        .motion(Spring::new(0.18, 0.0))
         .title(card.preview_title())
         .close_label("إغلاق المعاينة")
         .grabber_label("حجم المعاينة")
         .focus_return(&card.key)
-        .on_close(|watch: &mut Watch| watch.card_preview.close())
+        .on_close_tx(|watch: &mut Watch, tx| {
+            watch.card_preview.close();
+            tx.unclipped_flights();
+        })
         .child(body.key("card-preview-details"))
         .build(theme, cx, overlays);
 }
@@ -1128,7 +1257,7 @@ fn preview_actions(watch: &Watch, card: &Card, theme: &Kit) -> El {
         "preview-open",
         action.label(),
         &icons::INFO,
-        Box::new(move |watch| action.activate(watch, false)),
+        Box::new(move |watch| action.activate(watch)),
     );
     actions = actions.child(if has_play { open } else { open.autofocus() });
     if let Action::Episode(target) = card.action {
@@ -1137,7 +1266,7 @@ fn preview_actions(watch: &Watch, card: &Card, theme: &Kit) -> El {
                 "preview-work",
                 "افتح العمل",
                 &icons::FOLDER,
-                Box::new(move |watch| Action::Work(target.work, None).activate(watch, false)),
+                Box::new(move |watch| Action::Work(target.work, None).activate(watch)),
             ));
         }
         if card.playable {
@@ -1160,13 +1289,17 @@ fn preview_actions(watch: &Watch, card: &Card, theme: &Kit) -> El {
     actions
 }
 
-fn desktop_preview(watch: &Watch, card: &Card, height: f32, overlays: &mut Vec<El>) {
+fn desktop_preview(watch: &Watch, card: &Card, width: f32, height: f32, overlays: &mut Vec<El>) {
     let fraction = if matches!(card.kind, Kind::Episode | Kind::Planet) {
-        0.37
+        0.42
     } else {
         0.43
     };
-    let art_width = (height * fraction * card.kind.ratio()).clamp(110.0, 420.0);
+    let display = watch.card_preview.display;
+    let ratio = display.aspect_ratio.unwrap_or_else(|| card.kind.ratio());
+    let art_width = (height * fraction * ratio)
+        .clamp(110.0, 460.0)
+        .min(width - 64.0);
     let action_width = (art_width * 0.87).clamp(265.0, 370.0);
     let overlay_theme = nahhas_ui::kit(true);
     let panel = col()
@@ -1176,7 +1309,10 @@ fn desktop_preview(watch: &Watch, card: &Card, height: f32, overlays: &mut Vec<E
         .items_center()
         .padding(16.0)
         .gap(10.0)
-        .child(card.face(watch, art_width, true, Display::default(), overlay_theme))
+        .child(
+            card.face(watch, art_width, true, display, overlay_theme)
+                .key("preview-art"),
+        )
         .child(
             col()
                 .key("card-preview-menu")
@@ -1213,6 +1349,7 @@ fn desktop_preview(watch: &Watch, card: &Card, height: f32, overlays: &mut Vec<E
         .focus_return(&card.key)
         .on_close_tx(|watch: &mut Watch, tx| {
             watch.card_preview.close();
+            tx.unclipped_flights();
             tx.animated();
         })
         .scrim(

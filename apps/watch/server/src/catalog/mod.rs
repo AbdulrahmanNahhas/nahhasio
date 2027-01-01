@@ -24,6 +24,11 @@ pub(crate) mod tracking;
 mod trailers;
 mod viewer_state;
 
+fn summary_with_release_status() -> String {
+    let summary = queries::summary();
+    format!("{summary} || jsonb_build_object('releaseStatus', {WORK_RELEASE_STATUS})")
+}
+
 use axum::{
     Json, Router,
     extract::{Path, Query, State, rejection::QueryRejection},

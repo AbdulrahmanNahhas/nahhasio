@@ -6,12 +6,17 @@ pluginManagement {
     }
 }
 
+val androidEnabled = providers.gradleProperty("nahhasio.android").orNull == "true"
+
 dependencyResolutionManagement {
     repositories {
-        google()
+        google {
+            // The desktop dependency graph only needs AndroidX from Google Maven.
+            if (!androidEnabled) content { includeGroupByRegex("androidx\\..*") }
+        }
         mavenCentral()
     }
 }
 
 rootProject.name = "nahhasio-client"
-if (providers.gradleProperty("nahhasio.android").orNull == "true") include(":androidApp")
+if (androidEnabled) include(":androidApp")

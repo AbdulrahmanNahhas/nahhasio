@@ -24,6 +24,24 @@ pub struct ArtworkCache {
 }
 
 impl ArtworkCache {
+    pub fn avatar(&self, session: &Session, name: &str) -> Image {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        name.hash(&mut hash);
+        let mut key = [0; 32];
+        key[..8].copy_from_slice(&hash.finish().to_le_bytes());
+        key[16..24].copy_from_slice(&self.scope.to_le_bytes());
+        key[31] = 1;
+        let session = session.clone();
+        let name = name.to_owned();
+        self.images
+            .fetch_keyed_scaled(key, 96.0, 1.0, move |limit| {
+                session
+                    .avatar(&name, limit)
+                    .map(Arc::from)
+                    .map_err(|_| ImageError("Avatar unavailable".into()))
+            })
+    }
     pub fn new(wake: Waker, variants: bool) -> Self {
         static NEXT_SCOPE: AtomicU64 = AtomicU64::new(1);
         let limits = ImageLimits::new()
@@ -45,7 +63,12 @@ impl ArtworkCache {
         key[16..24].copy_from_slice(&self.scope.to_le_bytes());
         key[24..28].copy_from_slice(&width.to_le_bytes());
         let session = session.clone();
-        let variant = self.variants.then_some(width);
+        let variant = self.variants.then_some(match width {
+            0..=320 => 320,
+            321..=640 => 640,
+            641..=1280 => 1280,
+            _ => 1920,
+        });
         // Rune owns the bounded fetch/decode queues. Pixel handles retain their entries only
         // while drawn, so leaving a page or signing out releases its private artwork.
         let decoded_side = (width as f32 * 1.5).min(1920.0);

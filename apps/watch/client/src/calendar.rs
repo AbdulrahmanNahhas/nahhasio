@@ -134,6 +134,16 @@ pub struct Query {
 }
 
 impl Query {
+    pub fn for_screen(compact: bool) -> Self {
+        if compact {
+            Self {
+                mode: Mode::Agenda,
+                ..Default::default()
+            }
+        } else {
+            Self::default()
+        }
+    }
     pub fn upcoming() -> Self {
         Self {
             mode: Mode::Upcoming,
@@ -255,6 +265,8 @@ pub struct Release {
     work_title: String,
     work_title_ar: Option<String>,
     pub installment_id: Uuid,
+    #[serde(default)]
+    pub status: String,
     installment_title: Option<String>,
     kind: String,
     episode_number: Option<String>,

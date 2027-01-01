@@ -194,12 +194,15 @@ compose.desktop {
     }
 }
 
-// Niri's non-reparenting XWayland bridge needs OpenJDK to accept window-manager resize events.
+// Non-reparenting XWayland bridges need OpenJDK to accept window-manager resize events.
 // Set this only on the launched desktop JVM, not on Gradle or the user's session.
-val niriDesktop = providers.environmentVariable("XDG_CURRENT_DESKTOP").map {
-    it.split(':').any { name -> name.equals("niri", ignoreCase = true) }
+val nonReparentingDesktop = providers.environmentVariable("XDG_CURRENT_DESKTOP").map {
+    it.split(':').any { name ->
+        name.equals("niri", ignoreCase = true) || name.equals("umbriel", ignoreCase = true)
+    }
 }
 val niriSocket = providers.environmentVariable("NIRI_SOCKET")
+val umbrielSocket = providers.environmentVariable("UMBRIEL_SOCKET")
 val reviewRuntime = providers.environmentVariable("NAHHASIO_COMPOSE_REVIEW_RUNTIME")
 val desktopArchive = tasks.named<Jar>("desktopJar").flatMap { it.archiveFile }
 val buildRoot = layout.buildDirectory
@@ -214,13 +217,15 @@ tasks.register<Sync>("stageFlatpakClasspath") {
     duplicatesStrategy = DuplicatesStrategy.FAIL
 }
 tasks.withType<JavaExec>().configureEach {
-    // Hot reload launches the same window, so it needs the same Niri workaround as `run`.
+    // Hot reload launches the same window and needs the same XWayland setting as `run`.
     val launchesClient = name == "run" || this is org.jetbrains.compose.reload.gradle.AbstractComposeHotRun
     if (!launchesClient) return@configureEach
     if (this is org.jetbrains.compose.reload.gradle.AbstractComposeHotRun) {
         jvmArgs("--enable-native-access=ALL-UNNAMED") // Skiko and the libmpv adapter load JNI libraries.
     }
-    if ((niriDesktop.orNull == true || !niriSocket.orNull.isNullOrBlank()) && "_JAVA_AWT_WM_NONREPARENTING" !in environment) {
+    val nonReparentingWindowManager = nonReparentingDesktop.orNull == true ||
+        !niriSocket.orNull.isNullOrBlank() || !umbrielSocket.orNull.isNullOrBlank()
+    if (nonReparentingWindowManager && "_JAVA_AWT_WM_NONREPARENTING" !in environment) {
         environment("_JAVA_AWT_WM_NONREPARENTING", "1")
     }
     if (name == "run" && reviewRuntime.isPresent) {

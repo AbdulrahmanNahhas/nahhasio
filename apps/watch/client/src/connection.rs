@@ -309,6 +309,10 @@ pub struct User {
     pub name: String,
     pub email: String,
     #[serde(default)]
+    pub avatar_key: String,
+    #[serde(default)]
+    pub bio: String,
+    #[serde(default)]
     pub is_admin: bool,
 }
 
@@ -368,6 +372,29 @@ impl Session {
             return Err(CheckError::InvalidResponse);
         }
         read_limited(response, limit)
+    }
+
+    pub fn avatar(&self, key: &str, limit: usize) -> Result<Vec<u8>, CheckError> {
+        if key.len() > 128
+            || key.split('/').any(|part| {
+                part.is_empty()
+                    || part.starts_with('.')
+                    || !part
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+            })
+            || !(key.ends_with(".png")
+                || matches!(key, "nahhasio-orbit.svg" | "nahhasio-library.svg"))
+        {
+            return Err(CheckError::InvalidResponse);
+        }
+        read_limited(
+            success(send(self.request(
+                reqwest::Method::GET,
+                &format!("/api/v1/auth/avatars/{key}"),
+            ))?)?,
+            limit as u64,
+        )
     }
 
     pub fn range(&self, path: &str, size: u64, start: u64, len: usize) -> Option<Vec<u8>> {

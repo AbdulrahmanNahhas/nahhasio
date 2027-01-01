@@ -957,6 +957,7 @@
       "get": {
         "operationId": "getEpisodes",
         "parameters": [
+          {"name":"library","in":"query","schema":{"type":"string","enum":["all","modern-cartoon","arabic-cartoon","eastern-animation","western-animation","live-movies","western-series","arabic-series"],"default":"all"}},
           {
             "name": "Prefer",
             "in": "header",
@@ -986,7 +987,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["all", "watched", "unwatched"]
+              "enum": ["all", "watched", "unwatched", "following"]
             }
           },
           {
@@ -2488,6 +2489,17 @@
           },
           "404": {
             "description": "Comment or work unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/profiles": {
+      "get": {
+        "operationId": "listFamilyProfiles",
+        "responses": {
+          "200": {
+            "description": "Active discoverable library members and the current account.",
+            "content": {"application/json": {"schema": {"type":"array","items":{"type":"object","required":["id","name","avatarKey"],"properties":{"id":{"type":"string","format":"uuid"},"name":{"type":"string"},"avatarKey":{"type":"string"}}}}}}
           }
         }
       }
@@ -5960,6 +5972,11 @@
           "logo"
         ],
         "properties": {
+          "releaseStatus": {
+            "type": "string",
+            "description": "Included for Home recommendations when requested with Prefer: include=watch-actions.",
+            "enum": ["announced", "ongoing", "completed", "unknown"]
+          },
           "id": {
             "type": "string",
             "format": "uuid"

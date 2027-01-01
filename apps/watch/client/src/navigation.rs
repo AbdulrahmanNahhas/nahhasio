@@ -4,12 +4,12 @@ use rune::{
 };
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Kit, Sheet, SheetDesktopPresentation, SheetDetent,
-    shell::{Page as ShellPage, Sidebar, SidebarRow, SidebarToggle, SplitView, Toolbar},
+    shell::{Page as ShellPage, Sidebar, SidebarRow, SplitView, Toolbar},
 };
 
 use crate::{
     Watch,
-    catalog::{Browse, Destination, EntityKind},
+    catalog::{Destination, EntityKind},
 };
 
 const CONTENT_MAX_WIDTH: f32 = 1010.0;
@@ -38,7 +38,7 @@ pub fn content_width(
     width: f32,
     compact: bool,
     docked: bool,
-    home: bool,
+    full_bleed: bool,
     wide_catalog: bool,
 ) -> f32 {
     let frame = if compact {
@@ -49,7 +49,7 @@ pub fn content_width(
         2.0 * DESKTOP_FRAME
     };
     let width = width - frame - 2.0;
-    if home {
+    if full_bleed {
         return width.max(1.0);
     }
     let width = (width - 2.0 * content_padding(compact)).max(1.0);
@@ -65,7 +65,6 @@ pub enum Section {
     Home,
     Browse,
     Search,
-    Watch,
     Viewing,
     Calendar,
     Episodes,
@@ -74,10 +73,6 @@ pub enum Section {
     Studios,
     People,
     Awards,
-    Library,
-    Saved,
-    History,
-    Collections,
     Downloads,
     DeviceDownloads,
     ServerDownloads,
@@ -102,7 +97,6 @@ impl Section {
             Self::Home => ("home", "الرئيسية", &HOME_ICON),
             Self::Browse => ("browse", "تصفّح المكتبة", &PHOTO),
             Self::Search => ("search-nav", "البحث", &MAGNIFYING_GLASS),
-            Self::Watch => ("watch-nav", "المشاهدة", &OUTLINE_VIDEO),
             Self::Viewing => ("viewing", "متابعة المشاهدة", &OUTLINE_EYE),
             Self::Calendar => ("calendar", "تقويم المكتبة", &GRID_PLUS),
             Self::Episodes => ("episodes", "الحلقات", &OUTLINE_LIST_CHANGELOG),
@@ -111,10 +105,6 @@ impl Section {
             Self::Studios => ("studios", "الاستوديوهات", &CUBE),
             Self::People => ("people", "الصنّاع", &GLASSES),
             Self::Awards => ("awards", "الجوائز", &GRADUATION_CAP),
-            Self::Library => ("library", "مكتبتي", &FOLDER),
-            Self::Saved => ("saved", "الأعمال المحفوظة", &ARCHIVE),
-            Self::History => ("history", "نشاط المشاهدة", &OUTLINE_ROTATE_CLOCKWISE),
-            Self::Collections => ("collections", "المفضلة والمجموعات", &FILE_TREE),
             Self::Downloads => ("downloads", "التنزيلات", &DOWNLOAD),
             Self::DeviceDownloads => ("device-downloads", "تنزيلات هذا الجهاز", &ARROW_DOWN_TO_LINE),
             Self::ServerDownloads => ("server-downloads", "تنزيلات خادم المنزل", &SERVER),
@@ -157,10 +147,7 @@ impl Section {
     pub(super) fn destination(self) -> Destination {
         match self {
             Self::Home => Destination::Home,
-            Self::Browse => Destination::Browse(Browse {
-                number: 1,
-                ..Default::default()
-            }),
+            Self::Browse => Destination::Discover,
             Self::Viewing => Destination::Viewing,
             Self::Episodes => Destination::Episodes(Default::default()),
             Self::Calendar => Destination::Calendar(Default::default()),
@@ -176,17 +163,19 @@ impl Section {
 
     fn links(self) -> &'static [Self] {
         match self {
-            Self::Watch => &[
-                Self::Viewing,
-                Self::Episodes,
-                Self::Calendar,
-                Self::Trailers,
-            ],
             Self::Calendar => &[Self::Episodes],
             Self::Episodes => &[Self::Calendar],
-            Self::Library => &[Self::Saved, Self::History, Self::Collections],
             Self::Downloads => &[Self::DeviceDownloads, Self::ServerDownloads],
-            Self::Admin => &[Self::AddWork],
+            Self::Admin => &[
+                Self::AddWork,
+                Self::ServerHealth,
+                Self::ServerJobs,
+                Self::Family,
+                Self::Restrictions,
+                Self::Devices,
+                Self::Providers,
+                Self::TorrentAddons,
+            ],
             _ => &[],
         }
     }
@@ -194,6 +183,8 @@ impl Section {
 
 fn section(destination: &Destination) -> Option<Section> {
     match destination {
+        Destination::Discover => Some(Section::Browse),
+        Destination::Member(_) | Destination::Activity(..) => Some(Section::Profile),
         Destination::Section(section) | Destination::Admin(section, _) => Some(*section),
         Destination::Home => Some(Section::Home),
         Destination::Viewing => Some(Section::Viewing),
@@ -287,41 +278,25 @@ pub fn toggle_navigation(watch: &mut Watch, compact: bool) {
     }
 }
 
+const PRIMARY: &[Section] = &[
+    Section::Home,
+    Section::Episodes,
+    Section::Browse,
+    Section::Profile,
+];
+
 fn nav_sections(watch: &Watch, theme: &Kit) -> (Vec<El>, El) {
     let route = watch.destination.as_ref().and_then(section);
-    let active = route.or_else(|| watch.history.last().and_then(section));
+    let active = route.or_else(|| {
+        watch
+            .history
+            .last()
+            .and_then(|visit| section(&visit.destination))
+    });
     let admin = is_admin(watch);
     let groups: &[(&str, &[Section])] = &[
-        (
-            "المكتبة",
-            &[
-                Section::Home,
-                Section::Browse,
-                Section::Search,
-                Section::Watch,
-            ],
-        ),
-        (
-            "المساحة الشخصية",
-            &[
-                Section::Library,
-                Section::Downloads,
-                Section::Profile,
-                Section::Admin,
-            ],
-        ),
-        (
-            "اكتشف",
-            &[
-                Section::Calendar,
-                Section::Episodes,
-                Section::Trailers,
-                Section::Planets,
-                Section::Studios,
-                Section::People,
-                Section::Awards,
-            ],
-        ),
+        ("نحّاس", PRIMARY),
+        ("أدوات المكتبة", &[Section::Calendar, Section::Downloads]),
     ];
     let sections = groups
         .iter()
@@ -339,15 +314,20 @@ fn nav_sections(watch: &Watch, theme: &Kit) -> (Vec<El>, El) {
                 .children(rows)
         })
         .collect();
-    (sections, route_row(Section::Settings, active, theme))
+    let footer = col()
+        .w_full()
+        .gap(4.0)
+        .children(admin.then(|| route_row(Section::Admin, active, theme)))
+        .child(route_row(Section::Settings, active, theme));
+    (sections, footer)
 }
 
-fn sidebar(watch: &Watch, theme: &Kit, floating: bool) -> El {
+fn sidebar(watch: &Watch, theme: &Kit) -> El {
     let (sections, settings) = nav_sections(watch, theme);
     let header = row()
         .h(42.0)
         .center_y()
-        .pl(if floating { 10.0 } else { 38.0 })
+        .pl(10.0)
         .child(brand(theme).key("sidebar-brand"));
     let mut sidebar = Sidebar::new()
         .label("أقسام نحّاس")
@@ -368,18 +348,17 @@ fn sidebar(watch: &Watch, theme: &Kit, floating: bool) -> El {
     sidebar.build(theme).key("viewer-nav")
 }
 
-fn sidebar_peek(watch: &Watch, theme: &Kit, reduced_motion: bool) -> El {
+fn sidebar_peek(watch: &Watch, theme: &Kit) -> El {
     let width = if watch.sidebar_peeking {
-        watch.sidebar.width() + DESKTOP_FRAME
+        watch.sidebar.width()
     } else {
-        14.0
+        10.0
     };
     // Keep the edge and panel under one hover target so moving into the panel never closes it.
     col()
         .key("sidebar-peek-edge")
-        .pin(Some(0.0), Some(52.0), None, Some(DESKTOP_FRAME))
+        .pin(Some(0.0), Some(0.0), None, Some(0.0))
         .w(width)
-        .pl(DESKTOP_FRAME)
         .paint_order(1)
         .on_hover_change(|watch: &mut Watch, hovered, tx| {
             if watch.sidebar_peeking == hovered {
@@ -396,12 +375,7 @@ fn sidebar_peek(watch: &Watch, theme: &Kit, reduced_motion: bool) -> El {
             }
         })
         .children(watch.sidebar_peeking.then(|| {
-            let transition = if reduced_motion {
-                Transition::opacity()
-            } else {
-                Transition::offset(24.0, 0.0).combined(Transition::opacity())
-            };
-            let panel = col()
+            col()
                 .key("sidebar-peek-panel")
                 .w(watch.sidebar.width())
                 .grow(1.0)
@@ -412,12 +386,9 @@ fn sidebar_peek(watch: &Watch, theme: &Kit, reduced_motion: bool) -> El {
                 .focusable(false)
                 .role("navigation")
                 .label("أقسام نحّاس")
-                .radius(theme.radius.lg)
                 .fill(theme.c.bg_deep)
-                .border(1.0, theme.c.border_muted)
-                .transition(transition)
-                .child(sidebar(watch, theme, true));
-            theme.elevate(panel, &theme.elevation.floating)
+                .border_sides([0.0, 0.0, 0.0, 1.0], theme.c.border_muted)
+                .child(sidebar(watch, theme))
         }))
 }
 
@@ -452,10 +423,14 @@ fn route_row(page: Section, active: Option<Section>, theme: &Kit) -> El {
         active == page
             || matches!(
                 (page, active),
-                (Section::Watch, Section::Viewing)
+                (Section::Home, Section::Viewing)
                     | (
-                        Section::Library,
-                        Section::Saved | Section::History | Section::Collections
+                        Section::Browse,
+                        Section::Search
+                            | Section::People
+                            | Section::Studios
+                            | Section::Awards
+                            | Section::Planets
                     )
                     | (
                         Section::Downloads,
@@ -474,6 +449,7 @@ fn route_row(page: Section, active: Option<Section>, theme: &Kit) -> El {
                     )
                     | (Section::Admin, Section::AddWork)
             )
+            || (page == Section::Admin && active.server_setting())
     });
     SidebarRow::new(title)
         .avatar(icon(glyph, 22.0).color(if selected {
@@ -495,7 +471,13 @@ fn route_row(page: Section, active: Option<Section>, theme: &Kit) -> El {
 pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, page: El) -> El {
     let home = matches!(watch.page, Some(crate::catalog::Page::Home(_)))
         && matches!(watch.destination, Some(Destination::Home));
-    let has_back = !watch.history.is_empty() && !(home && watch.pending_destination.is_some());
+    let work = matches!(watch.destination, Some(Destination::Work(_)))
+        && matches!(watch.page, Some(crate::catalog::Page::Work(..)))
+        && watch.episode.is_none();
+    let has_back = !work
+        && (watch.episode.is_some()
+            || (!watch.history.is_empty() && !(home && watch.pending_destination.is_some())));
+    let full_bleed = home || work;
     let mut toolbar = Toolbar::new();
     if compact {
         toolbar = toolbar.leading(compact_toggle(watch, theme));
@@ -509,7 +491,11 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
         );
     }
     let viewport_key = match &watch.destination {
+        Some(Destination::Work(id)) if watch.episode.is_some() => {
+            format!("page-viewport-episode-{id}")
+        }
         Some(Destination::Work(id)) => format!("page-viewport-work-{id}"),
+        Some(Destination::Discover) => "page-viewport-discover".into(),
         Some(Destination::Browse(browse))
             if let crate::catalog::BrowsePreset::Planet(planet) = &browse.preset =>
         {
@@ -522,7 +508,7 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
         None => "page-viewport".into(),
     };
     let mut page = col().w_full().child(page);
-    if !home
+    if !full_bleed
         && !watch
             .destination
             .as_ref()
@@ -531,7 +517,7 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
         page = page.max_w(CONTENT_MAX_WIDTH);
     }
     let mut content = col()
-        .key(viewport_key)
+        .key(&viewport_key)
         .grow(1.0)
         .min_h(0.0)
         .w_full()
@@ -547,10 +533,30 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
             col()
                 .w_full()
                 .items_center()
-                .px(if home { 0.0 } else { content_padding(compact) })
-                .py(if home { 0.0 } else { 22.0 })
+                .px(if full_bleed {
+                    0.0
+                } else {
+                    content_padding(compact)
+                })
+                .py(if full_bleed { 0.0 } else { 22.0 })
                 .child(page),
         );
+    if let Some(Destination::Work(id)) = watch.destination
+        && watch.episode.is_none()
+    {
+        let key = format!("page-viewport-work-{id}");
+        content = content
+            .on_mount(move |watch: &mut Watch, tx| {
+                tx.scroll_to_y(&key, watch.work_ui.scroll_y);
+                if let Some(episode) = watch.work_ui.return_episode.take() {
+                    tx.focus(format!("episode-{episode}"), false);
+                }
+            })
+            .on_scroll_offset_state(|watch: &mut Watch, pos, tx| {
+                watch.work_ui.scroll_y = pos.offset[1];
+                tx.live_only();
+            });
+    }
     if !matches!(
         watch.destination,
         Some(Destination::Home | Destination::Episodes(_))
@@ -559,6 +565,29 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
             Transition::opacity(),
             Transition::none(),
         ));
+    }
+    if matches!(
+        watch.page,
+        Some(
+            crate::catalog::Page::Discover(_)
+                | crate::catalog::Page::Episodes(_)
+                | crate::catalog::Page::Browse(_)
+                | crate::catalog::Page::Directory(..)
+        )
+    ) {
+        content = content
+            .on_mount(move |w: &mut Watch, tx| {
+                let (offset, focus) = w.return_position.take().unwrap_or_default();
+                w.catalog_position = offset;
+                tx.scroll_to_y(&viewport_key, offset);
+                if let Some(key) = focus {
+                    tx.focus(key, false);
+                }
+            })
+            .on_scroll_offset_state(|w: &mut Watch, pos, tx| {
+                w.catalog_position = pos.offset[1];
+                tx.live_only();
+            });
     }
     if home {
         content = content
@@ -571,7 +600,72 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
             });
     }
     if compact {
-        ShellPage::new(content)
+        let active = watch.destination.as_ref().and_then(section).or_else(|| {
+            watch
+                .history
+                .last()
+                .and_then(|visit| section(&visit.destination))
+        });
+        let tabs = row()
+            .key("primary-tabs")
+            .role("navigation")
+            .label("التنقل الرئيسي")
+            .padding(4.0)
+            .fill(theme.c.surface_raised)
+            .children(PRIMARY.iter().map(|&page| {
+                let (key, title, glyph) = page.display();
+                let selected = active == Some(page)
+                    || matches!(
+                        (page, active),
+                        (
+                            Section::Browse,
+                            Some(
+                                Section::Search
+                                    | Section::People
+                                    | Section::Studios
+                                    | Section::Awards
+                                    | Section::Planets
+                            )
+                        ) | (Section::Home, Some(Section::Viewing))
+                    );
+                theme.interactive(
+                    col()
+                        .grow(1.0)
+                        .w(0.0)
+                        .h(50.0)
+                        .center()
+                        .gap(2.0)
+                        .radius(12.0)
+                        .fill(if selected {
+                            theme.c.layer_02
+                        } else {
+                            rune::Color::TRANSPARENT
+                        })
+                        .key(format!("tab-{key}"))
+                        .label(title)
+                        .a11y_selected(selected)
+                        .child(icon(glyph, 20.0).color(if selected {
+                            theme.c.icon_accent
+                        } else {
+                            theme.c.icon_muted
+                        }))
+                        .child(
+                            text(match page {
+                                Section::Browse => "تصفّح",
+                                Section::Profile => "ملفي",
+                                _ => title,
+                            })
+                            .font(theme.caption())
+                            .color(if selected {
+                                theme.c.text_strong
+                            } else {
+                                theme.c.text_muted
+                            }),
+                        )
+                        .on_press(move |watch: &mut Watch| watch.navigate(page.destination())),
+                )
+            }));
+        ShellPage::new(col().w_full().h_full().child(content).child(tabs))
             .key("viewer")
             .toolbar(toolbar)
             .toolbar_in_panel()
@@ -585,7 +679,7 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
                 &watch.sidebar,
                 |watch: &mut Watch| &mut watch.sidebar,
                 if watch.sidebar.is_open() {
-                    sidebar(watch, theme, false)
+                    sidebar(watch, theme)
                 } else {
                     el()
                 },
@@ -594,22 +688,12 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
             .region_labels("أقسام نحّاس", "")
             .grip_labels("عرض القائمة", "")
             .pane_keys("sidebar", "main-pane", "inspector-pane")
-            .sidebar_toggle_key("navigation-toggle")
-            .sidebar_toggle(
-                SidebarToggle::new()
-                    .size(ControlSize::Large)
-                    .labels("إظهار القائمة", "إخفاء القائمة")
-                    .shortcut(if cfg!(target_os = "macos") {
-                        "⌘B"
-                    } else {
-                        "Ctrl+B"
-                    }),
-            )
+            .hide_sidebar_toggle()
             .frame_inset(DESKTOP_FRAME)
             .titlebar(false)
             .toolbar_in_panel()
             .window_drag(false)
-            .reduced_motion(reduced_motion);
+            .reduced_motion(reduced_motion || full_bleed);
         if has_back {
             split = split.toolbar(toolbar);
         }
@@ -618,11 +702,9 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, reduced_motion: bool, pa
             .child(
                 split
                     .build(theme)
-                    .pt(if has_back { 0.0 } else { DESKTOP_FRAME }),
+                    .pt(if has_back || work { 0.0 } else { DESKTOP_FRAME }),
             )
-            .children(
-                (!watch.sidebar.is_open()).then(|| sidebar_peek(watch, theme, reduced_motion)),
-            )
+            .children((!watch.sidebar.is_open()).then(|| sidebar_peek(watch, theme)))
     }
 }
 

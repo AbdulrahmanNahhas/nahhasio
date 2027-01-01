@@ -2,7 +2,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    connection::{CheckError, Session, User},
+    connection::{CheckError, Session},
     home_data,
     navigation::Section,
     sources::Target,
@@ -71,6 +71,7 @@ pub struct Browse {
     pub preset: BrowsePreset,
     pub sort: Option<&'static str>,
     pub include_hidden: bool,
+    pub options: crate::browse::QueryOptions,
 }
 
 #[derive(Clone, Default)]
@@ -83,57 +84,96 @@ pub enum BrowsePreset {
 }
 
 impl Browse {
+    pub fn installments(&self) -> bool {
+        self.options
+            .installments
+            .unwrap_or(matches!(self.preset, BrowsePreset::RecentReleases))
+    }
+
+    pub fn default_sort(&self) -> &'static str {
+        match self.preset {
+            BrowsePreset::RecentReleases => "latest-released-desc",
+            BrowsePreset::Picks => "score-desc",
+            _ => "year-desc",
+        }
+    }
+
     fn filters(&self) -> String {
-        let mut facets = Vec::new();
+        let mut facets = self.options.library_facets();
         if let Some((key, value)) = self.shelf.filter() {
-            facets.push(serde_json::json!({"key": key, "include": [value]}));
+            facets
+                .entry(key.into())
+                .or_default()
+                .required
+                .push(value.into());
         }
         if let Some(entity) = &self.entity {
-            facets.push(serde_json::json!({"key": entity.kind.facet(), "include": [entity.id]}));
+            facets
+                .entry(entity.kind.facet().into())
+                .or_default()
+                .required
+                .push(entity.id.to_string());
         }
         match &self.preset {
             BrowsePreset::RecentReleases | BrowsePreset::Picks => {
-                facets.push(serde_json::json!({"key": "releaseStates", "include": ["released"]}));
+                facets
+                    .entry("releaseStates".into())
+                    .or_default()
+                    .required
+                    .push("released".into());
             }
             BrowsePreset::Planet(planet) => {
-                facets.push(serde_json::json!({"key": "planets", "include": [planet.slug]}));
+                facets
+                    .entry("planets".into())
+                    .or_default()
+                    .required
+                    .push(planet.slug.clone());
             }
             BrowsePreset::Works => {}
         }
-        serde_json::json!({"facets": facets}).to_string()
+        self.options.filters.json(facets)
     }
 
     pub fn load(&self, session: &Session, size: u64) -> Result<CatalogPage, CheckError> {
-        let (view, sort) = match &self.preset {
-            BrowsePreset::RecentReleases => ("installments", "latest-released-desc"),
-            BrowsePreset::Picks => ("works", "score-desc"),
-            BrowsePreset::Planet(_) => ("works", self.sort.unwrap_or("year-desc")),
-            _ => ("works", "year-desc"),
-        };
-        session.get(
-            "/api/v1/catalog/browse",
-            &[
-                ("view", view),
-                ("sort", sort),
-                (
-                    "privacy",
-                    if self.include_hidden
-                        || self
-                            .entity
-                            .as_ref()
-                            .is_some_and(|entity| entity.include_hidden)
-                    {
-                        "all"
-                    } else {
-                        "public"
-                    },
-                ),
-                ("q", &self.query),
-                ("filters", &self.filters()),
-                ("page", &self.number.to_string()),
-                ("pageSize", &size.to_string()),
-            ],
-        )
+        let filters = self.filters();
+        let number = self.number.to_string();
+        let size = size.to_string();
+        let from = self.options.filters.year_from.map(|year| year.to_string());
+        let to = self.options.filters.year_to.map(|year| year.to_string());
+        let mut params = vec![
+            (
+                "view",
+                if self.installments() {
+                    "installments"
+                } else {
+                    "works"
+                },
+            ),
+            ("sort", self.sort.unwrap_or(self.default_sort())),
+            ("group", self.options.group.unwrap_or("none")),
+            (
+                "privacy",
+                if self.options.private_only {
+                    "private"
+                } else if self.include_hidden
+                    || self
+                        .entity
+                        .as_ref()
+                        .is_some_and(|entity| entity.include_hidden)
+                {
+                    "all"
+                } else {
+                    "public"
+                },
+            ),
+            ("q", &self.query),
+            ("filters", &filters),
+            ("page", &number),
+            ("pageSize", &size),
+        ];
+        params.extend(from.as_deref().map(|year| ("yearFrom", year)));
+        params.extend(to.as_deref().map(|year| ("yearTo", year)));
+        session.get("/api/v1/catalog/browse", &params)
     }
 }
 
@@ -169,6 +209,7 @@ pub struct EntityFilter {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EpisodeQuery {
+    pub library: &'static str,
     pub text: String,
     pub kind: &'static str,
     pub watch: &'static str,
@@ -179,6 +220,7 @@ pub struct EpisodeQuery {
 impl Default for EpisodeQuery {
     fn default() -> Self {
         Self {
+            library: "all",
             text: String::new(),
             kind: "episodes",
             watch: "all",
@@ -222,20 +264,21 @@ impl EpisodeResults {
 
 impl EpisodeQuery {
     pub fn load(&self, session: &Session) -> Result<EpisodeResults, CheckError> {
+        let page = self.page.to_string();
+        let mut params = vec![
+            ("q", self.text.as_str()),
+            ("kind", self.kind),
+            ("watchState", self.watch),
+            ("visibility", self.visibility),
+            ("page", &page),
+            ("pageSize", "36"),
+        ];
+        if self.library != "all" {
+            params.push(("library", self.library));
+        }
         let results: EpisodeResults = session.get_json(
             session
-                .request_with_query(
-                    Method::GET,
-                    "/api/v1/catalog/episodes",
-                    &[
-                        ("q", self.text.as_str()),
-                        ("kind", self.kind),
-                        ("watchState", self.watch),
-                        ("visibility", self.visibility),
-                        ("page", &self.page.to_string()),
-                        ("pageSize", "36"),
-                    ],
-                )
+                .request_with_query(Method::GET, "/api/v1/catalog/episodes", &params)
                 .header("Prefer", "include=watch-actions"),
         )?;
         if results.page != self.page || results.page_size != 36 || results.items.len() > 36 {
@@ -247,6 +290,9 @@ impl EpisodeQuery {
 
 #[derive(Clone)]
 pub enum Destination {
+    Discover,
+    Member(Uuid),
+    Activity(Uuid, String, u64),
     Section(Section),
     Admin(Section, u32),
     Home,
@@ -263,6 +309,8 @@ pub enum Destination {
 }
 
 pub enum Page {
+    Discover(Vec<crate::family::Member>),
+    Activity(crate::family::Entries),
     Section(Section),
     Admin(Section, crate::settings::admin::Data),
     Home(HomeFeed),
@@ -272,13 +320,25 @@ pub enum Page {
     Planets(Vec<home_data::Planet>),
     Awards(Vec<home_data::Winner>),
     Browse(CatalogPage),
-    Work(WorkDetail, ViewerState),
-    Account(User),
+    Work(Box<WorkDetail>, ViewerState),
+    Account(crate::family::Profile),
 }
 
 impl Destination {
     pub fn load(&self, session: &Session) -> Result<Page, CheckError> {
         match self {
+            Self::Discover => match session.get("/api/v1/profiles", &[]) {
+                Ok(members) => Ok(Page::Discover(members)),
+                Err(CheckError::NotFound) => Ok(Page::Discover(vec![])),
+                Err(error) => Err(error),
+            },
+            Self::Member(id) => crate::family::Profile::load(session, *id).map(Page::Account),
+            Self::Activity(id, key, page) => session
+                .get(
+                    &format!("/api/v1/profiles/{id}/entries"),
+                    &[("section", key), ("page", &page.to_string())],
+                )
+                .map(Page::Activity),
             Self::Section(section) => Ok(Page::Section(*section)),
             Self::Admin(section, number) => {
                 crate::settings::admin::load(*section, *number, session)
@@ -308,9 +368,11 @@ impl Destination {
                 if state.work_id != *id || detail.work.id != *id {
                     return Err(CheckError::InvalidResponse);
                 }
-                Ok(Page::Work(detail, state))
+                Ok(Page::Work(Box::new(detail), state))
             }
-            Self::Account => session.account().map(Page::Account),
+            Self::Account => {
+                crate::family::Profile::load(session, session.user.account_id).map(Page::Account)
+            }
         }
     }
 
@@ -324,16 +386,19 @@ impl Destination {
     pub fn wide_catalog(&self) -> bool {
         matches!(
             self,
-            Self::Episodes(_) | Self::Directory(..) | Self::Planets | Self::Calendar(_)
-        ) || self
-            .results()
-            .is_some_and(|browse| matches!(browse.preset, BrowsePreset::Planet(_)))
+            Self::Discover
+                | Self::Episodes(_)
+                | Self::Directory(..)
+                | Self::Planets
+                | Self::Calendar(_)
+                | Self::Work(_)
+        ) || self.results().is_some()
     }
 }
 
 #[derive(Deserialize)]
 pub struct Facets {
-    groups: Vec<Facet>,
+    pub groups: Vec<Facet>,
 }
 
 impl Facets {
@@ -368,20 +433,21 @@ impl Facets {
 }
 
 #[derive(Deserialize)]
-struct Facet {
-    key: String,
-    options: Vec<FacetOption>,
+pub struct Facet {
+    pub key: String,
+    pub label: String,
+    pub options: Vec<FacetOption>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FacetOption {
-    value: String,
-    label: String,
-    count: u64,
+pub struct FacetOption {
+    pub value: String,
+    pub label: String,
+    pub count: u64,
     artwork_id: Option<Uuid>,
     #[serde(default)]
-    search_terms: Vec<String>,
+    pub search_terms: Vec<String>,
     #[serde(default)]
     roles: Vec<EntityRole>,
     #[serde(default)]
@@ -441,6 +507,17 @@ pub struct Unit {
 }
 
 impl ViewerState {
+    pub fn units(&self) -> impl Iterator<Item = (Target, &Unit)> + Clone {
+        self.units.iter().map(|unit| {
+            let target = Target {
+                work: self.work_id,
+                installment_id: unit.installment_id,
+                episode_id: unit.episode_id,
+            };
+            (target, unit)
+        })
+    }
+
     pub fn unit(&self, target: Target) -> Option<&Unit> {
         self.units.iter().find(|unit| {
             self.work_id == target.work
@@ -510,6 +587,8 @@ impl Change {
 #[serde(rename_all = "camelCase")]
 pub struct HomeFeed {
     #[serde(default)]
+    pub comments: Vec<FamilyActivity>,
+    #[serde(default)]
     pub featured: Vec<WorkSummary>,
     pub upcoming: Vec<Upcoming>,
     #[serde(default)]
@@ -524,8 +603,25 @@ pub struct HomeFeed {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FamilyActivity {
+    pub author_name: String,
+    pub work: WorkSummary,
+    pub kind: String,
+}
+
+#[derive(Deserialize)]
 pub struct Recommendations {
     pub items: Vec<WorkSummary>,
+    #[serde(default)]
+    pub matches: Vec<WorkMatch>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkMatch {
+    pub work_id: Uuid,
+    pub percentage: u8,
 }
 
 #[derive(Deserialize)]
@@ -599,6 +695,18 @@ pub struct CatalogEntry {
     #[serde(rename = "watchState")]
     pub watch_state: Option<String>,
     pub installment: Option<Upcoming>,
+    #[serde(rename = "groupKey")]
+    pub group_key: Option<String>,
+    pub status: Option<String>,
+    #[serde(rename = "watchProgress")]
+    pub watch_progress: Option<CatalogProgress>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogProgress {
+    pub released_units: u32,
+    pub watched_released_units: u32,
 }
 
 #[derive(Deserialize)]
@@ -608,6 +716,7 @@ pub struct WorkSummary {
     canonical_title: String,
     title_ar: Option<String>,
     pub release_year: Option<i32>,
+    pub release_status: Option<String>,
     #[serde(default)]
     pub summary: String,
     pub poster: Option<Artwork>,
@@ -642,12 +751,50 @@ impl WorkSummary {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkDetail {
     #[serde(flatten)]
     pub work: WorkSummary,
     pub installments: Vec<Installment>,
     #[serde(default)]
     pub contributions: Vec<Contribution>,
+    pub audience: Option<String>,
+    pub content_warnings: Option<String>,
+    pub analysis_notes: Option<String>,
+    pub sexuality_risk: Option<String>,
+    pub behavioral_risk: Option<String>,
+    pub theology_risk: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<DetailLabel>,
+    #[serde(default)]
+    pub tones: Vec<DetailLabel>,
+    #[serde(default)]
+    pub tags: Vec<DetailLabel>,
+    #[serde(default)]
+    pub countries: Vec<DetailLabel>,
+    #[serde(default)]
+    pub languages: Vec<String>,
+    #[serde(default)]
+    pub trivia: Vec<String>,
+    #[serde(default)]
+    pub awards: Vec<WorkAward>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailLabel {
+    pub slug: String,
+    pub label_ar: Option<String>,
+    pub label_en: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkAward {
+    pub organization_name: String,
+    pub category: String,
+    pub year: Option<i32>,
+    pub result: Option<String>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -686,23 +833,48 @@ pub fn assigned_artwork(assignments: &[Assignment], role: &str) -> Option<Uuid> 
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Installment {
     pub id: Uuid,
+    pub kind: Option<String>,
     pub title: String,
     pub summary: String,
     pub episodes: Vec<Episode>,
+    pub release_date: Option<String>,
+    pub runtime_minutes: Option<u32>,
+    pub status: Option<String>,
+    pub scores: Option<Criteria>,
+    #[serde(default)]
+    pub artwork: Vec<Assignment>,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Criteria {
+    pub story: Option<f32>,
+    pub characters: Option<f32>,
+    pub depth: Option<f32>,
+    pub world_building: Option<f32>,
+    pub originality: Option<f32>,
+    pub craft: Option<f32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Episode {
     pub id: Uuid,
     pub number: String,
     pub title: Option<String>,
     pub summary: String,
-    #[serde(rename = "runtimeMinutes")]
     pub runtime_minutes: Option<u32>,
+    pub release_date: Option<String>,
     #[serde(default)]
     pub artwork: Vec<Assignment>,
+}
+
+pub fn episode_label(number: &str) -> String {
+    let number = number.strip_suffix(".00").unwrap_or(number);
+    format!("الحلقة \u{2066}{number}\u{2069}")
 }
 
 #[cfg(test)]

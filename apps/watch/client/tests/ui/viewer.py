@@ -110,6 +110,7 @@ check(
     "تعذّر الاتصال",
 )
 work = "work-97100000-0000-4000-8000-000000000001"
+work_viewport = f"page-viewport-{work}"
 season = "installment-97200000-0000-4000-8000-000000000001"
 sign_in = [
     ("wait", "other-account"), ("tap", "other-account"),
@@ -120,14 +121,28 @@ sign_in = [
 ]
 show_sidebar = [("shortcut", "b"), ("wait", "browse")]
 desktop_sign_in = sign_in + show_sidebar
+open_catalog = [("tap", "browse"), ("wait", "all-works"), ("tap", "all-works")]
 catalog = [
-    ("tap", "browse"), ("wait", "browse-page"),
-    ("tap", "catalog-search"), ("type", "القمر"), ("tap", "search"),
+    *open_catalog, ("wait", "browse-page"),
+    ("tap", "catalog-search"), ("type", "القمر"), ("advance", 0.4),
     ("wait", "search-results"),
     ("wait", work), ("tap", work), ("wait", season), ("tap", season),
 ]
 enroll = probe(origin) + [("wait", "server-found"), ("tap", "enroll")]
 tree = check("enroll-sign-in-and-view", enroll + desktop_sign_in + catalog, "رحلة القمر")
+member_key = "member-97000000-0000-4000-8000-000000000001"
+check(
+    "family-browse-index",
+    sign_in + [("tap", "tab-browse"), ("wait", member_key)],
+    "العائلة", size="360x800", scene="arabic-light",
+    required=("primary-tabs", "all-works", *(f"library-{i}" for i in range(1, 8))),
+)
+check(
+    "family-avatar-profile-and-back",
+    desktop_sign_in + [("tap", "browse"), ("wait", member_key), ("tap", member_key),
+                       ("wait", "profile-favorites"), ("tap", "page-back"), ("wait", member_key)],
+    "مسلسلات وكرتون", required=("browse-landing", "library-7"),
+)
 remembered_admin = "entry-account-97000000-0000-4000-8000-000000000001"
 chooser = check(
     "remembered-account-chooser",
@@ -177,7 +192,8 @@ hidden_tree = check(
     "home-sidebar-hidden",
     desktop_sign_in + [("shortcut", "b"), ("magnify", 0.10), ("shortcut", "-"), ("shortcut", "=")],
     "صدر حديثًا",
-    required=("navigation-toggle", "home-hero"),
+    required=("home-hero",),
+    absent=("navigation-toggle",),
     scene="arabic-dark",
     size="1560x900",
 )
@@ -195,6 +211,7 @@ hover_boxes = {node["key"]: node["rect"] for node in hover_tree["elements"] if "
 assert hover_boxes["viewer-nav"][2] > 180, hover_boxes["viewer-nav"]
 assert hover_boxes["viewer-nav"][0] > 1200, hover_boxes["viewer-nav"]
 assert hover_boxes["main-pane"] == home_boxes["main-pane"], hover_boxes["main-pane"]
+assert hover_boxes["sidebar-peek-panel"][1] < 2, hover_boxes["sidebar-peek-panel"]
 left_tree = check(
     "home-sidebar-pointer-leave",
     sign_in + [("move", "sidebar-peek-edge"), ("wait", "sidebar-peek-panel"),
@@ -207,9 +224,9 @@ assert next(node["rect"][2] for node in left_tree["elements"] if node.get("key")
 check(
     "home-sidebar-hover-navigation",
     sign_in + [("move", "sidebar-peek-edge"), ("wait", "sidebar-peek-panel"),
-               ("tap", "watch-nav"), ("wait", "watch-nav-page")],
-    "متابعة المشاهدة",
-    required=("watch-nav-page",),
+               ("tap", "episodes"), ("wait", "episodes-page")],
+    "الحلقات",
+    required=("episodes-page",),
     absent=("sidebar-peek-panel",),
 )
 check(
@@ -280,24 +297,26 @@ check(
         ("wait", planet), ("focus", planet), ("key", "ContextMenu"), ("wait", "preview-open"),
     ],
     "عالم المدار",
-    required=("card-preview-details", "art-space", "preview-open"),
+    required=("card-preview-details", "art-space", "preview-open", "preview-art"),
     absent=("browse-page", "preview-close"),
     scene="arabic-light",
 )
 check(
     "wide-work-card-preview",
     desktop_sign_in + [
-        ("tap", "browse"), ("wait", work), ("secondary-click", work),
+        *open_catalog, ("wait", work), ("secondary-click", work),
         ("wait", "preview-open"),
     ],
     "افتح العمل",
-    required=("card-preview-details", "art-space"),
+    required=("card-preview-details", "art-space", "preview-art", "work-release-edge"),
     absent=("work-page",),
     scene="arabic-dark",
 )
 check(
     "episode-hold-opens-preview-only",
-    desktop_sign_in + catalog + [("hold", episode), ("wait", "preview-open")],
+    desktop_sign_in + catalog + [
+        ("scroll", (work_viewport, -510.0)), ("hold", episode), ("wait", "preview-open"),
+    ],
     "اعرض تفاصيل المشاهدة",
     required=("work-page", "card-preview-details", "art-space"),
     absent=("episode-details",),
@@ -308,7 +327,7 @@ check(
     "compact-person-preview",
     sign_in + [
         ("tap", "navigation-toggle"), ("wait", "viewer-nav"),
-        ("tap", "people"), ("wait", entity), ("focus", entity),
+        ("tap", "browse"), ("wait", "people"), ("focus", "people"), ("key", "Enter"), ("wait", entity), ("focus", entity),
         ("key", "ContextMenu"), ("wait", "preview-open"),
     ],
     "ريم سليم",
@@ -341,7 +360,7 @@ check(
 check(
     "people-name-and-role-filter",
     desktop_sign_in + [
-        ("tap", "people"), ("wait", entity),
+        ("tap", "browse"), ("wait", "people"), ("focus", "people"), ("key", "Enter"), ("wait", entity),
         ("tap", "directory-search"), ("type", "Reem Salim"),
         ("tap", "person-role-trigger"), ("wait", "person-role-option-director"),
         ("tap", "person-role-option-director"),
@@ -353,7 +372,7 @@ check(
 check(
     "studios-hidden-and-shape",
     desktop_sign_in + [
-        ("tap", "studios"), ("wait", studio),
+        ("tap", "browse"), ("wait", "studios"), ("focus", "studios"), ("key", "Enter"), ("wait", studio),
         ("tap", "studio-shape-trigger"), ("wait", "studio-shape-option-wide"),
         ("tap", "studio-shape-option-wide"),
         ("tap", "directory-visibility-trigger"),
@@ -390,7 +409,7 @@ check(
 check(
     "planets-search",
     desktop_sign_in + [
-        ("tap", "planets"), ("wait", "planet-fixture-orbit"),
+        ("tap", "browse"), ("wait", "planets"), ("focus", "planets"), ("key", "Enter"), ("wait", "planet-fixture-orbit"),
         ("tap", "planet-search"), ("type", "لا يوجد"),
     ],
     "لا توجد كواكب مطابقة.",
@@ -399,7 +418,7 @@ check(
     size="1320x900",
 )
 planet_detail = desktop_sign_in + [
-    ("tap", "planets"), ("wait", "planet-fixture-orbit"),
+    ("tap", "browse"), ("wait", "planets"), ("focus", "planets"), ("key", "Enter"), ("wait", "planet-fixture-orbit"),
     ("tap", "planet-fixture-orbit"), ("wait", "planet-page"),
 ]
 check(
@@ -434,6 +453,7 @@ check(
         ("wait", "work-page"),
     ],
     "فيلم رسائل الغابة",
+    required=("work-hero", "work-play", "linked-files"),
     size="1320x900",
     scene="arabic-light",
 )
@@ -444,30 +464,123 @@ check(
         ("tap", "calendar"), ("wait", "calendar-season-filter"),
         ("tap", "calendar-upcoming"),
         ("wait", "calendar-release-97200000-0000-4000-8000-000000000006"),
+        ("tap", "calendar-release-97200000-0000-4000-8000-000000000006"),
+        ("wait", "work-hero"),
+        ("tap", "work-guide"), ("wait", "work-guide-content"),
     ],
-    "موسم الربيع التجريبي",
+    "دليل الوالدين",
+    required=("installment-97200000-0000-4000-8000-000000000006",),
     size="360x800",
     scene="arabic-dark",
 )
 check(
     "studio-card-opens-filtered-works",
     desktop_sign_in + [
-        ("tap", "studios"), ("wait", studio), ("tap", studio),
+        ("tap", "browse"), ("wait", "studios"), ("focus", "studios"), ("key", "Enter"), ("wait", studio), ("tap", studio),
         ("wait", "browse-page"), ("wait", work),
     ],
     "استوديو مدار",
     required=(work, "page-back"),
     absent=("work-97100000-0000-4000-8000-000000000002",),
 )
+display_tree = check(
+    "browse-display-dialog-width",
+    desktop_sign_in + [*open_catalog, ("wait", work), ("tap", "browse-display"), ("wait", "browse-table")],
+    "معلومات البطاقة",
+    size="1320x900",
+    scene="arabic-dark",
+)
+assert next(node["rect"][2] for node in display_tree["elements"] if node.get("key") == "browse-layout") < 460
+check(
+    "browse-facet-search-and-review",
+    desktop_sign_in + [
+        *open_catalog, ("wait", work), ("tap", "browse-filters"),
+        ("wait", "browse-facet-search"), ("tap", "browse-facet-search"), ("type", "عالم المدار"),
+        ("wait", "browse-option-planets-fixture-orbit"), ("tap", "browse-option-planets-fixture-orbit"),
+        ("tap", "browse-filter-selected"), ("wait", "browse-option-planets-fixture-orbit"),
+    ],
+    "اضغط على خيار لإزالته.",
+    required=("browse-filter-count",),
+    size="1320x900",
+    scene="arabic-light",
+)
+check(
+    "browse-display-and-advanced-filter",
+    desktop_sign_in + [
+        *open_catalog, ("wait", work),
+        ("tap", "browse-display"), ("wait", "browse-table"), ("tap", "browse-table"), ("key", "Escape"),
+        ("tap", "browse-filters"), ("wait", "browse-privacy-trigger"),
+        ("tap", "browse-privacy-trigger"), ("wait", "browse-privacy-option-private"),
+        ("tap", "browse-privacy-option-private"), ("tap", "browse-apply"),
+        ("wait", "work-97100000-0000-4000-8000-000000000004"),
+    ],
+    "الفيلم المخفي",
+    absent=(work, "browse-filter-sheet"),
+    size="1320x900",
+    scene="arabic-light",
+)
+work_hero = check(
+    "work-masthead-wide",
+    desktop_sign_in + catalog + [
+        ("wait", "work-hero-banner"), ("wait", "work-logo"), ("wait", "work-picture-ready"),
+    ],
+    "رحلة القمر",
+    size="1560x1000",
+    scene="arabic-dark",
+    required=("work-hero", "work-viewing-card", "work-guide-card", "work-release-poster", "page-back"),
+    absent=("work-title",),
+)
+work_boxes = {node["key"]: node["rect"] for node in work_hero["elements"] if "key" in node}
+hero_x, hero_y, hero_width, hero_height = work_boxes["work-hero"]
+assert hero_y < 20 and hero_height > 700, work_boxes["work-hero"]
+assert hero_x < work_boxes["work-viewing-card"][0] < work_boxes["work-logo"][0] < hero_x + hero_width
+assert work_boxes["page-back"][1] < hero_y + 55, work_boxes["page-back"]
+check(
+    "work-details-and-parental-guide",
+    desktop_sign_in + catalog + [
+        ("tap", "work-details"), ("wait", "work-info-content"), ("key", "Escape"),
+        ("tap", "work-rating"), ("wait", "work-rating-radar"), ("key", "Escape"),
+        ("scroll", (work_viewport, -420.0)),
+        ("tap", "work-guide"), ("wait", "work-guide-content"),
+    ],
+    "دليل الوالدين",
+    size="1320x900",
+    scene="arabic-dark",
+)
+check(
+    "work-discussion-inline",
+    desktop_sign_in + catalog + [
+        ("tap", "work-discussion"), ("wait", "work-comment"), ("wait", "work-discussion-content"),
+    ],
+    "نقاش العائلة",
+    size="1320x900",
+    scene="arabic-dark",
+    required=("work-page", "work-discussion-section", "work-comment-send"),
+    absent=("work-panel",),
+)
+check(
+    "work-episode-neighbors",
+    desktop_sign_in + catalog + [
+        ("scroll", (work_viewport, -620.0)), ("tap", episode), ("wait", "episode-next"),
+        ("tap", "episode-next"), ("wait", "episode-previous"),
+        ("tap", "episode-back"), ("wait", "work-hero"),
+    ],
+    "الحلقات",
+    size="900x880",
+    scene="arabic-light",
+    absent=("episode-details",),
+)
 check(
     "reopen-and-view-episode",
     desktop_sign_in + catalog + [
-        ("tap", episode), ("wait", "episode-details"),
+        ("scroll", (work_viewport, -620.0)), ("tap", episode), ("wait", "episode-details"),
         ("tap", "mark-watched"), ("wait", "unwatch"),
         ("tap", "unwatch"), ("wait", "mark-watched"),
+        ("tap", "episode-back"), ("wait", "work-page"),
         ("focus", "favorite"), ("key", "Enter"), ("wait", "unfavorite"),
-        ("tap", "browse"), ("wait", "browse-page"),
-        ("tap", "filter-favorites"), ("wait", "catalog-results-favorites"),
+        *open_catalog, ("wait", "browse-page"),
+        ("tap", "browse-watch-trigger"), ("wait", "browse-watch-option-favorites"),
+        ("tap", "browse-watch-option-favorites"), ("wait", "catalog-results-favorites"),
         ("tap", work), ("wait", "work-page"), ("wait", "unfavorite"),
         ("tap", "unfavorite"), ("wait", "favorite"),
     ],
@@ -485,10 +598,10 @@ check(
 tree_sidebar = check(
     "rtl-sidebar-and-child-route",
     desktop_sign_in + [
-        ("tap", "library"), ("wait", "library-page"),
-        ("tap", "open-collections"), ("wait", "collections-page"),
-        ("tap", "page-back"), ("wait", "library-page"),
-        ("tap", "search-nav"), ("wait", "catalog-search"),
+        ("tap", "account"), ("wait", "account-page"),
+        ("tap", "profile-collections"), ("wait", "profile-activity"),
+        ("tap", "page-back"), ("wait", "account-page"),
+        ("tap", "browse"), ("wait", "catalog-search"),
         ("tap", "settings"), ("wait", "settings-page"),
         ("tap", "open-torrent-addons"), ("wait", "torrent-addons-page"),
     ],
@@ -523,16 +636,15 @@ catalog_member_sign_in = [
 check(
     "compact-member-navigation",
     catalog_member_sign_in + [
-        ("tap", "navigation-toggle"), ("wait", "viewer-nav"),
-        ("tap", "watch-nav"), ("wait", "watch-nav-page"),
-        ("tap", "open-episodes"), ("wait", "episodes-page"),
-        ("tap", "page-back"), ("wait", "watch-nav-page"),
-        ("tap", "navigation-toggle"), ("wait", "viewer-nav"),
+        ("tap", "tab-browse"), ("wait", "library-2"), ("tap", "library-2"),
+        ("wait", "library-episodes"), ("tap", "library-episodes"), ("wait", "clear-library-scope"),
+        ("tap", "page-back"), ("wait", "library-episodes"),
+        ("tap", "tab-episodes"), ("wait", "episodes-page"),
     ],
-    "المشاهدة",
+    "الحلقات",
     size="360x800",
     scene="arabic-dark",
-    required=("navigation-toggle", "viewer-nav", "watch-nav-page"),
+    required=("primary-tabs", "episodes-page"),
     absent=("sidebar", "admin"),
 )
 check(

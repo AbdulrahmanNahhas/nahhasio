@@ -141,7 +141,7 @@ order by release_date desc nulls last,t.sort_title,t.id limit 10) featured"#,
         .await?
         .0;
     transaction.commit().await?;
-    let recommendations = super::recommendations::personal(&pool, &user.id).await?;
+    let recommendations = super::recommendations::personal(&pool, &user.id, watch).await?;
     Ok((
         [(header::VARY, "Prefer")],
         Json(

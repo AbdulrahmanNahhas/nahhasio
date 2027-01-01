@@ -46,6 +46,7 @@ pub fn routes(pool: PgPool) -> Router {
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/me/device", post(device::register))
         .route("/api/v1/me", get(profile::get).patch(profile::update))
+        .route("/api/v1/profiles", get(profile::directory))
         .route("/api/v1/profiles/{id}", get(profile::public))
         .route(
             "/api/v1/profiles/{id}/overview",

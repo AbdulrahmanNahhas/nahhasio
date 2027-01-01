@@ -319,6 +319,11 @@ async fn catalog(fixture: &Fixture, member: &str) {
             for episode in items(&body[key]) {
                 assert_eq!(episode.get("hasLinkedFile").is_some(), include);
             }
+            if schema == "HomeFeed" {
+                for work in items(&body["recommendations"]["items"]) {
+                    assert_eq!(work.get("releaseStatus").is_some(), include);
+                }
+            }
         }
         for (path, schema, fields) in [
             (

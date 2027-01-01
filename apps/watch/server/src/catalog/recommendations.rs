@@ -1,5 +1,5 @@
 //! Explainable catalog suggestions, without fabricated viewing history or popularity.
-use super::{ApiResult, queries, tracking, validate_id};
+use super::{ApiResult, queries, summary_with_release_status, tracking, validate_id};
 use crate::auth::User;
 use axum::{
     Extension, Json,
@@ -28,10 +28,19 @@ pub(super) async fn recommend(
             .await?;
         return Ok(Json(result.0));
     }
-    Ok(Json(personal(&pool, &user.id).await?))
+    Ok(Json(personal(&pool, &user.id, false).await?))
 }
 
-pub(super) async fn personal(pool: &PgPool, user_id: &str) -> ApiResult<Value> {
+pub(super) async fn personal(
+    pool: &PgPool,
+    user_id: &str,
+    release_status: bool,
+) -> ApiResult<Value> {
+    let summary = if release_status {
+        summary_with_release_status()
+    } else {
+        queries::summary()
+    };
     let query = format!(
         r#"with seeds as(select t.id from titles t where not t.is_private and t.workflow_status in ('draft','published') and (($2::uuid is not null and t.id=$2::uuid) or ($2::uuid is null and exists(select 1 from account_title_states ats join accounts a on a.id=ats.account_id where a.auth_user_id=$1 and a.status='active' and ats.title_id=t.id and (ats.is_favorite or ats.personal_rating>=4))))), ranked as (
 select ({summary}) item,t.sort_title,t.id,
@@ -42,7 +51,7 @@ and not exists(select 1 from account_playback_states ps join accounts a on a.id=
 and exists(select 1 from ({released_units}) units where is_released)
 ), page as(select * from ranked where affinity>0 or not exists(select 1 from seeds) order by affinity desc,(item#>>'{{score,rating}}')::double precision desc nulls last,sort_title,id limit 24)
 select jsonb_build_object('items',coalesce((select jsonb_agg(item order by affinity desc,(item#>>'{{score,rating}}')::double precision desc nulls last,sort_title,id) from page),'[]'::jsonb),'basis',case when $2::uuid is not null then 'related' when exists(select 1 from seeds) then 'personal' else 'editorial' end)"#,
-        summary = queries::summary(),
+        summary = summary,
         released_units = tracking::units("t.id", "null::uuid")
     );
     let result = sqlx::query_scalar::<_, SqlJson<Value>>(AssertSqlSafe(query))

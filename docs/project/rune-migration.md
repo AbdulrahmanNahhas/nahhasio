@@ -32,29 +32,40 @@ and form controls with `rune-theme-opencode`. Settings includes administrator-on
 for server health, maintenance, accounts, restrictions, devices, providers and torrent add-ons.
 The signed-in shell shows navigation controls only when needed and uses Rune Kit's bottom
 `Sheet` for its compact menu. Page headings and Settings own the page title and appearance.
-On desktop, hovering the right edge reveals the sidebar over the page. The menu button or
-`Ctrl+B` docks or hides it. `Ctrl+=`, `Ctrl+-`, and `Ctrl+0` zoom and reset the UI; Rune also
+On desktop, hovering the right edge reveals the full-height sidebar over the page. `Ctrl+B`
+docks or hides it. The compact menu has its own button. The sidebar groups viewing,
+discovery and personal routes, with administration above Settings for administrators.
+`Ctrl+=`, `Ctrl+-`, and `Ctrl+0` zoom and reset the UI; Rune also
 handles touchpad magnification.
 Saved-library selection, remembered accounts, and administrative editing and maintenance actions
 still need Compose parity. Browse, Search, work/episode details and playback stay reachable.
 
 The first content slice adds reusable Watch cards for works, people, studios and episodes.
 Right-click, hold or use the keyboard context menu to preview a card; ordinary activation
-opens the work, filters to an entity's works, or expands episode details. Compare the cards
+opens the work, filters to an entity's works, or opens the episode page. Compare the cards
 with the Kotlin client against the same local catalog before refining individual screens.
 
 Home uses a full-width hero inside the inset page frame. It waits for the next banner before
 crossfading and falls back to the poster when the banner is unavailable. Continue Watching,
 recent releases, episodes, recommendations, upcoming releases, planets, studios, people, and
 winners follow the hero. Optional shelves load separately from the feed using the existing
-viewer endpoints. The floating desktop preview presents artwork, title and actions, with arrow
-keys to select an action; compact windows use a bottom sheet.
+viewer endpoints. Artwork previews fly above shelf clips. The desktop preview presents artwork,
+title and actions with arrow-key focus; compact windows use a bottom sheet.
 
-Review **Home** and **Work Details** one screen at a time, then Browse and Search. Consider an
-OpenCode-style Ctrl+K search dialog in its own slice. Use Compose to inventory screen content,
-actions and navigation. Review compact and wide Arabic RTL in both themes, with keyboard and
-pointer. Exercise loading, empty and error states and confirm that Back restores focus and
-scroll. Use the disposable viewer for writes and the local catalog for visual review.
+Browse uses live in-place search, server-side library presets, sorting, grouping, and
+work/release views. Compact desktop dialogs and mobile sheets cover searchable catalog facets,
+selected filters, years, ratings and live result counts, plus poster, banner, logo and table
+presentations.
+
+Work uses an edge-to-edge banner with a logo or title, play actions and viewing progress.
+The desktop overview pairs the synopsis and releases with the parental guide; the episode grid
+adapts to the available width. Credits and related works use the shared shelves. Work information,
+rating breakdown, and parental guide use desktop dialogs and mobile sheets. Family discussion
+expands inline on the Work page.
+The episode page keeps source and watched-state
+controls with previous/next episode navigation and a return to the selected release.
+Review compact and wide Arabic RTL with keyboard and pointer. Use the disposable viewer
+for writes and the local catalog for visual review.
 
 `crates/ui` owns theme tokens and reusable primitives such as buttons, fields, tabs, menus,
 dialogs, focus states and feedback. Build on rune-kit and add gallery examples as the two screens

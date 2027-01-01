@@ -26,4 +26,4 @@ if [[ -n "$mode" ]]; then
 fi
 # The X11 toolkit initializes the process locale from the environment. Configure
 # libmpv's numeric locale before starting the JVM rather than changing it in JNI.
-env -u LC_ALL LC_NUMERIC=C gradle --no-daemon -p "$root/apps/watch/compose" run "${args[@]}"
+env -u LC_ALL LC_NUMERIC=C gradle --console=plain -p "$root/apps/watch/compose" run "${args[@]}"

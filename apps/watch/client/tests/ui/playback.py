@@ -157,7 +157,9 @@ def exercise(binary, root, env, sign_in, catalog, tree, *, torrent_only):
             activate = click if torrent_only else tap
             if not torrent_only:
                 sources.insert(0, (episodes[1], "linked-files"))
-            for episode, key in sources:
+            for index, (episode, key) in enumerate(sources):
+                if index:
+                    activate("episode-back")
                 activate(episode)
                 activate(key)
                 activate("play-0")
