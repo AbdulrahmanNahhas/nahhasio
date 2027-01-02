@@ -4,7 +4,7 @@ This bundle installs the catalog server and PostgreSQL. The Linux Flatpak runs a
 desktop application on the TV PC or another LAN machine. There is no website or Jellyfin service.
 Original-file streaming and the separate rootless media import worker have their own acceptance.
 The server image recipe compiles native torrent leases into the API process, not a second service.
-Installation does not need Nix, Cargo, Node or a source checkout.
+Installation uses the release artifacts without requiring a development environment.
 
 Implementation is ready for installation acceptance; no Fedora installation is claimed by the
 source/static checks. Do not run installation commands against the laptop's development database.
@@ -39,7 +39,7 @@ podman build -f packaging/server/Containerfile -t localhost/nahhasio-server:0.1.
 
 Release CI should pass digest-qualified `RUST_IMAGE`, `RUNTIME_IMAGE` and `DENO_IMAGE` build arguments and
 record those inputs. The local defaults are build conveniences, not pinned release provenance.
-The final runtime contains no source checkout/Node toolchain. The installation accepts only
+The final runtime contains only runtime tools and compiled application binaries. The installation accepts only
 fully qualified digest references, for example `registry.example/repository@sha256:<digest>`.
 Use release metadata for the server digest/schema digest and a resolved PostgreSQL 17 image
 digest; do not invent those values. PostgreSQL major upgrades are separate maintenance work.
@@ -120,7 +120,7 @@ python3 packaging/server/transfer.py export \
   --artwork-root "$PWD/data/media" \
   --private-config-root "$PWD/data/server-config" \
   --output-root "$PWD/data/backups/server-transfer" \
-  --schema-root "$PWD/packages/database/drizzle" \
+  --schema-root "$PWD/crates/catalog-core/migrations" \
   --schema-version "$task_schema" \
   --version 0.1.0 \
   --source-quiesced

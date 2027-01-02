@@ -79,7 +79,7 @@ them. Use the [provider plan](provider-plan.md) for source and cache policies.
 
 ## Identity and tracking
 
-The current [title and playback state schema](../../packages/database/src/schema.ts) is keyed
+The current [title and playback state schema](../../crates/catalog-core/migrations/0000_current_catalog.sql) is keyed
 to local catalog titles, installments, and episodes. Design an additive account-owned
 reference and tracking path through the existing review and migration process. Keep a stable
 provider namespace, external ID, media kind, and optional confirmed episode identity. Store only

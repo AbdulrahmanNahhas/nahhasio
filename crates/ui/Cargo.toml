@@ -1,0 +1,17 @@
+[package]
+name = "nahhas-ui"
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.99.1"
+license.workspace = true
+
+[dependencies]
+rune.workspace = true
+rune-kit.workspace = true
+rune-theme-opencode.workspace = true
+
+[dev-dependencies]
+rune-kit = { workspace = true, features = ["shell-layout"] }
+
+[lints]
+workspace = true

@@ -7,61 +7,9 @@
       "binary": {
         "arguments": ["--query-driver=/nix/store/*/bin/g++,/nix/store/*/bin/clang++"]
       }
-    },
-    "oxlint": {
-      "initialization_options": {
-        "settings": {
-          "configPath": null,
-          "run": "onSave",
-          "disableNestedConfig": false
-        }
-      }
-    },
-    "oxfmt": {
-      "initialization_options": {
-        "settings": {
-          "fmt.configPath": null
-        }
-      }
     }
   },
   "languages": {
-    "JavaScript": {
-      "format_on_save": "on",
-      "formatter": {
-        "language_server": {
-          "name": "oxfmt"
-        }
-      },
-      "language_servers": ["oxfmt", "oxlint", "vtsls", "..."]
-    },
-    "TypeScript": {
-      "format_on_save": "on",
-      "formatter": {
-        "language_server": {
-          "name": "oxfmt"
-        }
-      },
-      "language_servers": ["oxfmt", "oxlint", "vtsls", "..."]
-    },
-    "JSON": {
-      "format_on_save": "on",
-      "formatter": {
-        "language_server": {
-          "name": "oxfmt"
-        }
-      },
-      "language_servers": ["oxfmt", "..."]
-    },
-    "JSONC": {
-      "format_on_save": "on",
-      "formatter": {
-        "language_server": {
-          "name": "oxfmt"
-        }
-      },
-      "language_servers": ["oxfmt", "..."]
-    },
     "Markdown": {
       "format_on_save": "on",
       "formatter": "language_server"

@@ -28,8 +28,7 @@ must use the selected `--config-root "$HOME/Nahhasio/config"`, not the generic d
   Default source-development roots are `data/media/uploads` and `data/media`.
 - Device video destination: `NAHHASIO_VIDEO_ROOT`, otherwise `~/Videos/nahhasio`.
 - Device job state: XDG state directory, normally `~/.local/state/nahhasio`.
-- Full editor/providers/artwork: shared Rust services; no Node worker or repository source is
-  needed by the installed server. Node/pnpm remains development/build tooling for the desktop.
+- Full editor/providers/artwork: shared Rust services bundled with the installed server.
 - Debug-only generic administration: `NAHHASIO_LOCAL_ADMIN=true` and a private token; the
   server requires a debug build bound to loopback. This is not a production client credential.
 
@@ -42,9 +41,12 @@ PostgreSQL owns identities/metadata/links/state. Artwork/video/subtitle bytes li
 filesystem roots. Podman mounts account for service ownership, read/write needs and
 Fedora SELinux labels. Never treat all data/ directories as disposable caches.
 
-`data/nahhasio.db` is a retained SQLite recovery candidate. Recovery tooling requires an explicit
-`ARCADIA_V1_DB_PATH` and absolute `ARCADIA_V1_ARTWORK_ROOT`. Old artwork recovered under `data/recovery/legacy-build-artwork` may need
-reconciliation; do not delete it or import it automatically. Private backups/captures remain ignored.
+`data/nahhasio.db` is a retained pre-PostgreSQL SQLite recovery candidate. The one-time
+v1 import, consolidation and repair scripts remain in Git at `ef140bbc9cadd466a8663f84199b199c2f0e64ad`.
+Keep that revision with any v1 recovery sources and examine copies in isolation. Current
+recovery uses the PostgreSQL backup and restore tooling below. For reviewed individual records,
+the Rust CLI supports `work apply` and `media ingest`. Preserve recovered artwork under
+`data/recovery/legacy-build-artwork` for reconciliation.
 
 Device caches, completed device downloads and server library originals are separate. Removing a
 device copy must not delete server originals. Missing paths or space should produce recoverable
@@ -84,8 +86,8 @@ command interface. Recovery tools remain usable if the API cannot start. Full in
 failed-update/restore behavior must be accepted on isolated data before production activation.
 
 Use the [HTTPS catalog editor](catalog-operator.md) for routine authorized family catalog
-operations. The scoped remote CLI is planned for 0.2.2. The host `operator` uses direct database
-credentials for separately authorized maintenance.
+operations. The host `operator` uses direct database credentials for separately authorized
+maintenance.
 
 ## Private provider configuration
 

@@ -2,7 +2,7 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"))
-        .join("../../packages/database/drizzle");
+        .join("migrations");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut paths = fs::read_dir(&root)
         .expect("single migration history")

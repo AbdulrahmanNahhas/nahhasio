@@ -32,8 +32,8 @@ established native HDR, cross-vendor window acceptance, or installed Flatpak beh
   capped at 1920 pixels per edge and 1080p worth of pixels. Resize also redraws a paused frame.
   The software path still copies RGB through JNI and does not own compositor presentation
   timestamps. This is a bounded improvement for the default player, not the 4K GPU cutover.
-  See the [native preview](../../apps/client/src/desktopMain/native/playback_proof.c) and
-  [Compose desktop adapter](../../apps/client/src/desktopMain/kotlin/DesktopPlayer.kt).
+  See the [native preview](../../apps/watch/compose/src/desktopMain/native/playback_proof.c) and
+  [Compose desktop adapter](../../apps/watch/compose/src/desktopMain/kotlin/DesktopPlayer.kt).
 - NuvioDesktop **0.1.41-alpha** uses different hosts. Its [Linux bridge](https://github.com/NuvioMedia/NuvioDesktop/blob/ba5fa773593395ea17485427c656dfc0e2538ac2/composeApp/src/desktopMain/native/linux/player_bridge.cpp#L1830-L1920)
   embeds mpv's own `vo=gpu` window into an AWT X11 child using `wid`. It tries X11 EGL, then
   X11 Vulkan with copy-back decoding. Its [WebKit controls](https://github.com/NuvioMedia/NuvioDesktop/blob/ba5fa773593395ea17485427c656dfc0e2538ac2/composeApp/src/desktopMain/native/linux/player_bridge.cpp#L739-L767)

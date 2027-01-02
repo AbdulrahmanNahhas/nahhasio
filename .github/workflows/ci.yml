@@ -31,12 +31,47 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check Kotlin source whitespace
-        run: python3 apps/client/gradle/check-kotlin-format.py
+        run: python3 apps/watch/compose/gradle/check-kotlin-format.py
       - name: Check Gradle wrapper and run desktop tests
         run: |
-          echo '238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5  apps/client/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
+          echo '238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5  apps/watch/compose/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          apps/client/gradlew -p apps/client --no-daemon desktopTest
+          apps/watch/compose/gradlew -p apps/watch/compose --no-daemon desktopTest
+  rune:
+    name: Rune Watch and shared UI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: rune-ubuntu24-rust1.99
+      - name: Install native playback headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmpv-dev libgbm-dev libegl-dev libgl-dev
+      - name: Check the Rune pin and test the Watch client and gallery
+        run: |
+          rune_rev=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["dependencies"]["rune"]["rev"])')
+          cargo install --locked --debug --git https://github.com/anomalyco/rune --rev "$rune_rev" --root "$RUNNER_TEMP/rune-cli" rune-cli
+          "$RUNNER_TEMP/rune-cli/bin/rune" check --pins-only --a11y
+          cargo clippy --locked -p nahhas-watch -p watch-mpv -p nahhas-ui --all-targets -- -D warnings
+          cargo test --locked -p nahhas-watch -p watch-mpv -p nahhas-ui --all-targets
+      - name: Verify Arabic Watch layouts and keyboard input headlessly
+        run: |
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/watch-config"
+          cargo build --locked -p nahhas-watch
+          target/debug/nahhas-watch --size 900x620 --tree "$RUNNER_TEMP/watch-wide.json" --settle
+          target/debug/nahhas-watch --scene arabic-dark --size 360x520 --tree "$RUNNER_TEMP/watch-rtl.json" --settle
+          target/debug/nahhas-watch --script apps/watch/client/tests/ui/reject-insecure-origin.json --tree "$RUNNER_TEMP/watch-invalid.json" --settle
+          grep -Fq 'افحص الاتصال' "$RUNNER_TEMP/watch-wide.json"
+          grep -Fq 'افحص الاتصال' "$RUNNER_TEMP/watch-rtl.json"
+          grep -Fq 'http://watch.example' "$RUNNER_TEMP/watch-invalid.json"
+          grep -Fq 'أدخل عنوان HTTPS' "$RUNNER_TEMP/watch-invalid.json"
   android:
     name: Android debug assembly
     if: github.event_name == 'workflow_dispatch' && inputs.android
@@ -48,16 +83,26 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           "${ANDROID_HOME:?Android SDK is unavailable}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0"
-          apps/client/gradlew -p apps/client --no-daemon -Pnahhasio.android=true :androidApp:assembleDebug
+          apps/watch/compose/gradlew -p apps/watch/compose --no-daemon -Pnahhasio.android=true :androidApp:assembleDebug
 
   interface:
-    name: Interface, contracts and database fixtures
+    name: OpenAPI and documentation compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The viewer contract check reads the numbered 0.2.0 baseline.
+      - name: Documentation links and skill metadata
+        run: python3 tools/docs/check_docs.py
+      - name: Compose viewer contract compatibility
+        run: python3 apps/watch/api/check_compose_compatibility.py
+      - name: Private catalog snapshots
+        run: python3 tools/fixtures/test_catalog_lists.py
+  server:
+    name: Rust server and operator CLI
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:23102/nahhasio_ci
-      ARCADIA_SEED_DEMO_ACCOUNTS: "true"
-      NODE_ENV: test
     services:
       postgres:
         image: postgres:17
@@ -72,41 +117,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # The viewer contract check reads the numbered 0.2.0 baseline.
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          version: 12.9.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Lint and formatting
-        run: pnpm lint && pnpm format:check
-      - name: Documentation links and skill metadata
-        run: python3 tools/docs/check_docs.py
-      - name: Contract drift and TypeScript
-        run: |
-          python3 packages/api-contract/scripts/check_compose_compatibility.py
-          python3 packages/api-contract/scripts/generate.py
-          git diff --exit-code -- packages/api-contract/src/generated.ts
-          pnpm typecheck
-      - name: Bootstrap disposable database fixtures
-        run: |
-          pnpm db:migrate
-          pnpm db:seed
-      - name: TypeScript and contract tests
-        run: pnpm -r test
-      - name: Build interface and shared tooling
-        run: pnpm -r build
-  server:
-    name: Rust server and operator CLI
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
@@ -128,6 +138,12 @@ jobs:
         run: cargo test --locked -p nahhasio-server -p nahhasio-cli -p nahhasio-catalog
       - name: Build installed Rust binaries
         run: cargo build --locked -p nahhasio-server -p nahhasio-cli
+      - name: Verify the bundled migration history on disposable PostgreSQL
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:23102/nahhasio_ci
+        run: |
+          target/debug/nahhasio migrate apply --write --json
+          target/debug/nahhasio migrate status --json | python3 -c 'import json, sys; s = json.load(sys.stdin); assert s["applied"] > 0 and not s["pending"], s'
 
   release:
     name: Release trust and signed repository metadata

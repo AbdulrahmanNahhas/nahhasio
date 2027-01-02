@@ -182,7 +182,7 @@ python3 "$HOME/Nahhasio/data/tools/install.py" --config-root "$HOME/Nahhasio/con
 ```
 
 Run the installed stable wrappers, which follow `tools/current`. The `releases/` directory is not
-the active tool version. Do not run Nix/devenv, install Node, or copy a source checkout to the
+the active tool version. Do not run Nix/devenv or copy a source checkout to the
 family PC for normal catalog operations.
 
 ## How inspection and editing worked before SSH

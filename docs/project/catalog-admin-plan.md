@@ -22,8 +22,8 @@ media jobs, and enabled maintenance operations. Browser routing is not authoriza
 
 The [historical GTK parental guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/src/features/work/parental-guide.tsx)
 showed **الألفاظ النابية والكحول** as **غير مقيّم** in its full view.
-[PostgreSQL](../../packages/database/src/schema.ts) and the
-[domain classification](../../packages/domain/src/classification.ts) store three dimensions.
+[PostgreSQL](../../crates/catalog-core/migrations/0000_current_catalog.sql) and the Rust
+[work document schema](../../crates/catalog-core/src/editor/contracts.json) store three dimensions.
 Each has four severity values. The missing piece is the **fourth dimension**, currently represented
 by the profanity and alcohol row.
 
@@ -46,7 +46,7 @@ by the profanity and alcohol row.
 
 ## Provider-assisted Add Work
 
-[Compose Add Work](../../apps/client/src/commonMain/kotlin/AddCatalogWork.kt) builds a private
+[Compose Add Work](../../apps/watch/compose/src/commonMain/kotlin/AddCatalogWork.kt) builds a private
 draft manually or from a supported ID. The [Rust provider operations](../../crates/catalog-core/src/editor/providers.rs)
 prepare provider data, and the work editor owns review, duplicate checks and save. Keep structured
 fields, document editing and CLI on that same work document. Next, let the same draft open from

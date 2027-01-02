@@ -30,7 +30,7 @@ jobs:
           FLATPAK_FINGERPRINT: ${{ vars.NAHHASIO_FLATPAK_GPG_FINGERPRINT }}
         run: |
           python3 - <<'PY'
-          import ast, json, os, re, runpy, tomllib, xml.etree.ElementTree as ET
+          import ast, os, re, runpy, tomllib, xml.etree.ElementTree as ET
           if os.environ.get("HAS_FLATPAK_KEY") != "true" or not re.fullmatch(r"[A-F0-9]{40,64}", os.environ.get("FLATPAK_FINGERPRINT", "")):
               raise SystemExit("Configure NAHHASIO_FLATPAK_GPG_KEY secret and NAHHASIO_FLATPAK_GPG_FINGERPRINT variable before building")
           version = os.environ.get("REQUESTED_VERSION") or os.environ["GITHUB_REF_NAME"].removeprefix("nahhasio-v")
@@ -39,10 +39,7 @@ jobs:
           with open("Cargo.toml", "rb") as stream:
               if tomllib.load(stream)["workspace"]["package"]["version"] != version:
                   raise SystemExit("Rust workspace version mismatch")
-          with open("package.json") as stream:
-              if json.load(stream)["version"] != version:
-                  raise SystemExit("Package version mismatch")
-          client_versions = [line.partition("=")[2].strip() for line in open("apps/client/gradle.properties")
+          client_versions = [line.partition("=")[2].strip() for line in open("apps/watch/compose/gradle.properties")
                              if line.startswith("nahhasioVersion=")]
           if client_versions != [version]:
               raise SystemExit("Compose client version mismatch")

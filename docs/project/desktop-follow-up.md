@@ -60,7 +60,9 @@ in [Beads](../development/tracker.md).
       and a genuinely ambiguous mapping. Check the saved slots after returning to the work.
 - [ ] **Catalog UX:** combine a library type, visibility and a missing-data filter. Open Configure Work
       from a result and from an episode. Verify the draft, before/after review, and focus/scroll on return
-      at wide and compact widths.
+      at wide and compact widths. Combine **Announced, not started** with a missing-artwork filter and
+      check the release label in both list and poster views. In Add Work, review an undated announced
+      release and discard the draft on the persistent catalog.
 - [ ] **Work editing:** check poster, banner, and logo together; open release details without moving
       the episode grid. Review a playback-policy draft and discard it on the persistent catalog. Use a
       disposable fixture to run a file check or reassignment through Downloads.

@@ -187,7 +187,7 @@ class ReleaseBoundaries(unittest.TestCase):
                     "--signing-key",
                     str(key),
                     "--schema-root",
-                    str(ROOT / "packages/database/drizzle"),
+                    str(ROOT / "crates/catalog-core/migrations"),
                     "--output",
                     str(root / "release"),
                 ],

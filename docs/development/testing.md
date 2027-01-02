@@ -6,16 +6,15 @@ catalog and disposable fixtures for writes. Report source, fixture and installed
 ## Quick checks
 
 ```sh
-devenv shell -- pnpm check
-devenv shell -- pnpm -r test
+devenv shell -- cargo fmt --all -- --check
+devenv shell -- cargo clippy --workspace --all-targets --locked -- -D warnings
 devenv shell -- cargo test --workspace --locked
 devenv shell -- cargo test --locked -p media-transfer --features http
 devenv shell -- python3 tools/docs/check_docs.py
 ```
 
-The recursive pnpm suite includes PostgreSQL schema integration tests. Run it against a disposable
-database with the migrations and test seed applied, as in [CI](../../.github/workflows/ci.yml).
-Use the isolated runners below for server and editor writes.
+The [server CI job](../../.github/workflows/ci.yml) applies the bundled migration history to
+disposable PostgreSQL 17. Use the isolated runners below for server and editor writes.
 
 ## Rust CLI and migration acceptance
 
@@ -26,20 +25,19 @@ devenv shell -- bash bin/test-rust-catalog
 This starts and removes a private socket-only PostgreSQL cluster under `/tmp`; it never uses the
 development/family `DATABASE_URL`. It exercises the bundled migration history, rollback, the shared
 maintenance lock, guarded/audited mutations, reference/scoped lookup, redaction and the actual CLI
-binary's JSON/exit behavior. Separate empty fixture databases prove Rust → Drizzle and Drizzle →
-Rust continuation of the same ledger without replaying migrations. The ignored Rust integration
+binary's JSON/exit behavior. It compares applied hashes and timestamps to the historical journal,
+checks that reapplication is a no-op, and rejects altered or missing ledgers. The ignored Rust integration
 test requires `NAHHASIO_TEST_DATABASE_URL` and refuses databases outside its named socket fixture.
 Do not set that variable to the family catalog. These checks are local runtime acceptance, not
 production migration, Fedora installation, native desktop or independent-backup acceptance.
 
-The same script runs `apps/server/tests/editor_postgres.rs` with private artwork storage and no
-usable Node worker. It covers Planets, People/Studios, credits, JSON reviews, work create/review/save,
+The same script runs `apps/watch/server/tests/editor_postgres.rs` with private artwork storage.
+It covers Planets, People/Studios, credits, JSON reviews, work create/review/save,
 reference lookup, image upload/deduplication/assignment/rename/unlink/deletion, stale/tampered tickets,
 retained files and old image paths, authorization, rollback and composite foreign-key deletion guards.
-It compares Rust and legacy TypeScript exports of the same persisted fixture and exercises the
-compiled CLI's whole-work merge import and rollback. It also compares all ten report presets,
-checks typed aggregation/discovery, explicit missing-reference creation, native media commands
-and guarded purge with retained files. All migrations use the single Drizzle ledger.
+It compares the work export and all ten report presets with captured synthetic reference results.
+It also checks whole-work merge import and rollback, typed aggregation, explicit
+missing-reference creation, and native media commands including guarded purge with retained files.
 By default this script makes no live provider requests. For an explicit provider smoke check,
 run `devenv shell -- env NAHHASIO_LIVE_PROVIDER_ACCEPTANCE=1 bash bin/test-rust-catalog`
 with the optional credentials described in [Environment configuration](getting-started.md#environment-configuration).
@@ -48,9 +46,52 @@ environment returns no candidates. Real artwork downloads, broad catalog-shape p
 Fedora/container/native UI and production transfer require separate acceptance. No live catalog
 mutation is authorized by this script.
 
+## Rune Watch gates
+
+Run the [pinned Rune tools](../project/rune-migration.md#rune-development) to check native
+windows, element trees, scripted input, screenshots and accessibility. Test trusted HTTPS and
+the authenticated viewer against the same disposable catalog used by Compose:
+
+```sh
+devenv shell -- bash bin/test-compose-viewer --rune
+devenv shell -- cargo test --locked -p nahhas-watch -p nahhas-ui --all-targets
+```
+
+The Rune journey uses a fresh socket-only PostgreSQL cluster and an explicitly trusted test CA.
+It exercises the current Rust server, and rejects a wrong hostname, unknown CA and changed
+server UUID. It also checks keyboard sign-in, Arabic RTL sidebar placement, compact member
+navigation, administrator Settings visibility, password changes, appearance persistence and
+server switching. Card coverage includes Home artwork, work previews by right-click, episode
+previews by hold, person previews from the keyboard, and studio-filtered Browse. Set
+`NAHHAS_RUNE_VIEWER_CAPTURES` to an existing private directory to retain
+screenshots and trees. This test does not require a desktop session or the Compose profile.
+The Home captures also cover the inset page frame, movie-only releases, the Continue Watching
+carousel and work picker, responsive family and upcoming panels, the floating right-edge
+sidebar, and synthetic keyboard and magnify events.
+The Work details fixture checks banner and logo rendering. The episode preview test
+checks Up/Down navigation through the action menu.
+The discovery journeys check episode kind, live search and scroll-triggered loading, opening
+Episodes from Home, Arabic names matched by a Latin alias, role selection, studio shape,
+administrator visibility, and planet search.
+Browse captures cover category counts, the poster fan, and hold-to-preview.
+Global Search covers pointer and shortcut access, Arabic and Latin aliases, keyboard selection,
+recent queries, and focus restoration. The HTTP fixture checks paginated groups and visibility
+for ordinary members, restricted accounts, and administrators.
+
+For native playback in a separate Weston session:
+
+```sh
+devenv --profile rune-test shell -- nahhas-watch test-player
+devenv --profile rune-test shell -- nahhas-watch test-player --torrent-only
+```
+
+The torrent smoke check covers source discovery, lease startup, moving video and close with a
+loopback seeder. It runs independently of device-file, subtitle and fullscreen checks. Real
+providers and public peers require separate acceptance.
+
 ## Compose and server contract gates
 
-Run the [Compose desktop suite and disposable viewer runner](../../apps/client/README.md).
+Run the [Compose desktop suite and disposable viewer runner](../../apps/watch/compose/README.md).
 The runner exercises the Kotlin transport with a synthetic Rust/PostgreSQL server and a loopback
 seeder; it does not prove public-peer availability or installed playback. Use
 `devenv shell -- bash bin/test-compose-viewer --server-only` for HTTP and torrent cases without
@@ -59,9 +100,9 @@ Compose build. The server image recipe enables `torrent-playback`; separately ve
 image, private cache setup and add-on configuration. Request `Prefer: include=torrent-playback` on
 `GET /api/v1/server/info` for the configured capability without changing the legacy response.
 
-TypeScript regeneration and the Compose compatibility comparison test the declared contract,
-not all Rust response behavior. The disposable viewer runner validates login, viewer state,
-media redaction and range delivery against the real Rust server with generated TypeScript schemas.
+The Compose compatibility comparison checks OpenAPI against the numbered release baseline.
+The disposable viewer runner validates login, viewer state, media redaction and range delivery
+against the real Rust server. Rust tests validate JSON responses directly against OpenAPI.
 It covers shared and private-only artwork, authorized 304s and denied conditional requests.
 It also checks that a member cannot access admin inventory and that merged media routes emit
 template-based traces. Keep Android assembly, Android playback and physical TV input as separate
@@ -82,11 +123,11 @@ The Compose CI job runs the desktop tests and a lightweight Kotlin whitespace ch
 locally with JDK 21:
 
 ```sh
-devenv --profile compose shell -- apps/client/gradlew -p apps/client desktopTest
-devenv shell -- python3 apps/client/gradle/check-kotlin-format.py
+devenv --profile compose shell -- apps/watch/compose/gradlew -p apps/watch/compose desktopTest
+devenv shell -- python3 apps/watch/compose/gradle/check-kotlin-format.py
 ```
 
-Declared versions live in `apps/client/gradle/libs.versions.toml`. The wrapper verifies its
+Declared versions live in `apps/watch/compose/gradle/libs.versions.toml`. The wrapper verifies its
 distribution checksum; desktop compile/test runtime configurations use `gradle.lockfile`.
 Refresh it intentionally with `desktopTest --write-locks` on Linux. Android transitives and
 Gradle plugin artifacts are not covered by this desktop lock. Kotlin 2.5.0 passed desktop

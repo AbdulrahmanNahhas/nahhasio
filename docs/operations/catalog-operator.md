@@ -15,36 +15,31 @@ change, and re-export. Refresh private derived lists after authorized family cha
 Use SSH for an explicitly authorized host/database operation that needs it. The installed
 direct PostgreSQL operator and the independent Shadow development copy have different targets.
 
-## 0.2.2 scoped operator CLI
+## Proposed scoped MCP for AI
 
-Deliver the first supported remote workflow on Shadow using the existing Rust editor service
-and document contract. Choose the target explicitly, show the server name and verified UUID,
-and expose structured output suitable for agents and humans. Start with capability discovery,
-bounded catalog search, work export, review/dry run, apply an explicit reviewed change, and
-re-export verification. Artwork and common references can follow through the same typed service.
-Use a named connection and a documented credential source so a new task can reuse the correct
-target without interactive SSH or re-entering connection details.
+Keep the local Rust CLI for recovery, migrations and deterministic scripts. Give agents a small
+MCP interface over the same authenticated Rust catalog operations used by Compose, without
+giving the MCP process the database owner's credentials. A second remote CLI is optional if
+human automation needs it; it would call the same operations.
 
-- Start with the supported application session flow if needed to deliver the client before
-  scoped keys. Establish a service-owned, separately revocable credential for regular
-  automation. Issue it through an authorized owner/admin flow with a named purpose, expiry,
-  and bounded capability such as catalog read or reviewed catalog write. Use protected local
-  credential storage or a separately managed secret source. Keep keys out of command arguments,
-  default output, Git, and shared logs.
-- Enforce the grant on the server and recheck it at save, including actor/session/credential
-  identity, current scope, server target and record revision. Bind review evidence to the exact
-  proposal. Use the existing transaction and audit model. Report conflicts or server restart
-  as needing a fresh review. Make ambiguous retry outcomes verifiable by re-reading the target.
-- Share JSON schema and result handling with the normal editor. Prefer an ordinary CLI over a
-  separate gateway. Consider an agent tool adapter only once several real workflows establish
-  a need. Support results with IDs, revisions, safe error categories, and a readable diff.
-  Treat database migrations, arbitrary SQL, host commands, maintenance, credential reads and
-  destructive operations as separate scopes. Keep PostgreSQL and host administration private.
-- Verify on a disposable restored server with a real HTTPS client. Exercise explicit target
-  selection, expired/revoked tokens, read-only scope, private or unauthorized records,
-  stale reviews, duplicate requests, and post-save verification. Measure how many commands
-  and interactions a routine edit takes from a fresh agent session. Test application releases
-  and older server capability responses before making the new path the default.
+1. **Read-only pilot on Shadow.** Start with local `stdio`, an explicit server selection with
+   verified identity, and a separately revocable read grant. Expose bounded work search,
+   selected work details, and release or missing-data queues. Return structured results with IDs
+   and clear errors. Use the [official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk)
+   after confirming interoperability with the chosen AI client.
+2. **Review proposals.** Let AI prepare an Add Work draft or suggest metadata, artwork or schedule
+   changes with source evidence. Reuse the existing editor review and show a human the exact diff.
+   Treat provider text as data. Keep catalog reads bounded and return only fields needed by the tool.
+3. **Support explicitly approved apply.** Reuse the server's revision checks and audit trail.
+   Check actor, grant, target and the reviewed payload at apply time. A new revision or expired
+   review requires fresh approval. Use a grant that can expire or be revoked independently of the
+   operator account. Keep arbitrary SQL, host commands, credentials, and maintenance outside
+   the MCP tools.
+
+Verify against a disposable server: allowed and denied records, expired/revoked grants, read-only
+scope, stale review and retry after an uncertain save. Add
+[Streamable HTTP](https://modelcontextprotocol.io/specification/latest/basic/transports) only if
+another machine needs MCP directly. Keep PostgreSQL private and avoid adding another write path.
 
 See the [database ownership guide](../catalog/database.md) for snapshot refresh and
 [verification procedures](../development/testing.md) for isolated server testing.

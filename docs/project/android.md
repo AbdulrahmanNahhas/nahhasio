@@ -14,10 +14,10 @@ already provisioned Android SDK containing platform 37.0 and Build Tools 36.0.0.
 and Haze dependencies require compile API 37; the app still targets API 36 at runtime:
 
 ```sh
-devenv --profile compose shell -- gradle -p apps/client -Pnahhasio.android=true :androidApp:assembleDebug
+devenv --profile compose shell -- gradle -p apps/watch/compose -Pnahhasio.android=true :androidApp:assembleDebug
 ```
 
-Set `ANDROID_HOME` to that SDK (or use the ignored `apps/client/local.properties`). Linux tasks
+Set `ANDROID_HOME` to that SDK (or use the ignored `apps/watch/compose/local.properties`). Linux tasks
 do not require the Android SDK. The host shares the generated contract, RTL styling, catalog
 state and library trust validation. Connection metadata is app-private, and sign-in is in memory;
 Media3, secure account renewal, device input and Android TV acceptance remain separate work.

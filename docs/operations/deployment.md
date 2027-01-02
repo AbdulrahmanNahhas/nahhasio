@@ -23,8 +23,8 @@ independent interface/backend/native jobs; its hosted result must be checked aft
 
 ### Release version inputs
 
-The root `Cargo.toml` owns the Rust release version. Keep `package.json`, Compose's
-`nahhasioVersion` in `apps/client/gradle.properties`, the production AppStream metadata, and
+The root `Cargo.toml` owns the Rust release version. Keep Compose's
+`nahhasioVersion` in `apps/watch/compose/gradle.properties`, the production AppStream metadata, and
 `HOST_TOOLS_VERSION` in `packaging/operations/operations.py` aligned. Refresh `Cargo.lock` for a
 version bump. The manually dispatched release workflow prepares a numbered, signed draft on the
 `alpha` Flatpak branch. Older RC receipts remain historical.
@@ -177,8 +177,8 @@ for this release. No live cutover or remote release publication is implied by th
 
 ## Catalog operator access
 
-Use [catalog editing over HTTPS](catalog-operator.md) for the available family editor workflow
-and the planned scoped operator CLI. Host maintenance still uses the direct PostgreSQL operator.
+Use [catalog editing over HTTPS](catalog-operator.md) for the available family editor workflow.
+Host maintenance still uses the direct PostgreSQL operator.
 
 ## Coordinated server and host-tool updates
 

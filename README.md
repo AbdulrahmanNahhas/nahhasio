@@ -58,15 +58,15 @@ For work in development, see the [roadmap](docs/project/roadmap.md).
 
 ## Build from source
 
-In separate terminals:
+From the project development shell, in separate terminals:
 
 ```sh
-devenv up
-devenv --profile compose shell -- nahhasio-compose-local
+nahhas-watch server
+nahhas-watch
 ```
 
 The guarded local stack starts an empty catalog on first run. Demo accounts `admin@demo.local`
-and `friend@demo.local` initially use `demo12345`. See the [Compose client guide](apps/client/README.md).
+and `friend@demo.local` initially use `demo12345`. See the [Compose client guide](apps/watch/compose/README.md).
 
 ## Feedback
 

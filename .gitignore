@@ -1,24 +1,14 @@
-node_modules
 .DS_Store
 dist
 dist-ssr
 *.local
 .env*
 !.env.example
-.tanstack
-.wrangler
-.output
-.vinxi
-test-results/
-playwright-report/
 __unconfig*
 todos.json
 
 # Native processes can leave large ELF core dumps in their working directory.
 core.*
-
-# typescript
-*.tsbuildinfo
 
 # Native workspace and build artifacts.
 /target/
@@ -34,8 +24,12 @@ core.*
 /apps/client/.gradle/
 /apps/client/.kotlin/
 /apps/client/local.properties
+/apps/watch/compose/.gradle/
+/apps/watch/compose/.kotlin/
+/apps/watch/compose/local.properties
 
 # Local library state (created on first run)
+data
 data/*.db
 data/*.db-*
 data/media/*
@@ -94,3 +88,4 @@ apps/*/src/**/.claude/
 .ruff_cache/
 __pycache__/
 *.pyc
+.agents/skills/rune

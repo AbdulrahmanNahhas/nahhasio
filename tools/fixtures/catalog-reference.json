@@ -1,0 +1,360 @@
+{
+  "document": {
+    "id": true,
+    "canonicalTitle": "Rust whole-work fixture",
+    "sortTitle": "rust whole-work fixture",
+    "titleAr": "عمل اختباري",
+    "summary": "بعد",
+    "contentWarnings": null,
+    "analysisNotes": null,
+    "curatorNotes": "",
+    "releaseYear": null,
+    "format": "animated",
+    "isPrivate": false,
+    "workflowStatus": "published",
+    "playbackPolicy": "files-only",
+    "dubLanguages": [
+      "ar"
+    ],
+    "languages": [
+      "ar"
+    ],
+    "dubbingNotes": "",
+    "trailers": [
+      {
+        "id": true,
+        "youtubeVideoId": "abcdefghijk",
+        "title": "إعلان اختباري",
+        "language": null,
+        "isPrimary": true,
+        "position": 0
+      }
+    ],
+    "qualityScore": 0,
+    "audience": "general",
+    "age": "all",
+    "sexualityRisk": "none",
+    "behavioralRisk": "none",
+    "theologyRisk": "none",
+    "tmdbId": null,
+    "imdbId": null,
+    "anilistId": null,
+    "malId": null,
+    "aliases": [
+      "Fixture alias"
+    ],
+    "trivia": [
+      "Fact one",
+      "Fact two"
+    ],
+    "genres": [
+      "rust_fixture_genre"
+    ],
+    "tones": [],
+    "tags": [],
+    "countries": [],
+    "planets": [],
+    "credits": [
+      {
+        "entity": "Rust fixture studio",
+        "role": "rust_fixture_production",
+        "languages": [
+          "ar"
+        ],
+        "isPrimary": false,
+        "position": 0
+      }
+    ],
+    "externalIds": [
+      {
+        "provider": "fixture",
+        "externalId": "fixture-work",
+        "url": "https://example.invalid/new"
+      }
+    ],
+    "relations": [
+      {
+        "target": "Rust planet fixture two",
+        "kind": "related",
+        "notes": "علاقة اختبارية"
+      }
+    ],
+    "media": {},
+    "installments": [
+      {
+        "id": true,
+        "kind": "season",
+        "position": 1,
+        "title": "الجزء الأول",
+        "summary": "",
+        "status": "unknown",
+        "releaseDate": null,
+        "runtimeMinutes": null,
+        "languages": null,
+        "audienceOverride": null,
+        "ageOverride": null,
+        "sexualityRiskOverride": null,
+        "behavioralRiskOverride": null,
+        "theologyRiskOverride": null,
+        "tmdbId": null,
+        "imdbId": null,
+        "anilistId": null,
+        "malId": null,
+        "score": {
+          "story": 8,
+          "characters": 7,
+          "depth": null,
+          "worldBuilding": null,
+          "originality": null,
+          "craft": null
+        },
+        "media": {},
+        "episodes": [
+          {
+            "id": true,
+            "number": 2,
+            "position": 1,
+            "title": "الأولى",
+            "summary": "",
+            "releaseDate": null,
+            "runtimeMinutes": null,
+            "media": {}
+          },
+          {
+            "id": true,
+            "number": 1,
+            "position": 2,
+            "title": "الثانية",
+            "summary": "",
+            "releaseDate": null,
+            "runtimeMinutes": null,
+            "media": {}
+          }
+        ]
+      }
+    ],
+    "awards": [
+      {
+        "id": true,
+        "ceremonyId": null,
+        "position": 0,
+        "organization": "rust_fixture_award",
+        "category": "فئة اختبارية",
+        "year": 2026,
+        "result": "winner",
+        "installment": 1,
+        "isFeatured": false,
+        "sourceUrl": null,
+        "notes": null
+      }
+    ]
+  },
+  "reports": {
+    "overview": {
+      "titles": 3,
+      "published": 3,
+      "draft": 0,
+      "private": 0,
+      "installments": 1,
+      "episodes": 2,
+      "people": 1,
+      "organizations": 2,
+      "awards": 1,
+      "planets": 3,
+      "media_assets": 2,
+      "accounts": 2
+    },
+    "coverage": [
+      {
+        "gap": "titles without a release year",
+        "n": 3
+      },
+      {
+        "gap": "titles without content warnings",
+        "n": 3
+      },
+      {
+        "gap": "titles without analysis notes",
+        "n": 3
+      },
+      {
+        "gap": "titles without a planet",
+        "n": 3
+      },
+      {
+        "gap": "titles without a summary",
+        "n": 2
+      },
+      {
+        "gap": "titles without a genre",
+        "n": 2
+      },
+      {
+        "gap": "titles without a poster",
+        "n": 2
+      },
+      {
+        "gap": "titles without credits",
+        "n": 1
+      },
+      {
+        "gap": "installments scored only partly",
+        "n": 1
+      },
+      {
+        "gap": "media assets referenced by nothing",
+        "n": 0
+      },
+      {
+        "gap": "seasons with no episodes",
+        "n": 0
+      },
+      {
+        "gap": "installments with no score row",
+        "n": 0
+      }
+    ],
+    "scores": [
+      {
+        "criterion": "story",
+        "avg": 8.0,
+        "min": 8.0,
+        "max": 8.0,
+        "scored": 1
+      },
+      {
+        "criterion": "characters",
+        "avg": 7.0,
+        "min": 7.0,
+        "max": 7.0,
+        "scored": 1
+      },
+      {
+        "criterion": "depth",
+        "avg": null,
+        "min": null,
+        "max": null,
+        "scored": 0
+      },
+      {
+        "criterion": "world_building",
+        "avg": null,
+        "min": null,
+        "max": null,
+        "scored": 0
+      },
+      {
+        "criterion": "originality",
+        "avg": null,
+        "min": null,
+        "max": null,
+        "scored": 0
+      },
+      {
+        "criterion": "craft",
+        "avg": null,
+        "min": null,
+        "max": null,
+        "scored": 0
+      }
+    ],
+    "top": [],
+    "vocabulary": [
+      {
+        "kind": "genre",
+        "slug": "rust_fixture_genre",
+        "label_en": "Rust fixture genre",
+        "titles": 1
+      }
+    ],
+    "classification": [
+      {
+        "audience": "general",
+        "age": "all",
+        "sexuality_risk": "none",
+        "behavioral_risk": "none",
+        "theology_risk": "none",
+        "titles": 3
+      }
+    ],
+    "planets": [
+      {
+        "slug": "rust-fixture-two",
+        "name_ar": "كوكب اختباري",
+        "name_en": null,
+        "titles": 0,
+        "featured": 0
+      },
+      {
+        "slug": "context-planet",
+        "name_ar": "كوكب اختباري",
+        "name_en": "Context planet",
+        "titles": 0,
+        "featured": 0
+      },
+      {
+        "slug": "context-destination",
+        "name_ar": "كوكب اختباري",
+        "name_en": null,
+        "titles": 0,
+        "featured": 0
+      }
+    ],
+    "awards": [
+      {
+        "organization_name": "جائزة اختبارية",
+        "result": "winner",
+        "n": 1,
+        "titles": 1,
+        "earliest": 2026,
+        "latest": 2026
+      }
+    ],
+    "people": [
+      {
+        "name": "Context organization",
+        "kind": "organization",
+        "role": "Animation studio",
+        "credits": 1
+      },
+      {
+        "name": "Rust fixture studio",
+        "kind": "organization",
+        "role": "Rust fixture production",
+        "credits": 1
+      },
+      {
+        "name": "Context person",
+        "kind": "person",
+        "role": "Creator",
+        "credits": 1
+      }
+    ],
+    "media": [
+      {
+        "role": "poster",
+        "assignments": 2,
+        "assets": 2,
+        "total_size": "143 bytes"
+      },
+      {
+        "role": "banner",
+        "assignments": 1,
+        "assets": 1,
+        "total_size": "70 bytes"
+      },
+      {
+        "role": "logo",
+        "assignments": 1,
+        "assets": 1,
+        "total_size": "70 bytes"
+      },
+      {
+        "role": "profile",
+        "assignments": 1,
+        "assets": 1,
+        "total_size": "70 bytes"
+      }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Quiet native operator tool. Build explicitly; never fall back to Node or choose a database.
+# Quiet native operator tool. Build explicitly and select the database through the environment.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 binary="${NAHHASIO_CLI_BIN:-$root/target/debug/nahhasio}"

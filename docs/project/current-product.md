@@ -31,7 +31,7 @@ recorded separately below. For current Compose development evidence and cutover 
 
 Use the [desktop behavior guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/behavior.md) for page-level controls, the
 [streaming guide](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/docs/desktop/streaming.md) for source policy and native limits, and the
-[API schema](../../packages/api-contract/openapi.json) for the supported HTTP boundary. The
+[API schema](../../apps/watch/api/openapi.json) for the supported HTTP boundary. The
 localhost browser adapter supports development and selected browser playback paths. GTK,
 native file operations, and bundled playback require their own verification.
 
@@ -60,19 +60,16 @@ inspection, supported actions and tested recovery.
 
 | Layer                  | Current stack                                                                                                                                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Linux shell            | Rust 2024, GTK4, libadwaita, WebKitGTK 6, native resource/IPC bridge, authenticated reqwest/rustls transport and desktop portals.                                                        |
-| Shared UI              | React 19, TypeScript, Vite, TanStack Router and Query, Tailwind CSS 4, shadcn/Base UI Maia/Mist and UI SDK React/Core. Zod contracts, CodeMirror for JSON and Recharts for insights.     |
-| Server and catalog     | Rust, Axum, Tokio, SQLx, PostgreSQL 17 or newer with `pg_trgm`, shared catalog/editor services, generated OpenAPI client types, one Drizzle migration journal.                           |
-| Playback and transfers | libmpv, WebKit/GStreamer for supported web playback, libtorrent via Rust/C++ bindings, SQLite-backed transfer bookkeeping, and server FFmpeg/ffprobe and yt-dlp for enabled media tasks. |
-| Website                | React rendered during a Node build with Marked, esbuild and Tailwind. Static assets and a small client script.                                                                           |
-| Tooling and delivery   | Cargo, Node 24 and pnpm 12, Nix/devenv, Playwright/Chromium, Vitest, Rust and PostgreSQL integration tests, GitHub Actions, Flatpak, Fedora Atomic and rootless Podman.                  |
-| Planned Android        | Shared Kotlin Multiplatform and Compose, generated Kotlin OpenAPI and Media3 ExoPlayer. Phone first, with TV separately accepted.                                                        |
+| Watch desktop          | Rust 2024, Rune and shared controls in `crates/ui`. Watch is early in migration; the released Kotlin/Compose app remains the reference. |
+| Server and catalog     | Rust, Axum, Tokio, SQLx, PostgreSQL 17 or newer with `pg_trgm`, shared catalog/editor services, versioned OpenAPI and one migration ledger. |
+| Playback and transfers | libmpv, libtorrent via Rust/C++ bindings, and server FFmpeg/ffprobe and yt-dlp for enabled media tasks. |
+| Tooling and delivery   | Cargo, Nix/devenv, Gradle for the reference app, Rust and PostgreSQL integration tests, GitHub Actions, Flatpak and rootless Podman. |
+| Experimental Android  | Kotlin Multiplatform and Compose, OpenAPI models and Media3 ExoPlayer. Phone first, with TV separately accepted. |
 
-The [Compose project](../../apps/client/README.md) was a development preview when this inventory
-was written. It became the Linux client in [0.5.0](../releases/0.5.0.md). Use the
-[Compose feature baseline](compose-migration.md#linux-feature-baseline) for the active viewer.
+The [Compose project](../../apps/watch/compose/README.md) became the Linux client in
+[0.5.0](../releases/0.5.0.md). See the [Rune migration](rune-migration.md) for current Watch progress.
 
-See [Rust workspace](../../Cargo.toml), [UI dependencies](https://github.com/AbdulrahmanNahhas/nahhasio/blob/221d2ff945f97d4837db72543215f21e77f154cc/apps/linux/ui/package.json),
+See the [Rust workspace](../../Cargo.toml),
 [development environment](../../devenv.nix), [architecture](../desktop/architecture.md), and
 [Android plan](android.md). Version ranges in manifests describe source requirements.
 
@@ -80,11 +77,11 @@ See [Rust workspace](../../Cargo.toml), [UI dependencies](https://github.com/Abd
 
 | Active migration                                                                         | What it does                                                                                                                                                                       |
 | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [0000 current catalog](../../packages/database/drizzle/0000_current_catalog.sql)         | Consolidated PostgreSQL baseline. New empty installs apply it. The existing catalog adopted its ledger entry after comparison, preserving data and identities.                     |
-| [0001 remembered sessions](../../packages/database/drizzle/0001_remembered_sessions.sql) | Adds renewal credential hashes, installation linkage, timestamps and validity constraints to existing sessions.                                                                    |
-| [0002 editorial languages](../../packages/database/drizzle/0002_editorial_languages.sql) | Adds work-level defaults, nullable installment language overrides and work-level language lookup. Seeds editorial defaults from existing evidence while retaining legacy dub data. |
+| [0000 current catalog](../../crates/catalog-core/migrations/0000_current_catalog.sql)         | Consolidated PostgreSQL baseline. New empty installs apply it. The existing catalog adopted its ledger entry after comparison, preserving data and identities.                     |
+| [0001 remembered sessions](../../crates/catalog-core/migrations/0001_remembered_sessions.sql) | Adds renewal credential hashes, installation linkage, timestamps and validity constraints to existing sessions.                                                                    |
+| [0002 editorial languages](../../crates/catalog-core/migrations/0002_editorial_languages.sql) | Adds work-level defaults, nullable installment language overrides and work-level language lookup. Seeds editorial defaults from existing evidence while retaining legacy dub data. |
 
-[The journal](../../packages/database/drizzle/meta/_journal.json) is authoritative. The last
+[The journal](../../crates/catalog-core/migrations/meta/_journal.json) is authoritative. The last
 recorded family server preflight and post-update check showed all three applied and zero pending.
 The [migration baseline](../catalog/migration-baseline.md) describes the retired history and
 verified adoption.

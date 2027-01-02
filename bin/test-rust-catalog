@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Disposable, socket-only PostgreSQL; never reads DATABASE_URL or touches the family catalog.
 set -euo pipefail
-fixture_root="$(mktemp -d /tmp/nahhasio-catalog.XXXXXXXX)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+fixture_root="$(mktemp -d "${TMPDIR:-/tmp}/nahhasio-catalog.XXXXXXXX")"
 chmod 700 "$fixture_root"
 cleanup() {
   if pg_ctl -D "$fixture_root/database" status >/dev/null 2>&1; then
@@ -10,18 +12,6 @@ cleanup() {
   rm -rf -- "$fixture_root"
 }
 trap cleanup EXIT
-node_migrate() {
-  if ! PGHOST="$fixture_root" PGPORT=25483 PGUSER=nahhasio_fixture DATABASE_URL="postgresql:///$1" pnpm --filter @arcadia/database db:migrate >"$fixture_root/node-migrations.log" 2>&1; then
-    python3 - "$fixture_root/node-migrations.log" <<'PY'
-import pathlib
-import re
-import sys
-text = pathlib.Path(sys.argv[1]).read_text()
-print(re.sub(r"postgres(?:ql)?://\S+", "[fixture connection]", text[-3000:]), file=sys.stderr)
-PY
-    return 1
-  fi
-}
 initdb -D "$fixture_root/database" -U nahhasio_fixture --auth=trust --no-instructions >"$fixture_root/init.log"
 pg_ctl -D "$fixture_root/database" -l "$fixture_root/postgres.log" -o "-k $fixture_root -h '' -p 25483" -w start >/dev/null
 createdb -h "$fixture_root" -p 25483 -U nahhasio_fixture nahhasio_test_catalog
@@ -37,7 +27,7 @@ mkdir "$fixture_root/tool"
 cp target/debug/nahhasio "$fixture_root/tool/nahhasio"
 (
   cd "$fixture_root/tool"
-  env -u NAHHASIO_EDITOR_ROOT PATH=/nonexistent ./nahhasio schema titles --json >"$fixture_root/standalone.json"
+  PATH=/nonexistent ./nahhasio schema titles --json >"$fixture_root/standalone.json"
 )
 target/debug/nahhasio title update 'Edited Fixture' --set canonical_title='CLI Fixture' --dry-run --json >"$fixture_root/dry-run.json"
 target/debug/nahhasio title get 'Edited Fixture' --json >"$fixture_root/record.json"
@@ -65,15 +55,13 @@ assert "--write" in read("error.json")["error"]["message"]
 print("Rust CLI acceptance passed: isolated PostgreSQL, mutations, audit, rollback, output.")
 PY
 
-# Prove both migration runners can continue the same history without replaying it.
-for fixture_database in nahhasio_test_rust_migrations nahhasio_test_node_migrations; do
-  createdb -h "$fixture_root" -p 25483 -U nahhasio_fixture "$fixture_database"
-done
+# Apply the immutable SQL history and verify that a second apply is a no-op.
+createdb -h "$fixture_root" -p 25483 -U nahhasio_fixture nahhasio_test_rust_migrations
 export DATABASE_URL="postgresql://nahhasio_fixture@localhost:25483/nahhasio_test_rust_migrations?host=$fixture_root"
 target/debug/nahhasio migrate apply --write --json >"$fixture_root/rust-migrations.json"
 target/debug/nahhasio schema --json >"$fixture_root/full-schema.json"
-node_migrate nahhasio_test_rust_migrations
 target/debug/nahhasio migrate status --json >"$fixture_root/rust-status.json"
+target/debug/nahhasio migrate apply --write --json >"$fixture_root/rust-repeat.json"
 # A migration owner must not pass the runtime deployment gate; preserve the JSON report on failure.
 if target/debug/nahhasio preflight --json >"$fixture_root/preflight.json"; then
   echo 'Preflight incorrectly accepted the fixture cluster owner' >&2
@@ -85,57 +73,70 @@ report = json.load(open(sys.argv[1]))
 assert report["ok"] is False and report["readOnly"] is True
 assert next(c for c in report["checks"] if c["key"] == "database-role")["ok"] is False
 PY
-export DATABASE_URL="postgresql://nahhasio_fixture@localhost:25483/nahhasio_test_node_migrations?host=$fixture_root"
-node_migrate nahhasio_test_node_migrations
-target/debug/nahhasio migrate apply --write --json >"$fixture_root/rust-after-node.json"
+psql "$DATABASE_URL" -XAt -v ON_ERROR_STOP=1 \
+  -c "select json_agg(row(hash,created_at) order by created_at,id) from drizzle.__drizzle_migrations" \
+  >"$fixture_root/ledger.json"
 python3 - "$fixture_root" <<'PY'
+import hashlib
 import json
 import pathlib
 import sys
 root = pathlib.Path(sys.argv[1])
 statuses = [json.loads((root / name).read_text()) for name in
-            ["rust-migrations.json", "rust-status.json", "rust-after-node.json"]]
+            ["rust-migrations.json", "rust-status.json", "rust-repeat.json"]]
 assert all(status["pending"] == [] for status in statuses)
 assert all(status["applied"] == statuses[0]["applied"] for status in statuses)
+history = pathlib.Path("crates/catalog-core/migrations")
+journal = json.loads((history / "meta/_journal.json").read_text())
+expected = [{"f1": hashlib.sha256((history / (entry["tag"] + ".sql")).read_bytes()).hexdigest(),
+             "f2": entry["when"]} for entry in journal["entries"]]
+assert json.loads((root / "ledger.json").read_text()) == expected
 assert len(json.loads((root / "full-schema.json").read_text())) >= 70
-print(f"Drizzle/Rust migration compatibility passed in both directions: {statuses[0]['applied']} migrations.")
+print(f"Canonical migration ledger and repeat application passed: {len(expected)} migrations.")
 PY
 
-# Both runners must refuse altered history and an unjournalled populated database.
-psql -h "$fixture_root" -p 25483 -U nahhasio_fixture -d nahhasio_test_node_migrations -v ON_ERROR_STOP=1 -c "update drizzle.__drizzle_migrations set hash='fixture-invalid'" >/dev/null
-createdb -h "$fixture_root" -p 25483 -U nahhasio_fixture nahhasio_test_unjournalled
+# The runner must refuse altered history and an unjournalled populated database.
+for fixture_database in nahhasio_test_altered nahhasio_test_unjournalled; do
+  createdb -h "$fixture_root" -p 25483 -U nahhasio_fixture "$fixture_database"
+done
+DATABASE_URL="postgresql://nahhasio_fixture@localhost:25483/nahhasio_test_altered?host=$fixture_root" \
+  target/debug/nahhasio migrate apply --write >/dev/null
+psql -h "$fixture_root" -p 25483 -U nahhasio_fixture -d nahhasio_test_altered -v ON_ERROR_STOP=1 -c "update drizzle.__drizzle_migrations set hash='fixture-invalid'" >/dev/null
 psql -h "$fixture_root" -p 25483 -U nahhasio_fixture -d nahhasio_test_unjournalled -v ON_ERROR_STOP=1 -c "create table baseline_guard_fixture(id integer)" >/dev/null
-for fixture_database in nahhasio_test_node_migrations nahhasio_test_unjournalled; do
-  if node_migrate "$fixture_database" >"$fixture_root/rejected-history.log" 2>&1; then
-    echo 'Drizzle accepted unsafe migration history' >&2
-    exit 1
-  fi
+for fixture_database in nahhasio_test_altered nahhasio_test_unjournalled; do
   if DATABASE_URL="postgresql://nahhasio_fixture@localhost:25483/$fixture_database?host=$fixture_root" target/debug/nahhasio migrate status --json >"$fixture_root/rejected-native.json" 2>&1; then
     echo 'Rust accepted unsafe migration history' >&2
     exit 1
   fi
 done
-echo 'Both migration runners rejected altered history and unjournalled populated tables.'
+echo 'Rust refused altered history and unjournalled populated tables.'
 
 export NAHHASIO_MEDIA_ROOT="$fixture_root/media/uploads"
 export NAHHASIO_PUBLIC_MEDIA_ROOT="$fixture_root/media"
 export NAHHASIO_TEST_EDITOR_DATABASE_URL="postgresql://nahhasio_fixture@localhost:25483/nahhasio_test_rust_migrations?host=$fixture_root"
-NAHHASIO_EDITOR_ROOT=/nonexistent-rust-editor-fixture cargo test --locked -p nahhasio-server --test editor_postgres -- --ignored --nocapture
+cargo test --locked -p nahhasio-server --test editor_postgres -- --ignored --nocapture
 
-# Compare the same persisted work through both exporters, then exercise native imports.
+# Compare the persisted work with the verified historical export, then exercise Rust imports.
 export DATABASE_URL="$NAHHASIO_TEST_EDITOR_DATABASE_URL"
 target/debug/nahhasio work export 'Rust whole-work fixture' --json >"$fixture_root/rust-export.json"
-PGHOST="$fixture_root" PGPORT=25483 PGUSER=nahhasio_fixture DATABASE_URL=postgresql:///nahhasio_test_rust_migrations pnpm --filter @nahhasio/catalog-reference exec tsx src/parity-fixture.ts "$fixture_root/node-export.json"
 python3 - "$fixture_root" <<'PY'
 import json
 import pathlib
 import sys
+import uuid
 root = pathlib.Path(sys.argv[1])
 rust = json.loads((root / "rust-export.json").read_text())
-node = json.loads((root / "node-export.json").read_text())["document"]
-assert rust == node, f"Exporter mismatch: {[key for key in rust if rust[key] != node.get(key)]}"
+reference = json.loads(pathlib.Path("tools/fixtures/catalog-reference.json").read_text())["document"]
+def normalize(value):
+    if isinstance(value, list):
+        return [normalize(item) for item in value]
+    if isinstance(value, dict):
+        return {key: normalize(item) if key != "id" else str(uuid.UUID(item)) == item
+                for key, item in value.items()}
+    return value
+assert normalize(rust) == reference, "Whole-work export differs from the reference fixture"
 (root / "import.json").write_text(json.dumps({"id": rust["id"], "canonicalTitle": rust["canonicalTitle"], "aliases": ["Native merge alias"]}))
-print("Rust/Node whole-work export parity passed on the same persisted fixture.")
+print("Rust whole-work export matches the captured reference.")
 PY
 target/debug/nahhasio work apply --file "$fixture_root/import.json" --dry-run --json >"$fixture_root/work-dry-run.json"
 target/debug/nahhasio work apply --file "$fixture_root/import.json" --write --json >"$fixture_root/work-import.json"
@@ -153,7 +154,7 @@ assert read("merged-export.json")["installments"] == read("rust-export.json")["i
 print("Native whole-work merge import, preserved structure and dry-run passed.")
 PY
 
-# Compare native reports against the old read-only implementation on identical fixtures.
+# Check all report presets against expected outputs captured on the same fixture.
 for report in overview coverage scores top vocabulary classification planets awards people media; do
   target/debug/nahhasio stats "$report" --json >"$fixture_root/report-$report.json"
 done
@@ -164,13 +165,10 @@ python3 - "$fixture_root" <<'PY'
 import json,pathlib,sys
 root=pathlib.Path(sys.argv[1])
 read=lambda name:json.loads((root/name).read_text())
-for name,expected in read("node-export.json")["reports"].items():
+reference=json.loads(pathlib.Path("tools/fixtures/catalog-reference.json").read_text())
+for name,expected in reference["reports"].items():
     actual=read(f"report-{name}.json")
-    def normalize(value):
-        if isinstance(value,list): return [normalize(row) for row in value]
-        if isinstance(value,dict): return {key:float(item) if key in ("avg","min","max","rating") and item is not None else normalize(item) for key,item in value.items()}
-        return value
-    canonical=lambda value: sorted((json.dumps(normalize(r),sort_keys=True,ensure_ascii=False) for r in value)) if isinstance(value,list) else value
+    canonical=lambda value: sorted(json.dumps(row,sort_keys=True,ensure_ascii=False) for row in value) if isinstance(value,list) else value
     assert canonical(actual)==canonical(expected),f"report mismatch: {name}"
 assert sum(row["count"] for row in read("grouped.json"))==read("report-overview.json")["titles"]
 assert "media" in read("native-help.json")["commands"]

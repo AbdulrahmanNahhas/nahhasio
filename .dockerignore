@@ -1,9 +1,4 @@
-node_modules
-**/node_modules
 **/dist
-**/.tanstack
-**/.output
-**/.vinxi
 .git
 .devenv*
 .direnv
@@ -18,9 +13,7 @@ target
 .git*
 # Root-level build output.
 dist
-*.tsbuildinfo
 test-results
-playwright-report
 .env
 .env.*
 **/.env
@@ -30,8 +23,6 @@ devenv.local.nix
 .beads*
 .aws
 .tmp
-.playwright-build
-**/.playwright-build
 **/.gradle
 **/build
 **/test-results
