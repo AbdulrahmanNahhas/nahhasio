@@ -96,6 +96,12 @@ pub fn view(watch: &Watch, members: &[Member], width: f32, theme: &Kit) -> El {
             "أعمال كرّمتها الجوائز",
             0xa66a26,
         ),
+        (
+            Section::Trailers,
+            "الشارات والإعلانات",
+            "الأغاني والمقاطع الدعائية",
+            0x438264,
+        ),
     ];
     let discovery = col()
         .w_full()

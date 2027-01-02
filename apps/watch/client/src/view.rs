@@ -443,6 +443,12 @@ fn viewer(
             crate::discovery::planets(watch, entries, card_width, theme)
         }
         Some(Page::Awards(entries)) => catalog_view::winners(watch, entries, card_width, theme),
+        Some(Page::Trailers(entries)) => {
+            let Some(Destination::Trailers(query)) = watch.destination else {
+                return el();
+            };
+            crate::trailers::view(watch, query, entries, card_width, theme)
+        }
         Some(Page::Search(results)) => {
             let Some(Destination::Search(query)) = &watch.destination else {
                 return el();

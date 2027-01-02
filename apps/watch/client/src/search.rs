@@ -88,7 +88,7 @@ impl Kind {
             Self::Person => Section::People.display().2,
             Self::Studio => Section::Studios.display().2,
             Self::Planet => Section::Planets.display().2,
-            Self::Media => &icons::OUTLINE_AUDIO,
+            Self::Media => Section::Trailers.display().2,
         }
     }
 }

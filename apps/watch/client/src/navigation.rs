@@ -85,6 +85,7 @@ pub enum Section {
     Calendar,
     Episodes,
     Movies,
+    Trailers,
     Planets,
     Studios,
     People,
@@ -117,6 +118,7 @@ impl Section {
             Self::Calendar => ("calendar", "التقويم", &CALENDAR_ICON),
             Self::Episodes => ("episodes", "الحلقات", &MONITOR),
             Self::Movies => ("movies", "الأفلام", &OUTLINE_VIDEO),
+            Self::Trailers => ("trailers", "الشارات والإعلانات", &OUTLINE_AUDIO),
             Self::Planets => ("planets", "الكواكب", &GLOBE),
             Self::Studios => ("studios", "الاستوديوهات", &CUBE),
             Self::People => ("people", "الصنّاع", &GLASSES),
@@ -166,6 +168,7 @@ impl Section {
             Self::Calendar => Destination::Calendar(Default::default()),
             Self::Planets => Destination::Planets,
             Self::Awards => Destination::Awards,
+            Self::Trailers => Destination::Trailers(Default::default()),
             Self::People => Destination::Directory(EntityKind::Person, false),
             Self::Studios => Destination::Directory(EntityKind::Studio, false),
             Self::Profile => Destination::Account,
@@ -209,6 +212,7 @@ fn section(destination: &Destination) -> Option<Section> {
         Destination::Calendar(_) => Some(Section::Calendar),
         Destination::Planets => Some(Section::Planets),
         Destination::Awards => Some(Section::Awards),
+        Destination::Trailers(_) => Some(Section::Trailers),
         Destination::Directory(EntityKind::Person, _) => Some(Section::People),
         Destination::Directory(EntityKind::Studio, _) => Some(Section::Studios),
         Destination::Browse(browse)
@@ -532,6 +536,7 @@ fn route_row(page: Section, active: Option<Section>, theme: &Kit) -> El {
                         Section::People
                             | Section::Studios
                             | Section::Awards
+                            | Section::Trailers
                             | Section::Planets
                     )
                     | (
@@ -685,6 +690,7 @@ pub fn shell(watch: &Watch, theme: &Kit, compact: bool, cx: &Cx<Watch>, page: El
                 | crate::catalog::Page::Browse(_)
                 | crate::catalog::Page::Directory(..)
                 | crate::catalog::Page::Search(_)
+                | crate::catalog::Page::Trailers(_)
         )
     ) {
         content = content

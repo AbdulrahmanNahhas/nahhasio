@@ -16,6 +16,7 @@ mod playback;
 mod search;
 mod settings;
 mod sources;
+mod trailers;
 mod view;
 mod work_page;
 
@@ -599,6 +600,12 @@ impl Watch {
                     (Some(Destination::Search(_)), Destination::Search(_))
                 ) {
                     tx.scroll_to_y("page-viewport-search-nav", 0.0);
+                }
+                if matches!(
+                    (&self.destination, &destination),
+                    (Some(Destination::Trailers(_)), Destination::Trailers(_))
+                ) {
+                    tx.scroll_to_y("page-viewport-trailers", 0.0);
                 }
             }
             if result.is_ok()

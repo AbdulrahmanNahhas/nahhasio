@@ -353,6 +353,7 @@ pub enum Destination {
     Calendar(crate::calendar::Query),
     Planets,
     Awards,
+    Trailers(crate::trailers::Query),
     Directory(EntityKind, bool),
     Browse(Browse),
     Search(crate::search::Query),
@@ -371,6 +372,7 @@ pub enum Page {
     Directory(EntityKind, Vec<Entity>),
     Planets(Vec<home_data::Planet>),
     Awards(Vec<home_data::Winner>),
+    Trailers(crate::trailers::Page),
     Browse(CatalogPage),
     Search(crate::search::Results),
     Work(Box<WorkDetail>, ViewerState),
@@ -408,6 +410,7 @@ impl Destination {
             Self::Episodes(query) => query.load(session).map(Page::Episodes),
             Self::Planets => home_data::planets(session).map(Page::Planets),
             Self::Awards => home_data::winners(session).map(Page::Awards),
+            Self::Trailers(query) => query.load(session).map(Page::Trailers),
             Self::Directory(kind, include_hidden) => Ok(Page::Directory(
                 *kind,
                 Facets::load_with_privacy(session, *include_hidden)?.entries(*kind),
@@ -439,6 +442,7 @@ impl Destination {
         matches!(
             self,
             Self::Discover
+                | Self::Trailers(_)
                 | Self::Episodes(_)
                 | Self::Directory(..)
                 | Self::Planets
