@@ -68,6 +68,16 @@ pub fn routes(pool: PgPool) -> Router {
         })
 }
 
+pub(crate) async fn require_session(
+    State(pool): State<PgPool>,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, AuthError> {
+    let user = lookup(&pool, request.headers()).await?.user;
+    request.extensions_mut().insert(user);
+    Ok(next.run(request).await)
+}
+
 async fn no_store(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     response

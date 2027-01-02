@@ -1151,6 +1151,46 @@
         }
       }
     },
+    "/api/v1/catalog/search": {
+      "get": {
+        "operationId": "searchCatalog",
+        "summary": "Search permitted catalog entities and discoverable profiles",
+        "description": "Each group has its own total and page size. Catalog results follow viewer permissions; administrators can also find private works and their releases. Profiles follow profile-directory visibility even for accounts with restricted catalog access.",
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {"type": "string", "minLength": 1, "maxLength": 200}
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {"$ref": "#/components/schemas/CatalogSearchKind"}
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Pages after the first require an entity kind.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 100000, "default": 1}
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 40, "default": 5}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked results grouped by type",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalogSearchResults"}}}
+          },
+          "400": {"description": "Invalid query or pagination"},
+          "401": {"description": "Authentication required"}
+        }
+      }
+    },
     "/api/v1/catalog/browse": {
       "get": {
         "operationId": "browseCatalog",
@@ -6950,6 +6990,48 @@
               }
             }
           }
+        }
+      },
+      "CatalogSearchKind": {
+        "type": "string",
+        "enum": ["work", "season", "episode", "release", "profile", "person", "studio", "planet", "media"]
+      },
+      "CatalogSearchResults": {
+        "type": "object",
+        "required": ["groups"],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "total", "items"],
+              "properties": {
+                "kind": {"$ref": "#/components/schemas/CatalogSearchKind"},
+                "total": {"type": "integer", "minimum": 1},
+                "items": {
+                  "type": "array",
+                  "maxItems": 40,
+                  "items": {"$ref": "#/components/schemas/CatalogSearchEntry"}
+                }
+              }
+            }
+          }
+        }
+      },
+      "CatalogSearchEntry": {
+        "type": "object",
+        "required": ["id", "title"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "title": {"type": "string"},
+          "detail": {"type": "string"},
+          "matchedName": {"type": "string"},
+          "workId": {"type": "string", "format": "uuid"},
+          "installmentId": {"type": "string", "format": "uuid"},
+          "artworkId": {"type": "string", "format": "uuid"},
+          "avatarKey": {"type": "string"},
+          "planet": {"$ref": "#/components/schemas/CatalogPlanet"},
+          "videoId": {"type": "string", "pattern": "^[A-Za-z0-9_-]{11}$"}
         }
       },
       "CatalogPlanet": {

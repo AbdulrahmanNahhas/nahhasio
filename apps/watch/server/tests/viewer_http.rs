@@ -258,10 +258,163 @@ async fn viewer_http_contract() {
     let member = fixture.login("resume@demo.local").await;
     let admin = fixture.login("admin@demo.local").await;
     catalog(&fixture, &member).await;
+    global_search(&fixture, &member, &admin).await;
     artwork(&fixture, &member, &admin).await;
     media(&fixture, &member, &admin, &media_path).await;
     fixture.logout(&member).await;
     fixture.logout(&admin).await;
+}
+
+async fn global_search(fixture: &Fixture, member: &str, admin: &str) {
+    let path = "/api/v1/catalog/search";
+    assert_eq!(
+        fixture
+            .get(path)
+            .query(&[("q", "القمر")])
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED,
+    );
+    let request =
+        |token: &str, query: &str| fixture.get(path).bearer_auth(token).query(&[("q", query)]);
+    let libraries = fixture
+        .contract
+        .reply(
+            fixture
+                .get("/api/v1/catalog/libraries")
+                .bearer_auth(member)
+                .send()
+                .await
+                .unwrap(),
+            "CatalogLibraries",
+        )
+        .await;
+    let works: Value = fixture
+        .get("/api/v1/catalog/browse")
+        .bearer_auth(member)
+        .query(&[("pageSize", "3")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(libraries["all"]["total"], works["total"]);
+    assert_eq!(
+        libraries["all"]["posters"][0]["id"],
+        works["items"][0]["work"]["id"]
+    );
+
+    for (query, kind, id) in [
+        ("اِسفار الى القمر 2", "work", WORK),
+        (
+            "موسم الربيع",
+            "season",
+            "97200000-0000-4000-8000-000000000006",
+        ),
+        ("Reem Sal", "person", "97600000-0000-4000-8000-000000000002"),
+        (
+            "استوديو مدار",
+            "studio",
+            "97600000-0000-4000-8000-000000000001",
+        ),
+        (
+            "Orbit Wor",
+            "planet",
+            "97700000-0000-4000-8000-000000000001",
+        ),
+        (
+            "Resume fixt",
+            "profile",
+            "97000000-0000-4000-8000-000000000003",
+        ),
+    ] {
+        let response = request(member, query).send().await.unwrap();
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let value = fixture
+            .contract
+            .reply(response, "CatalogSearchResults")
+            .await;
+        let group = items(&value["groups"])
+            .iter()
+            .find(|group| group["kind"] == kind)
+            .unwrap();
+        assert_eq!(group["items"][0]["id"], id, "{query}");
+    }
+    let first = fixture
+        .contract
+        .reply(
+            request(member, "يوميات الكهرمان")
+                .query(&[("kind", "episode"), ("pageSize", "2")])
+                .send()
+                .await
+                .unwrap(),
+            "CatalogSearchResults",
+        )
+        .await;
+    let second = fixture
+        .contract
+        .reply(
+            request(member, "يوميات الكهرمان")
+                .query(&[("kind", "episode"), ("pageSize", "2"), ("page", "2")])
+                .send()
+                .await
+                .unwrap(),
+            "CatalogSearchResults",
+        )
+        .await;
+    assert_eq!(first["groups"][0]["total"], second["groups"][0]["total"]);
+    assert_ne!(
+        first["groups"][0]["items"][0]["id"],
+        second["groups"][0]["items"][0]["id"]
+    );
+    assert!(second["groups"][0]["items"][0]["installmentId"].is_string());
+    for query in ["Hidden Film", "استوديو الظل التجريبي"] {
+        let hidden = request(member, query).send().await.unwrap();
+        assert_eq!(
+            fixture.contract.reply(hidden, "CatalogSearchResults").await["groups"],
+            json!([])
+        );
+        let allowed = request(admin, query).send().await.unwrap();
+        assert!(
+            !items(
+                &fixture
+                    .contract
+                    .reply(allowed, "CatalogSearchResults")
+                    .await["groups"]
+            )
+            .is_empty()
+        );
+    }
+    let limited = fixture.login("friend@demo.local").await;
+    let response = request(&limited, "القمر").send().await.unwrap();
+    assert_eq!(
+        fixture
+            .contract
+            .reply(response, "CatalogSearchResults")
+            .await["groups"],
+        json!([])
+    );
+    let response = request(&limited, "Resume fixture").send().await.unwrap();
+    assert_eq!(
+        fixture
+            .contract
+            .reply(response, "CatalogSearchResults")
+            .await["groups"][0]["kind"],
+        "profile"
+    );
+    fixture.logout(&limited).await;
+    assert_eq!(
+        request(member, "القمر")
+            .query(&[("page", "2")])
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST,
+    );
 }
 
 async fn catalog(fixture: &Fixture, member: &str) {

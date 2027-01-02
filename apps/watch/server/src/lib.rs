@@ -49,6 +49,7 @@ pub fn router_with_admin(pool: PgPool, token: Option<String>) -> Router {
         .with_state(pool.clone())
         .merge(catalog)
         .merge(client)
+        .merge(catalog::search::routes(pool.clone()))
         .merge(auth)
         .merge(admin)
         .merge(addon_settings)

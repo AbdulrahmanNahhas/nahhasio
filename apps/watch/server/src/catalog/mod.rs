@@ -20,6 +20,7 @@ mod home;
 mod queries;
 mod recommendations;
 mod releases;
+pub(crate) mod search;
 pub(crate) mod tracking;
 mod trailers;
 mod viewer_state;

@@ -378,7 +378,7 @@ where ($2='works' or i.id is not null) and ($3='all' or t.is_private=($3='privat
         watch_state = tracking::WATCH_STATE
     )
 }
-fn search_key(value: &str) -> String {
+pub(super) fn search_key(value: &str) -> String {
     format!(
         "btrim(regexp_replace(translate(regexp_replace(lower(coalesce({value},'')), '[ـً-ٰٟ]', '', 'g'), 'أإآٱى٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', 'ااااي01234567890123456789'), '[[:space:][:punct:]،؛؟]+', ' ', 'g'))"
     )
