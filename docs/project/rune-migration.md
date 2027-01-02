@@ -45,17 +45,20 @@ Right-click, hold or use the keyboard context menu to preview a card; ordinary a
 opens the work, filters to an entity's works, or opens the episode page. Compare the cards
 with the Kotlin client against the same local catalog before refining individual screens.
 
-Home uses a full-width hero inside the inset page frame. It waits for the next banner before
-crossfading and falls back to the poster when the banner is unavailable. Continue Watching,
-recent releases, episodes, recommendations, upcoming releases, planets, studios, people, and
-winners follow the hero. Optional shelves load separately from the feed using the existing
-viewer endpoints. Artwork previews fly above shelf clips. The desktop preview presents artwork,
+Home starts with a manual Continue Watching carousel. It shows the selected episode or film,
+its artwork and viewing progress, with arrows and a work picker to switch without opening a page.
+The next shelves show recently released movies and latest episodes. Family activity and upcoming
+dates sit side by side when space allows, followed by library picks and recently added works.
+Each shelf chooses its own card presentation. Episode thumbnails show duration when known and
+place actions beside the title. Work artwork gets a viewing-status outline on hover. Movie,
+recently added, and upcoming requests start alongside the main feed.
+Artwork previews fly above shelf clips. The desktop preview presents artwork,
 title and actions with arrow-key focus; compact windows use a bottom sheet.
 
 Browse uses live in-place search, server-side library presets, sorting, grouping, and
 work/release views. Compact desktop dialogs and mobile sheets cover searchable catalog facets,
 selected filters, years, ratings and live result counts, plus poster, banner, logo and table
-presentations.
+presentations. Browse also links to planets, studios, creators, and winners.
 
 Work uses an edge-to-edge banner with a logo or title, play actions and viewing progress.
 The desktop overview pairs the synopsis and releases with the parental guide; the episode grid
