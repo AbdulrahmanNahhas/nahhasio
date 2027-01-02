@@ -5,56 +5,49 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    catalog::{Browse, BrowsePreset, CatalogEntry, Entity, EntityKind, Facets, WorkSummary},
+    calendar::{self, Release},
+    catalog::{Browse, CatalogEntry, EpisodeQuery, ViewerState, Viewing, WorkSummary},
     connection::{CheckError, Session},
 };
 
 #[derive(Default)]
 pub struct Shelves {
-    pub releases: Vec<CatalogEntry>,
-    pub planets: Vec<Planet>,
-    pub studios: Vec<Entity>,
-    pub people: Vec<Entity>,
-    pub winners: Vec<Winner>,
+    pub movies: Vec<Viewing>,
+    pub added: Vec<CatalogEntry>,
+    pub upcoming: Option<Vec<Release>>,
 }
 
 impl Shelves {
     pub fn load(session: Session) -> Self {
         thread::scope(|scope| {
-            let releases = scope.spawn(|| {
-                Browse {
-                    number: 1,
-                    preset: BrowsePreset::RecentReleases,
-                    ..Browse::default()
-                }
-                .load(&session, 12)
-            });
-            let planets = scope.spawn(|| planets(&session));
-            let winners = scope.spawn(|| winners(&session));
-            let mut facets = Facets::load(&session).ok();
-            let entities = |facets: &mut Option<Facets>, kind| {
-                let mut entries = facets
-                    .as_mut()
-                    .map(|facets| facets.entries(kind))
-                    .unwrap_or_default();
-                entries.retain(|entry| entry.count > 0);
-                crate::discovery::sort_entities(&mut entries, false, |entry| entry);
-                entries.truncate(12);
-                entries
-            };
+            let movies = scope.spawn(|| EpisodeQuery::movies().load_page(&session, 12));
+            let upcoming = scope.spawn(|| calendar::upcoming_preview(&session));
+            let added = Browse {
+                number: 1,
+                sort: Some("added-desc"),
+                ..Browse::default()
+            }
+            .load(&session, 12);
             Self {
-                releases: releases
+                movies: movies
                     .join()
                     .ok()
                     .and_then(Result::ok)
                     .map(|page| page.items)
                     .unwrap_or_default(),
-                planets: planets.join().ok().and_then(Result::ok).unwrap_or_default(),
-                studios: entities(&mut facets, EntityKind::Studio),
-                people: entities(&mut facets, EntityKind::Person),
-                winners: winners.join().ok().and_then(Result::ok).unwrap_or_default(),
+                added: added.map(|page| page.items).unwrap_or_default(),
+                upcoming: upcoming.join().ok().and_then(Result::ok),
             }
         })
+    }
+
+    pub fn sync_movies(&mut self, state: &ViewerState) {
+        for movie in &mut self.movies {
+            if let Some(unit) = state.unit(movie.target()) {
+                movie.position_seconds = unit.position_seconds;
+                movie.is_played = unit.is_played;
+            }
+        }
     }
 }
 

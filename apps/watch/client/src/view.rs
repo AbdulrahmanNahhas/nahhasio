@@ -21,17 +21,19 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
     cx.press_cursor(rune::Cursor::Pointer);
     let dark = watch.dark.unwrap_or_else(|| cx.system_dark());
     let theme = kit(dark);
+    let mut overlays = Vec::new();
     if let Some(player) = &watch.player {
         let unit = match (&watch.page, player.target) {
             (Some(Page::Work(_, state)), Some(target)) => state.unit(target),
             _ => None,
         };
-        return player_view(player, cx.is_full_screen(), unit);
+        let page = player_view(player, cx.is_full_screen(), unit);
+        crate::search::overlay(watch, cx.window_size(), theme, &mut overlays);
+        return Language::Arabic.apply(rune_kit::root(page, overlays));
     }
     cx.zoom(watch.zoom_factor());
     let (width, height) = cx.window_size();
     let compact = width < navigation::COMPACT_BREAKPOINT;
-    let mut overlays = Vec::new();
     let page = if watch.session.is_some() {
         let pane_width = if compact {
             0.0
@@ -45,7 +47,7 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
             watch,
             theme,
             compact,
-            cx.is_reduced_motion(),
+            cx,
             viewer(
                 watch,
                 theme,
@@ -63,6 +65,8 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
     crate::browse::overlays(watch, theme, cx, &mut overlays);
     crate::work_page::overlays(watch, theme, cx, &mut overlays);
     settings::confirmation(watch, theme, &mut overlays);
+    crate::browse_landing::preview(watch, width, height, theme, &mut overlays);
+    crate::search::overlay(watch, (width, height), theme, &mut overlays);
     Language::Arabic.apply(rune_kit::root(
         col()
             .key("watch")
@@ -80,6 +84,8 @@ pub fn render(watch: &Watch, cx: &mut Cx<Watch>) -> El {
                 watch.compact_layout = rect[2] < navigation::COMPACT_BREAKPOINT;
                 if watch.compact_layout {
                     watch.sidebar_peeking = false;
+                } else {
+                    drop(watch.navigation_drawer.close());
                 }
                 tx.live_only();
             }),
@@ -360,10 +366,6 @@ fn button(label: &str, theme: &Kit, press: impl Fn(&mut Watch) + 'static) -> El 
     nahhas_ui::button(label, theme, press)
 }
 
-fn submit(label: &str, theme: &Kit, watch: &Watch, press: fn(&mut Watch)) -> El {
-    nahhas_ui::primary(label, theme, watch.busy, press).default_button()
-}
-
 fn viewer(
     watch: &Watch,
     theme: &Kit,
@@ -385,7 +387,9 @@ fn viewer(
             .is_some_and(Destination::wide_catalog),
     );
     let page = match &watch.page {
-        Some(Page::Discover(members)) => crate::browse::landing(watch, members, card_width, theme),
+        Some(Page::Discover(members)) => {
+            crate::browse_landing::view(watch, members, card_width, theme)
+        }
         Some(Page::Activity(entries)) => crate::family::activity(watch, entries, theme),
         Some(Page::Section(Section::Settings)) => settings::render(watch, theme, width),
         Some(Page::Section(Section::Password)) => settings::password(watch, theme),
@@ -395,9 +399,6 @@ fn viewer(
         Some(Page::Section(section)) => {
             let page = navigation::placeholder(*section, watch, theme);
             match section {
-                Section::Search => page
-                    .child(search_form(watch, theme))
-                    .child(nahhas_ui::muted("ابحث بالعنوان العربي أو الأصلي.", theme)),
                 Section::DeviceDownloads => page.child(
                     col()
                         .items_start()
@@ -428,7 +429,7 @@ fn viewer(
                 _ => page,
             }
         }
-        Some(Page::Home(home)) => catalog_view::home(watch, home, card_width, theme),
+        Some(Page::Home(home)) => catalog_view::home(watch, home, card_width, theme, overlays),
         Some(Page::Calendar(releases)) => {
             crate::calendar::view(watch, releases, card_width, theme, overlays)
         }
@@ -442,25 +443,27 @@ fn viewer(
             crate::discovery::planets(watch, entries, card_width, theme)
         }
         Some(Page::Awards(entries)) => catalog_view::winners(watch, entries, card_width, theme),
+        Some(Page::Search(results)) => {
+            let Some(Destination::Search(query)) = &watch.destination else {
+                return el();
+            };
+            crate::search::page(watch, query, results, theme)
+        }
         Some(Page::Browse(page)) => {
             let Some(browse) = watch.destination.as_ref().and_then(Destination::results) else {
                 return el();
             };
-            let searching = matches!(&watch.destination, Some(Destination::Search(_)));
-            let title = if searching {
-                "نتائج البحث"
-            } else if let Some(entity) = &browse.entity {
+            let title = if let Some(entity) = &browse.entity {
                 &entity.name
             } else {
                 match &browse.preset {
-                    BrowsePreset::RecentReleases => "صدر حديثًا",
                     BrowsePreset::Picks => "مختارات المكتبة",
                     BrowsePreset::Planet(planet) => &planet.name_ar,
                     BrowsePreset::Works => browse.options.library_title(),
                 }
             };
             let planet = match &browse.preset {
-                BrowsePreset::Planet(planet) if !searching => Some(planet),
+                BrowsePreset::Planet(planet) => Some(planet),
                 _ => None,
             };
             let header = if let Some(planet) = planet {
@@ -499,9 +502,7 @@ fn viewer(
             let next = browse.clone();
             let number = page.page;
             section
-                .key(if searching {
-                    "search-page"
-                } else if planet.is_some() {
+                .key(if planet.is_some() {
                     "planet-page"
                 } else {
                     "browse-page"
@@ -548,8 +549,15 @@ fn viewer(
         {
             let (key, title) = match watch.destination {
                 Some(Destination::Home) => ("home-page", "الرئيسية"),
-                Some(Destination::Episodes(_)) => ("episodes-error", "الحلقات"),
-                Some(Destination::Calendar(_)) => ("calendar-page", "تقويم المكتبة"),
+                Some(Destination::Episodes(ref query)) => (
+                    "episodes-error",
+                    if query.is_movies() {
+                        "الأفلام"
+                    } else {
+                        "الحلقات"
+                    },
+                ),
+                Some(Destination::Calendar(_)) => ("calendar-page", Section::Calendar.display().1),
                 Some(Destination::Planets) => ("planets-page", "الكواكب"),
                 Some(Destination::Awards) => ("awards-page", "الجوائز"),
                 _ => ("viewing-page", "متابعة المشاهدة"),
@@ -592,30 +600,6 @@ fn retry_page(theme: &Kit) -> El {
             w.load(destination);
         }
     })
-}
-
-pub fn search_form(watch: &Watch, theme: &Kit) -> El {
-    row()
-        .key("viewer-search")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(
-            nahhas_ui::field(
-                &watch.search,
-                "عبارة البحث",
-                "ابحث في الفهرس",
-                Direction::Auto,
-                watch.busy,
-                |w: &mut Watch| &mut w.search,
-            )
-            .on_submit(|w: &mut Watch, _| w.search())
-            .build(theme)
-            .key("catalog-search")
-            .grow(1.0)
-            .shrink(),
-        )
-        .child(submit("ابحث", theme, watch, Watch::search).key("search"))
 }
 
 pub fn error_text(error: &CheckError) -> &'static str {

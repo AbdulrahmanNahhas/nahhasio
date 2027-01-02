@@ -7,6 +7,7 @@ use rune_kit::{
     SelectState,
 };
 use serde::Deserialize;
+use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use crate::{
@@ -69,6 +70,12 @@ impl TryFrom<String> for Date {
     type Error = &'static str;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+impl Date {
+    fn parse(value: &str) -> Result<Self, &'static str> {
         let invalid = "invalid release date";
         let mut parts = value.split('-').map(str::parse::<u32>);
         let date = Self {
@@ -86,9 +93,6 @@ impl TryFrom<String> for Date {
             Err(invalid)
         }
     }
-}
-
-impl Date {
     fn month_days(self) -> u32 {
         match self.month {
             2 if self.year.is_multiple_of(4)
@@ -118,6 +122,49 @@ impl Date {
             self.year
         )
     }
+
+    fn ordinal(self) -> u64 {
+        let year = u64::from(self.year - 1);
+        let prior_months: u32 = (1..self.month)
+            .map(|month| Self { month, ..self }.month_days())
+            .sum();
+        365 * year + year / 4 - year / 100 + year / 400 + u64::from(prior_months + self.day)
+    }
+}
+
+pub fn activity_date(timestamp: &str) -> Option<String> {
+    Date::parse(timestamp.get(..10)?).ok().map(Date::label)
+}
+
+pub fn relative_release_date(value: &str) -> Option<String> {
+    let release = Date::parse(value).ok()?.ordinal();
+    // The catalog's dates are date-only; use the UTC calendar day as the reference.
+    let epoch = Date {
+        year: 1970,
+        month: 1,
+        day: 1,
+    }
+    .ordinal();
+    let today = epoch + SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs() / 86_400;
+    Some(relative_days(today as i64 - release as i64))
+}
+
+fn relative_days(days: i64) -> String {
+    let prefix = if days < 0 { "بعد" } else { "منذ" };
+    let (count, singular, dual, plural, counted) = match days.unsigned_abs() {
+        0 => return "اليوم".into(),
+        1 => return if days < 0 { "غدًا" } else { "أمس" }.into(),
+        n @ 2..=6 => (n, "يوم", "يومين", "أيام", "يومًا"),
+        n @ 7..=29 => (n / 7, "أسبوع", "أسبوعين", "أسابيع", "أسبوعًا"),
+        n @ 30..=364 => ((n / 30).min(11), "شهر", "شهرين", "أشهر", "شهرًا"),
+        n => (n / 365, "سنة", "سنتين", "سنوات", "سنة"),
+    };
+    match count {
+        1 => format!("{prefix} {singular}"),
+        2 => format!("{prefix} {dual}"),
+        3..=10 => format!("{prefix} \u{2066}{count}\u{2069} {plural}"),
+        _ => format!("{prefix} \u{2066}{count}\u{2069} {counted}"),
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -144,13 +191,13 @@ impl Query {
             Self::default()
         }
     }
+
     pub fn upcoming() -> Self {
         Self {
             mode: Mode::Upcoming,
             ..Self::default()
         }
     }
-
     fn change(self, watch: &mut Watch) {
         watch.load(Destination::Calendar(Self { page: 1, ..self }));
     }
@@ -268,6 +315,7 @@ pub struct Release {
     #[serde(default)]
     pub status: String,
     installment_title: Option<String>,
+    installment_kind: Option<String>,
     kind: String,
     episode_number: Option<String>,
     title: Option<String>,
@@ -324,6 +372,105 @@ pub struct Releases {
     query: Query,
     feed: ReleasePage,
     month: Option<ReleasePage>,
+}
+
+pub fn upcoming_preview(session: &Session) -> Result<Vec<Release>, CheckError> {
+    let feed: ReleasePage = session.get(
+        "/api/v1/releases",
+        &[("scope", "upcoming"), ("pageSize", "3")],
+    )?;
+    Ok(feed.items)
+}
+
+pub fn upcoming_row(watch: &Watch, entry: &Release, theme: &Kit) -> El {
+    let target = crate::sources::Target {
+        work: entry.work_id,
+        installment_id: entry.installment_id,
+        episode_id: (entry.kind == "episode").then_some(entry.id),
+    };
+    let unit = match entry.episode_number.as_deref() {
+        Some(number) => {
+            let number = crate::catalog::episode_label(number);
+            match entry
+                .title
+                .as_deref()
+                .filter(|title| !title.trim().is_empty() && *title != number)
+            {
+                Some(title) => Some(format!("{number} · {title}")),
+                None => Some(number),
+            }
+        }
+        None => entry
+            .installment_title
+            .as_deref()
+            .filter(|title| !title.trim().is_empty() && *title != entry.name())
+            .map(str::to_owned)
+            .or_else(|| match entry.installment_kind.as_deref() {
+                Some("movie") => Some("فيلم".into()),
+                Some("special") => Some("حلقة خاصة".into()),
+                Some("season") => Some("موسم".into()),
+                _ => None,
+            }),
+    };
+    let date = col()
+        .w(61.0)
+        .h(62.0)
+        .center()
+        .gap(1.0)
+        .radius(10.0)
+        .fill(theme.c.layer_02);
+    let date = if let Some(day) = entry.release_date {
+        date.label(day.label())
+            .child(label(day.day.to_string(), theme).font(theme.ty.body_medium))
+            .child(muted(MONTHS[day.month as usize - 1], theme).font(theme.ty.small))
+    } else {
+        date.child(muted("دون موعد", theme))
+    };
+    let key = format!("home-upcoming-{}", entry.id);
+    let button_key = key.clone();
+    theme.interactive(
+        row()
+            .key(key)
+            .w_full()
+            .min_w(0.0)
+            .min_h(72.0)
+            .center_y()
+            .padding(5.0)
+            .gap(10.0)
+            .radius(10.0)
+            .role("button")
+            .label(entry.name())
+            .description(format!(
+                "{} · {}",
+                unit.as_deref().unwrap_or("موعد إصدار"),
+                entry
+                    .release_date
+                    .map_or_else(|| "دون موعد".into(), Date::label)
+            ))
+            .focusable(true)
+            .disabled(watch.busy)
+            .on_press(move |watch: &mut Watch| {
+                watch.selected_catalog_card = Some(button_key.clone());
+                watch.follow(Destination::Work(target.work));
+                watch.open_work_unit(target);
+            })
+            .child(date.a11y_hidden())
+            .child(
+                col()
+                    .w(0.0)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(3.0)
+                    .a11y_hidden()
+                    .child(
+                        label(entry.name(), theme)
+                            .font(theme.ty.body_medium)
+                            .max_lines(2),
+                    )
+                    .children(unit.map(|unit| muted(unit, theme).max_lines(1))),
+            )
+            .child(cover(watch, entry, 38.0, theme)),
+    )
 }
 
 #[derive(Default)]
@@ -424,7 +571,10 @@ pub fn view(
         .center_y()
         .justify_between()
         .flex_wrap()
-        .child(heading("تقويم المكتبة", theme))
+        .child(heading(
+            crate::navigation::Section::Calendar.display().1,
+            theme,
+        ))
         .child(compact_button(
             "تصفّح الحلقات",
             "calendar-episodes",
@@ -996,4 +1146,21 @@ fn month_view(
                 )),
         )
         .child(content)
+}
+
+#[cfg(test)]
+mod relative_date_tests {
+    use super::{Date, relative_days};
+
+    #[test]
+    fn relative_release_dates_respect_leap_days_and_arabic_duals() {
+        let leap_day = Date::parse("2024-02-29").unwrap().ordinal();
+        let march = Date::parse("2024-03-01").unwrap().ordinal();
+        assert_eq!(march - leap_day, 1);
+        assert_eq!(relative_days(0), "اليوم");
+        assert_eq!(relative_days(2), "منذ يومين");
+        assert_eq!(relative_days(31), "منذ شهر");
+        assert_eq!(relative_days(-14), "بعد أسبوعين");
+        assert_eq!(relative_days(365), "منذ سنة");
+    }
 }

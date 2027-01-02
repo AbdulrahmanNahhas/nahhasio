@@ -23,6 +23,7 @@ const ADMIN_GROUPS: &[(&str, &[Section])] = &[
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Confirmation {
     SignOut,
+    SwitchAccount,
     SwitchServer,
 }
 
@@ -246,6 +247,12 @@ pub fn confirmation(watch: &Watch, theme: &Kit, overlays: &mut Vec<El>) {
             "تسجيل الخروج",
             "sign-out",
             "هل تريد إنهاء هذه الجلسة؟",
+            Watch::sign_out,
+        ),
+        Confirmation::SwitchAccount => (
+            "تبديل الحساب",
+            "sidebar-switch-account",
+            "ستنتهي الجلسة الحالية لتتمكّن من اختيار حساب آخر.",
             Watch::sign_out,
         ),
         Confirmation::SwitchServer => (

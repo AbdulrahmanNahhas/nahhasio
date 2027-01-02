@@ -78,21 +78,17 @@ pub struct Browse {
 pub enum BrowsePreset {
     #[default]
     Works,
-    RecentReleases,
     Picks,
     Planet(Box<home_data::Planet>),
 }
 
 impl Browse {
     pub fn installments(&self) -> bool {
-        self.options
-            .installments
-            .unwrap_or(matches!(self.preset, BrowsePreset::RecentReleases))
+        self.options.installments.unwrap_or(false)
     }
 
     pub fn default_sort(&self) -> &'static str {
         match self.preset {
-            BrowsePreset::RecentReleases => "latest-released-desc",
             BrowsePreset::Picks => "score-desc",
             _ => "year-desc",
         }
@@ -115,7 +111,7 @@ impl Browse {
                 .push(entity.id.to_string());
         }
         match &self.preset {
-            BrowsePreset::RecentReleases | BrowsePreset::Picks => {
+            BrowsePreset::Picks => {
                 facets
                     .entry("releaseStates".into())
                     .or_default()
@@ -135,6 +131,23 @@ impl Browse {
     }
 
     pub fn load(&self, session: &Session, size: u64) -> Result<CatalogPage, CheckError> {
+        self.load_page(session, size, false)
+    }
+
+    pub fn load_with_installment_banners(
+        &self,
+        session: &Session,
+        size: u64,
+    ) -> Result<CatalogPage, CheckError> {
+        self.load_page(session, size, true)
+    }
+
+    fn load_page(
+        &self,
+        session: &Session,
+        size: u64,
+        installment_banners: bool,
+    ) -> Result<CatalogPage, CheckError> {
         let filters = self.filters();
         let number = self.number.to_string();
         let size = size.to_string();
@@ -173,7 +186,12 @@ impl Browse {
         ];
         params.extend(from.as_deref().map(|year| ("yearFrom", year)));
         params.extend(to.as_deref().map(|year| ("yearTo", year)));
-        session.get("/api/v1/catalog/browse", &params)
+        let request = session.request_with_query(Method::GET, "/api/v1/catalog/browse", &params);
+        session.get_json(if installment_banners {
+            request.header("Prefer", "include=installment-banner")
+        } else {
+            request
+        })
     }
 }
 
@@ -211,7 +229,7 @@ pub struct EntityFilter {
 pub struct EpisodeQuery {
     pub library: &'static str,
     pub text: String,
-    pub kind: &'static str,
+    pub kind: ReleaseKind,
     pub watch: &'static str,
     pub visibility: &'static str,
     pub page: u64,
@@ -222,10 +240,25 @@ impl Default for EpisodeQuery {
         Self {
             library: "all",
             text: String::new(),
-            kind: "episodes",
+            kind: ReleaseKind::Episodes,
             watch: "all",
             visibility: "public",
             page: 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReleaseKind {
+    Episodes,
+    Movies,
+}
+
+impl ReleaseKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Episodes => "episodes",
+            Self::Movies => "movies",
         }
     }
 }
@@ -263,15 +296,31 @@ impl EpisodeResults {
 }
 
 impl EpisodeQuery {
+    pub fn is_movies(&self) -> bool {
+        self.kind == ReleaseKind::Movies
+    }
+
+    pub fn movies() -> Self {
+        Self {
+            kind: ReleaseKind::Movies,
+            ..Self::default()
+        }
+    }
+
     pub fn load(&self, session: &Session) -> Result<EpisodeResults, CheckError> {
+        self.load_page(session, 36)
+    }
+
+    pub fn load_page(&self, session: &Session, size: u64) -> Result<EpisodeResults, CheckError> {
         let page = self.page.to_string();
+        let page_size = size.to_string();
         let mut params = vec![
             ("q", self.text.as_str()),
-            ("kind", self.kind),
+            ("kind", self.kind.key()),
             ("watchState", self.watch),
             ("visibility", self.visibility),
             ("page", &page),
-            ("pageSize", "36"),
+            ("pageSize", &page_size),
         ];
         if self.library != "all" {
             params.push(("library", self.library));
@@ -281,7 +330,10 @@ impl EpisodeQuery {
                 .request_with_query(Method::GET, "/api/v1/catalog/episodes", &params)
                 .header("Prefer", "include=watch-actions"),
         )?;
-        if results.page != self.page || results.page_size != 36 || results.items.len() > 36 {
+        if results.page != self.page
+            || results.page_size != size
+            || results.items.len() as u64 > size
+        {
             return Err(CheckError::InvalidResponse);
         }
         Ok(results)
@@ -303,7 +355,7 @@ pub enum Destination {
     Awards,
     Directory(EntityKind, bool),
     Browse(Browse),
-    Search(Browse),
+    Search(crate::search::Query),
     Work(Uuid),
     Account,
 }
@@ -320,6 +372,7 @@ pub enum Page {
     Planets(Vec<home_data::Planet>),
     Awards(Vec<home_data::Winner>),
     Browse(CatalogPage),
+    Search(crate::search::Results),
     Work(Box<WorkDetail>, ViewerState),
     Account(crate::family::Profile),
 }
@@ -348,7 +401,7 @@ impl Destination {
                 .get_json(
                     session
                         .request(Method::GET, "/api/v1/catalog/home")
-                        .header("Prefer", "include=watch-actions"),
+                        .header("Prefer", "include=watch-actions, omit=featured"),
                 )
                 .map(Page::Home),
             Self::Calendar(query) => query.load(session).map(Page::Calendar),
@@ -359,9 +412,8 @@ impl Destination {
                 *kind,
                 Facets::load_with_privacy(session, *include_hidden)?.entries(*kind),
             )),
-            Self::Browse(browse) | Self::Search(browse) => {
-                browse.load(session, PAGE_SIZE).map(Page::Browse)
-            }
+            Self::Browse(browse) => browse.load(session, PAGE_SIZE).map(Page::Browse),
+            Self::Search(query) => query.load(session).map(Page::Search),
             Self::Work(id) => {
                 let detail: WorkDetail = session.get(&format!("/api/v1/works/{id}"), &[])?;
                 let state: ViewerState = session.get(&format!("/api/v1/works/{id}/state"), &[])?;
@@ -378,7 +430,7 @@ impl Destination {
 
     pub fn results(&self) -> Option<&Browse> {
         match self {
-            Self::Browse(browse) | Self::Search(browse) => Some(browse),
+            Self::Browse(browse) => Some(browse),
             _ => None,
         }
     }
@@ -589,9 +641,6 @@ pub struct HomeFeed {
     #[serde(default)]
     pub comments: Vec<FamilyActivity>,
     #[serde(default)]
-    pub featured: Vec<WorkSummary>,
-    pub upcoming: Vec<Upcoming>,
-    #[serde(default)]
     pub resume: Vec<Viewing>,
     #[serde(default)]
     pub next_up: Vec<Viewing>,
@@ -605,7 +654,11 @@ pub struct HomeFeed {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FamilyActivity {
+    pub id: Uuid,
     pub author_name: String,
+    pub avatar_key: Option<String>,
+    pub created_at: Option<String>,
+    pub rating: Option<i32>,
     pub work: WorkSummary,
     pub kind: String,
 }
@@ -630,6 +683,7 @@ pub struct Viewing {
     pub work: WorkSummary,
     pub installment_id: Uuid,
     pub installment_title: String,
+    pub installment_kind: Option<String>,
     pub episode_id: Option<Uuid>,
     pub episode_number: Option<String>,
     pub episode_title: Option<String>,
@@ -637,6 +691,7 @@ pub struct Viewing {
     pub release_date: Option<String>,
     pub position_seconds: u32,
     pub duration_seconds: Option<u32>,
+    pub runtime_minutes: Option<u32>,
     #[serde(default)]
     pub is_played: bool,
     pub has_linked_file: Option<bool>,
@@ -644,6 +699,16 @@ pub struct Viewing {
 }
 
 impl Viewing {
+    pub fn runtime_seconds(&self) -> Option<u32> {
+        self.duration_seconds
+            .filter(|&seconds| seconds > 0)
+            .or_else(|| {
+                self.runtime_minutes
+                    .map(|minutes| minutes.saturating_mul(60))
+            })
+            .filter(|&seconds| seconds > 0)
+    }
+
     pub fn id(&self) -> Uuid {
         self.episode_id.unwrap_or(self.installment_id)
     }
@@ -667,9 +732,6 @@ impl Viewing {
 #[serde(rename_all = "camelCase")]
 pub struct Upcoming {
     pub id: Uuid,
-    pub work_id: Uuid,
-    pub work_title: String,
-    pub work_title_ar: Option<String>,
     pub title: String,
     pub kind: Option<String>,
     pub release_date: Option<String>,
@@ -800,6 +862,8 @@ pub struct WorkAward {
 #[derive(Clone, Copy, Deserialize)]
 pub struct Artwork {
     pub id: Uuid,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
 
 #[derive(Deserialize)]

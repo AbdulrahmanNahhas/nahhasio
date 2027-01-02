@@ -5,60 +5,37 @@ use rune::{El, ScrollGlide, ScrollPos, Spring, SurfaceFit, col, el, row};
 use rune_kit::{ControlSize, IconButton, Kit};
 
 use crate::{
-    Watch, artwork,
-    cards::{self, Card},
+    Watch, artwork, calendar,
+    cards::{
+        self, Card,
+        episode::{EpisodeCard, Options},
+    },
     catalog::{
-        Browse, BrowsePreset, Destination, EntityKind, HomeFeed, Upcoming, Viewing, WorkDetail,
+        Browse, BrowsePreset, Destination, EntityKind, EpisodeQuery, FamilyActivity, HomeFeed,
+        WorkDetail,
     },
     home_data::Winner,
-    home_hero, navigation,
+    home_feature, navigation,
 };
 
-pub fn home(watch: &Watch, feed: &HomeFeed, width: f32, theme: &Kit) -> El {
-    let mut seen_works = HashSet::new();
-    let continuing = feed
-        .resume
-        .iter()
-        .chain(&feed.next_up)
-        .filter(|item| !item.is_played && seen_works.insert(item.work.id))
-        .take(12)
-        .collect::<Vec<_>>();
+pub fn home(watch: &Watch, feed: &HomeFeed, width: f32, theme: &Kit, overlays: &mut Vec<El>) -> El {
+    let continuing = home_feature::items(feed);
     let compact = width < 700.0;
-    let (episode_width, poster_width, entity_width) = if compact {
-        (228.0, 143.0, 138.0)
-    } else {
-        (304.0, 180.0, 168.0)
-    };
-    let episodes = cards::Display {
-        play: true,
-        ..Default::default()
-    };
+    let gutter = navigation::content_padding(compact);
+    let inner_width = (width - 2.0 * gutter).max(1.0);
+    let episode_width = (inner_width * 0.84).min(310.0);
+    let poster_width = (inner_width * 0.6).min(192.0);
     let posters = cards::Display {
-        status: false,
+        score: false,
+        watch_overlay: true,
         ..Default::default()
     };
-    let entities = cards::Display {
-        metadata: false,
-        ..Default::default()
-    };
-    let episode_tiles = |key, items: &[&Viewing]| {
-        items
-            .iter()
-            .map(|item| Card::viewing(key, item).tile(watch, episode_width, episodes, theme))
-            .collect::<Vec<_>>()
-    };
-    let following = feed
-        .following_episodes
-        .iter()
-        .filter(|item| !seen_works.contains(&item.work.id))
-        .collect::<Vec<_>>();
-    let all_episodes = feed.recent_episodes.iter().collect::<Vec<_>>();
     let mut strips = HomeShelves {
         width,
         theme,
         view: col()
             .w_full()
-            .gap(if compact { 28.0 } else { 40.0 })
+            .gap(if compact { 26.0 } else { 34.0 })
             .pb(30.0),
     };
 
@@ -69,7 +46,14 @@ pub fn home(watch: &Watch, feed: &HomeFeed, width: f32, theme: &Kit) -> El {
             None,
             None,
             episode_width,
-            episode_tiles("resume", &continuing),
+            continuing.iter().map(|item| {
+                let (width, options) = if item.episode_id.is_some() {
+                    (episode_width, Options::WITH_QUICK_PLAY)
+                } else {
+                    (poster_width, Options::MOVIE_WITH_QUICK_PLAY)
+                };
+                EpisodeCard::viewing("resume", item).tile(watch, width, options, theme)
+            }),
         );
         return col()
             .key("viewing-page")
@@ -77,80 +61,49 @@ pub fn home(watch: &Watch, feed: &HomeFeed, width: f32, theme: &Kit) -> El {
             .child(strips.or_empty(continuing.is_empty(), theme));
     }
 
-    let mut page = col().key("home-page").w_full().gap(24.0);
-    if !feed.featured.is_empty() && continuing.is_empty() {
-        page = page.child(home_hero::view(
-            watch,
-            &feed.featured,
-            &continuing,
-            width,
-            theme,
-        ));
-    } else {
-        page = page.child(
-            col()
-                .px(navigation::content_padding(compact))
-                .pt(18.0)
-                .child(heading("الرئيسية", theme)),
-        );
-    }
-    let browse = |preset, shelf| {
-        Destination::Browse(Browse {
-            number: 1,
-            preset,
-            shelf,
-            ..Browse::default()
-        })
-    };
-    strips.add(
-        "resume",
-        "تابع مشاهدتك",
-        Some(Destination::Viewing),
-        None,
-        episode_width,
-        episode_tiles("resume", &continuing),
+    strips.view = strips.view.child(
+        col()
+            .w_full()
+            .px(gutter)
+            .pt(if compact { 12.0 } else { 22.0 })
+            .child(home_feature::view(
+                watch,
+                &continuing,
+                inner_width,
+                theme,
+                overlays,
+            )),
     );
-    if !continuing.is_empty() && !feed.featured.is_empty() {
-        strips.view = strips.view.child(home_hero::view(
-            watch,
-            &feed.featured,
-            &continuing,
-            width,
-            theme,
-        ));
-    }
-    if continuing.is_empty() {
-        strips.view = strips.view.child(
-            row().px(navigation::content_padding(compact)).child(
-                button(
-                    "استكشف أقسام المكتبة",
-                    theme,
-                    |w: &mut Watch| w.follow(Destination::Discover),
-                )
-                .key("home-discover"),
-            ),
-        );
-    }
     if let Some(extra) = &watch.home_shelves {
         strips.add(
             "latest-releases",
-            "صدر حديثًا",
-            Some(browse(BrowsePreset::RecentReleases, Default::default())),
+            "أفلام صدرت حديثًا",
+            Some(Destination::Episodes(EpisodeQuery::movies())),
             None,
             poster_width,
-            extra
-                .releases
-                .iter()
-                .map(|entry| Card::release(entry).tile(watch, poster_width, posters, theme)),
+            extra.movies.iter().map(|movie| {
+                EpisodeCard::viewing("release", movie).tile(
+                    watch,
+                    poster_width,
+                    Options::MOVIES,
+                    theme,
+                )
+            }),
         );
     }
-    let show_following = !watch.all_home_episodes && !following.is_empty();
-    let scope = (!following.is_empty() && !all_episodes.is_empty()).then(|| {
+    let outside_resume = |item: &crate::catalog::Viewing| {
+        !continuing
+            .iter()
+            .any(|current| current.work.id == item.work.id)
+    };
+    let has_following = feed.following_episodes.iter().any(outside_resume);
+    let show_following = !watch.all_home_episodes && has_following;
+    let scope = (has_following && !feed.recent_episodes.is_empty()).then(|| {
         button(
             if show_following {
-                "متابعتي"
-            } else {
                 "كل المكتبة"
+            } else {
+                "متابعتي"
             },
             theme,
             move |watch: &mut Watch| watch.all_home_episodes = show_following,
@@ -163,138 +116,244 @@ pub fn home(watch: &Watch, feed: &HomeFeed, width: f32, theme: &Kit) -> El {
         Some(Destination::Episodes(Default::default())),
         scope,
         episode_width,
-        episode_tiles(
-            "recent",
-            if show_following {
-                &following
-            } else {
-                &all_episodes
-            },
-        ),
+        (if show_following {
+            &feed.following_episodes
+        } else {
+            &feed.recent_episodes
+        })
+        .iter()
+        .filter(|item| !show_following || outside_resume(item))
+        .map(|item| {
+            EpisodeCard::viewing("recent", item).tile(
+                watch,
+                episode_width,
+                Options::WITH_QUICK_PLAY,
+                theme,
+            )
+        }),
     );
-    if !feed.comments.is_empty() {
-        let mut seen = HashSet::new();
-        strips.add(
-            "family-activity",
-            "من العائلة",
-            None,
-            None,
-            poster_width,
-            feed.comments
-                .iter()
-                .filter(|event| seen.insert(event.work.id))
-                .map(|event| {
-                    col()
-                        .w(poster_width)
-                        .child(Card::work(&event.work, None).tile(
-                            watch,
-                            poster_width,
-                            posters,
-                            theme,
-                        ))
-                        .child(muted(
-                            format!(
-                                "{} · {}",
-                                event.author_name,
-                                if event.kind == "review" {
-                                    "مراجعة"
-                                } else {
-                                    "تعليق"
-                                }
-                            ),
-                            theme,
-                        ))
-                }),
-        );
-    }
+    strips.view = strips
+        .view
+        .child(home_activity(watch, feed, inner_width, gutter, theme));
     if let Some(picks) = &feed.recommendations {
+        let banners = cards::Display {
+            aspect_ratio: Some(16.0 / 9.0),
+            ..posters
+        };
         strips.add(
             "picks",
             "مختارات المكتبة",
-            Some(browse(
-                BrowsePreset::Picks,
-                crate::catalog::Shelf::Unwatched,
-            )),
-            None,
-            poster_width,
-            picks
-                .items
-                .iter()
-                .take(12)
-                .map(|item| Card::work(item, None).tile(watch, poster_width, posters, theme)),
-        );
-    }
-    strips.add(
-        "upcoming",
-        "قريبًا",
-        Some(Destination::Calendar(crate::calendar::Query::upcoming())),
-        None,
-        episode_width,
-        feed.upcoming
-            .iter()
-            .map(|item| upcoming_tile(watch, item, episode_width, theme)),
-    );
-    if let Some(extra) = &watch.home_shelves {
-        strips.add(
-            "home-planets",
-            "الكواكب",
-            Some(Destination::Planets),
+            Some(Destination::Browse(Browse {
+                number: 1,
+                preset: BrowsePreset::Picks,
+                shelf: crate::catalog::Shelf::Unwatched,
+                ..Browse::default()
+            })),
             None,
             episode_width,
-            extra
-                .planets
-                .iter()
-                .filter(|planet| planet.count > 0)
-                .take(8)
-                .map(|planet| {
-                    Card::planet(planet).tile(
-                        watch,
-                        episode_width,
-                        cards::Display::default(),
-                        theme,
-                    )
-                }),
-        );
-        for (key, kind, entries) in [
-            ("home-studios", EntityKind::Studio, &extra.studios),
-            ("home-people", EntityKind::Person, &extra.people),
-        ] {
-            strips.add(
-                key,
-                kind.title(),
-                Some(Destination::Directory(kind, false)),
-                None,
-                entity_width,
-                entries.iter().map(|entity| {
-                    Card::entity(kind, entity).tile(watch, entity_width, entities, theme)
-                }),
-            );
-        }
-        strips.add(
-            "winners",
-            "أعمال فائزة",
-            Some(Destination::Awards),
-            None,
-            poster_width,
-            extra
-                .winners
-                .iter()
-                .take(12)
-                .map(|winner| Card::winner(winner).tile(watch, poster_width, posters, theme)),
+            picks.items.iter().take(12).map(|item| {
+                Card::work(item, None)
+                    .in_shelf("picks")
+                    .with_banner(item.banner)
+                    .tile(watch, episode_width, banners, theme)
+            }),
         );
     }
-    page.child(
-        strips.view.child(
-            col().px(navigation::content_padding(compact)).child(
-                button(
-                    "تصفّح مواعيد الحلقات وإصدارات المكتبة",
-                    theme,
-                    |watch: &mut Watch| watch.follow(Destination::Calendar(Default::default())),
-                )
-                .key("home-calendar"),
+    if let Some(extra) = &watch.home_shelves {
+        strips.add(
+            "latest-added",
+            "أضيف حديثًا",
+            Some(Destination::Browse(Browse {
+                number: 1,
+                sort: Some("added-desc"),
+                ..Browse::default()
+            })),
+            None,
+            poster_width,
+            extra.added.iter().map(|entry| {
+                Card::work(&entry.work, entry.watch_state.as_deref())
+                    .in_shelf("latest-added")
+                    .tile(watch, poster_width, posters, theme)
+            }),
+        );
+    }
+    col().key("home-page").w_full().child(strips.view)
+}
+
+fn home_activity(watch: &Watch, feed: &HomeFeed, width: f32, gutter: f32, theme: &Kit) -> El {
+    let panel = |key: &str| {
+        col()
+            .key(key)
+            .min_w(0.0)
+            .gap(8.0)
+            .padding(14.0)
+            .radius(14.0)
+            .fill(theme.c.layer_01)
+            .border(1.0, theme.c.border_muted)
+    };
+    let family = panel("family-activity")
+        .child(heading("من العائلة", theme))
+        .children(
+            feed.comments
+                .iter()
+                .take(3)
+                .map(|event| family_row(watch, event, theme)),
+        )
+        .children(
+            feed.comments
+                .is_empty()
+                .then(|| muted("لا توجد مراجعات أو تعليقات حديثة.", theme).py(12.0)),
+        );
+    let upcoming = panel("upcoming").child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .justify_between()
+            .flex_wrap()
+            .child(heading("قريبًا", theme))
+            .child(section_link(
+                "التقويم",
+                "open-upcoming",
+                Destination::Calendar(calendar::Query::upcoming()),
+                theme,
+            )),
+    );
+    let upcoming = match &watch.home_shelves {
+        Some(shelves) => match shelves.upcoming.as_deref() {
+            Some([]) => upcoming.child(muted("لا توجد مواعيد قريبة.", theme).py(12.0)),
+            Some(items) => upcoming.children(
+                items
+                    .iter()
+                    .map(|entry| calendar::upcoming_row(watch, entry, theme)),
             ),
-        ),
+            None => upcoming.child(muted("تعذّر تحميل المواعيد.", theme).py(12.0)),
+        },
+        None => upcoming.child(muted("تُحمّل المواعيد…", theme).py(12.0)),
+    };
+    let panels = if width >= 720.0 {
+        row()
+            .w_full()
+            .gap(14.0)
+            .child(family.w(0.0).grow(1.0))
+            .child(upcoming.w(0.0).grow(1.0))
+    } else {
+        col()
+            .w_full()
+            .gap(12.0)
+            .child(family.w_full())
+            .child(upcoming.w_full())
+    };
+    col().key("home-activity").w_full().px(gutter).child(panels)
+}
+
+fn family_row(watch: &Watch, event: &FamilyActivity, theme: &Kit) -> El {
+    let key = format!("home-{}-{}", event.kind, event.id);
+    let focus_key = key.clone();
+    let work = event.work.id;
+    let review = event.kind == "review";
+    let activity = format!(
+        "{}: {}",
+        if review {
+            "راجع"
+        } else {
+            "علّق على"
+        },
+        event.work.title(),
+    );
+    let date = event
+        .created_at
+        .as_deref()
+        .and_then(calendar::activity_date);
+    let meta = if let Some(rating) = event.rating.filter(|_| review) {
+        match date {
+            Some(date) => format!("★ \u{2066}{rating}/5\u{2069} · {date}"),
+            None => format!("★ \u{2066}{rating}/5\u{2069}"),
+        }
+    } else {
+        date.unwrap_or_default()
+    };
+    let poster = artwork::cached(
+        watch,
+        event.work.poster.or(event.work.banner).map(|art| art.id),
+        320,
+    );
+    let cover = el()
+        .size(38.0, 57.0)
+        .radius(7.0)
+        .fill(theme.c.layer_02)
+        .a11y_hidden();
+    let cover = if let Some(image) = poster {
+        cover.pixels_fit(image.pixels(), SurfaceFit::Fill)
+    } else {
+        cover
+    };
+    theme.interactive(
+        row()
+            .key(key)
+            .w_full()
+            .min_w(0.0)
+            .min_h(72.0)
+            .center_y()
+            .gap(10.0)
+            .padding(5.0)
+            .radius(10.0)
+            .role("button")
+            .label(&event.author_name)
+            .description(if meta.is_empty() {
+                activity.clone()
+            } else {
+                format!("{activity} · {meta}")
+            })
+            .focusable(true)
+            .disabled(watch.busy)
+            .on_press(move |watch: &mut Watch| {
+                watch.selected_catalog_card = Some(focus_key.clone());
+                watch.follow(Destination::Work(work));
+            })
+            .child(
+                crate::family::avatar_for(
+                    watch,
+                    &event.author_name,
+                    event.avatar_key.as_deref(),
+                    38.0,
+                    theme,
+                )
+                .a11y_hidden(),
+            )
+            .child(
+                col()
+                    .w(0.0)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .a11y_hidden()
+                    .child(
+                        label(&event.author_name, theme)
+                            .font(theme.ty.body_medium)
+                            .max_lines(1),
+                    )
+                    .child(muted(activity, theme).max_lines(2))
+                    .children(
+                        (!meta.is_empty())
+                            .then(|| muted(meta, theme).font(theme.ty.small).max_lines(1)),
+                    ),
+            )
+            .child(cover),
     )
+}
+
+fn section_link(label: &str, key: &str, destination: Destination, theme: &Kit) -> El {
+    nahhas_ui::quiet(label)
+        .control_size(ControlSize::Regular)
+        .trailing(
+            rune::icon(&icons::ARROW_LEFT, 13.0)
+                .color(theme.c.icon_muted)
+                .a11y_hidden(),
+        )
+        .on_press(move |watch: &mut Watch| watch.follow(destination.clone()))
+        .build(theme)
+        .key(key)
 }
 
 struct HomeShelves<'a> {
@@ -321,7 +380,9 @@ impl HomeShelves<'_> {
         let gutter = navigation::content_padding(self.width < 700.0);
         let scroll_key = format!("filmstrip-{key}");
         let position = Rc::new(Cell::new(ScrollPos::default()));
-        let controls = (tiles.len() as f32 * (tile_width + cards::SHELF_GAP) + gutter * 2.0
+        let controls = (tiles.len() as f32 * tile_width
+            + (tiles.len() - 1) as f32 * cards::SHELF_GAP
+            + gutter * 2.0
             > self.width)
             .then(|| {
                 let arrow = |glyph, title, direction: f64| {
@@ -357,34 +418,26 @@ impl HomeShelves<'_> {
                     )
                     .child(arrow(&icons::ARROW_LEFT, "التالي", 1.0).key(format!("{key}-next")))
             });
-        let title = if let Some(destination) = destination {
-            nahhas_ui::quiet(title)
-                .trailing(
-                    rune::icon(&icons::ARROW_LEFT, 14.0)
-                        .color(theme.c.icon_muted)
-                        .a11y_hidden(),
-                )
-                .on_press(move |watch: &mut Watch| watch.follow(destination.clone()))
-                .build(theme)
-                .key(format!("open-{key}"))
-        } else {
-            heading(title, theme)
-        };
+        let link = destination.map(|destination| {
+            section_link("عرض الكل", &format!("open-{key}"), destination, theme)
+        });
         let mut shelf = col().key(key).w_full().gap(10.0).child(
             row()
                 .w_full()
                 .center_y()
                 .justify_between()
+                .gap(6.0)
+                .flex_wrap()
                 .px(gutter)
                 .child(
                     row()
                         .key("shelf-heading")
                         .center_y()
                         .gap(5.0)
-                        .child(title)
+                        .child(heading(title, theme))
                         .children(scope),
                 )
-                .children(controls),
+                .child(row().center_y().gap(6.0).children(link).children(controls)),
         );
         shelf = shelf.child(
             cards::strip(&scroll_key, gutter, tiles).on_scroll_offset(move |pos| position.set(pos)),
@@ -396,58 +449,6 @@ impl HomeShelves<'_> {
         self.view
             .children(empty.then(|| muted("تظهر الأعمال هنا عند توفرها.", theme)))
     }
-}
-
-fn upcoming_tile(watch: &Watch, item: &Upcoming, width: f32, theme: &Kit) -> El {
-    let title = item
-        .work_title_ar
-        .as_deref()
-        .filter(|title| !title.is_empty())
-        .unwrap_or(&item.work_title);
-    let (work, installment) = (item.work_id, item.id);
-    let image = artwork::cached(watch, item.poster.or(item.banner).map(|art| art.id), 320);
-    let art = el()
-        .size(58.0, 80.0)
-        .radius(theme.radius.md)
-        .fill(theme.c.layer_02);
-    let art = if let Some(image) = image {
-        art.pixels_fit(image.pixels(), SurfaceFit::Fill)
-    } else {
-        art
-    };
-    theme
-        .interactive(
-            row()
-                .w(width)
-                .min_h(104.0)
-                .padding(12.0)
-                .gap(10.0)
-                .center_y()
-                .radius(theme.radius.lg)
-                .fill(theme.c.layer_01)
-                .child(art.a11y_hidden())
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(muted(
-                            item.release_date.as_deref().unwrap_or("دون موعد"),
-                            theme,
-                        ))
-                        .child(label(title, theme).font(theme.ty.body_medium).max_lines(2))
-                        .child(label(&item.title, theme).max_lines(1)),
-                ),
-        )
-        .key(format!("upcoming-{}", item.id))
-        .role("button")
-        .label(title)
-        .focusable(true)
-        .disabled(watch.busy)
-        .on_press(move |watch: &mut Watch| {
-            watch.follow(Destination::Work(work));
-            watch.installment = Some(installment);
-        })
 }
 
 pub fn winners(watch: &Watch, entries: &[Winner], width: f32, theme: &Kit) -> El {

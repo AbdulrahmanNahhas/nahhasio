@@ -1,5 +1,6 @@
 mod artwork;
 mod browse;
+mod browse_landing;
 mod calendar;
 mod cards;
 mod catalog;
@@ -9,9 +10,10 @@ mod discovery;
 mod entry;
 mod family;
 mod home_data;
-mod home_hero;
+mod home_feature;
 mod navigation;
 mod playback;
+mod search;
 mod settings;
 mod sources;
 mod view;
@@ -20,7 +22,6 @@ mod work_page;
 use catalog::{Browse, Change, Destination, Page, ViewerState};
 use connection::{CheckError, Server, ServerInfo, Session, settings_path};
 use nahhas_ui::{FAMILIES, FONTS};
-use navigation::Section;
 use playback::Playback;
 use rune::{AppSpec, Key, KeyEvent, Latest, TextEdit};
 use rune_kit::shell::PaneState;
@@ -50,16 +51,19 @@ struct Watch {
     sidebar_peeking: bool,
     compact_layout: bool,
     zoom: Option<f32>,
-    navigation_sheet: rune_kit::SheetState,
+    navigation_drawer: rune_kit::DrawerState,
     card_preview: cards::Preview,
-    hovered_card_art: Option<(String, rune::Live<f32>)>,
     artwork: Option<artwork::ArtworkCache>,
-    hero: home_hero::Hero,
     home_scroll_y: f32,
     all_home_episodes: bool,
+    home_feature: home_feature::State,
     home_shelves: Option<home_data::Shelves>,
-    library_covers: Option<browse::Covers>,
-    covers_result: Latest<browse::Covers>,
+    libraries: Option<Result<browse_landing::Libraries, CheckError>>,
+    libraries_result: Latest<Result<browse_landing::Libraries, CheckError>>,
+    library_preview: Option<usize>,
+    library_hovered: Option<usize>,
+    library_focused: Option<usize>,
+    palette: search::Palette,
     home_shelves_result: Latest<home_data::Shelves>,
     directories: discovery::Directories,
     episode_search: TextEdit,
@@ -399,16 +403,19 @@ impl Watch {
         self.browse_ui.clear();
         self.enter_credentials = false;
         self.artwork = None;
-        self.hero = home_hero::Hero::default();
         self.home_scroll_y = 0.0;
         self.all_home_episodes = false;
         self.home_shelves = None;
-        self.library_covers = None;
-        self.covers_result.cancel();
+        self.libraries = None;
+        self.libraries_result.cancel();
+        self.library_preview = None;
+        self.library_hovered = None;
+        self.library_focused = None;
+        self.palette.clear();
         self.home_shelves_result.cancel();
         self.work_ui.reset();
         self.card_preview.close();
-        self.hovered_card_art = None;
+        self.home_feature = home_feature::State::default();
         self.player = None;
         self.sources = None;
         self.pending_sources = None;
@@ -420,7 +427,7 @@ impl Watch {
         self.return_position = None;
         self.selected_catalog_card = None;
         self.sidebar_peeking = false;
-        drop(self.navigation_sheet.close());
+        drop(self.navigation_drawer.close());
         self.search = TextEdit::default();
         self.episode_search = TextEdit::default();
         self.episode_feed.clear();
@@ -433,29 +440,10 @@ impl Watch {
         self.connection_ms = None;
     }
 
-    fn search(&mut self) {
-        let query: String = self.search.text.trim().chars().take(200).collect();
-        if query.is_empty() {
-            self.load(Destination::Section(Section::Search));
-            return;
-        }
-        let results = Destination::Search(Browse {
-            query,
-            number: 1,
-            ..self
-                .destination
-                .as_ref()
-                .and_then(Destination::results)
-                .cloned()
-                .unwrap_or_default()
-        });
-        if matches!(
-            self.destination,
-            Some(Destination::Browse(_) | Destination::Discover)
-        ) {
-            self.follow(results);
-        } else {
-            self.load(results);
+    fn load_libraries(&mut self) {
+        if let Some(session) = self.session.clone() {
+            self.libraries = None;
+            self.libraries_result.request(session, browse_landing::load);
         }
     }
 
@@ -463,7 +451,7 @@ impl Watch {
         if self.busy {
             return;
         }
-        drop(self.navigation_sheet.close());
+        drop(self.navigation_drawer.close());
         self.sidebar_peeking = false;
         if matches!(destination, Destination::Work(_)) {
             self.follow(destination);
@@ -493,23 +481,23 @@ impl Watch {
     }
 
     fn show_results(&mut self, results: Browse) {
-        let destination = if matches!(self.destination, Some(Destination::Search(_))) {
-            Destination::Search(results)
-        } else {
-            Destination::Browse(results)
-        };
-        self.load(destination);
+        self.load(Destination::Browse(results));
+    }
+
+    fn can_go_back(&self) -> bool {
+        self.episode.is_some() || !self.history.is_empty()
     }
 
     fn back(&mut self) {
-        if !self.busy && self.episode.is_some() {
+        if self.busy {
+            return;
+        }
+        if self.episode.is_some() {
             self.episode = None;
             self.sources = None;
             return;
         }
-        if !self.busy
-            && let Some(visit) = self.history.pop()
-        {
+        if let Some(visit) = self.history.pop() {
             self.load(visit.destination);
             self.return_position = Some((visit.offset, visit.card));
         }
@@ -524,6 +512,11 @@ impl Watch {
             return;
         }
         self.card_preview.close();
+        self.library_preview = None;
+        self.library_hovered = None;
+        self.library_focused = None;
+        self.palette.close();
+        self.home_feature.close_menu();
         self.return_position = None;
         self.selected_catalog_card = None;
         self.work_ui.reset();
@@ -541,10 +534,7 @@ impl Watch {
             if self.search.text.trim() != browse.query {
                 self.search = TextEdit::new(&browse.query);
             }
-        } else if matches!(
-            destination,
-            Destination::Section(Section::Search) | Destination::Discover
-        ) {
+        } else if matches!(destination, Destination::Discover) {
             self.search = TextEdit::default();
         }
         self.sources = None;
@@ -560,6 +550,19 @@ impl Watch {
             self.page = Some(Page::Section(section));
             return;
         }
+        if matches!(destination, Destination::Home)
+            && self.home_shelves.is_none()
+            && !self.home_shelves_result.is_busy()
+        {
+            self.home_shelves_result
+                .request(session.clone(), home_data::Shelves::load);
+        }
+        if matches!(destination, Destination::Discover)
+            && self.libraries.is_none()
+            && !self.libraries_result.is_busy()
+        {
+            self.load_libraries();
+        }
         self.pending_destination = Some(destination.clone());
         self.request(move || destination.load(&session).map(Update::Page));
     }
@@ -569,15 +572,13 @@ impl Watch {
         updated |= self.poll_work();
         updated |= self.poll_episodes(tx);
         updated |= self.poll_browse(tx);
-        if matches!(self.destination, Some(Destination::Home)) {
-            updated |= self.poll_hero(tx);
-        }
+        updated |= self.palette.poll();
         if let Some(shelves) = self.home_shelves_result.take() {
             self.home_shelves = Some(shelves);
             updated = true;
         }
-        if let Some(covers) = self.covers_result.take() {
-            self.library_covers = Some(covers);
+        if let Some(libraries) = self.libraries_result.take() {
+            self.libraries = Some(libraries);
             updated = true;
         }
         if let Some(result) = self.appearance_result.take() {
@@ -592,12 +593,20 @@ impl Watch {
             return updated;
         };
         if let Some(destination) = self.pending_destination.take() {
+            if result.is_ok() && self.return_position.is_none() {
+                if matches!(
+                    (&self.destination, &destination),
+                    (Some(Destination::Search(_)), Destination::Search(_))
+                ) {
+                    tx.scroll_to_y("page-viewport-search-nav", 0.0);
+                }
+            }
             if result.is_ok()
                 && let (Some(Destination::Episodes(previous)), Destination::Episodes(next)) =
                     (&self.destination, &destination)
                 && previous != next
             {
-                tx.scroll_to_y("page-viewport-episodes", 0.0);
+                tx.scroll_to_y(format!("page-viewport-{}", next.kind.key()), 0.0);
             }
             if result.is_ok()
                 && matches!(
@@ -656,24 +665,7 @@ impl Watch {
                 if let Page::Work(detail, _) = &page {
                     self.load_work_recommendations(detail.work.id);
                 }
-                if matches!(self.destination, Some(Destination::Home))
-                    && self.home_shelves.is_none()
-                    && let Some(session) = self.session.clone()
-                {
-                    self.home_shelves_result
-                        .request(session, home_data::Shelves::load);
-                }
-                if matches!(page, Page::Discover(_))
-                    && self.library_covers.is_none()
-                    && !self.covers_result.is_busy()
-                    && let Some(session) = self.session.clone()
-                {
-                    self.covers_result.request(session, browse::load_covers);
-                }
                 self.page = Some(page);
-                if matches!(self.destination, Some(Destination::Home)) {
-                    self.refresh_hero();
-                }
                 if let Some(target) = self.pending_sources.take() {
                     self.preferred_sources(target);
                 }
@@ -690,6 +682,9 @@ impl Watch {
                 tx.scroll_into_view("watch-source-results");
             }
             Ok(Update::State(updated)) => {
+                if let Some(shelves) = &mut self.home_shelves {
+                    shelves.sync_movies(&updated);
+                }
                 if let Some(Page::Work(work, state)) = &mut self.page
                     && work.work.id == updated.work_id
                 {
@@ -737,7 +732,8 @@ fn main() {
             watch.wake = Some(waker.clone());
             watch.appearance_result.set_waker(waker.clone());
             watch.home_shelves_result.set_waker(waker.clone());
-            watch.covers_result.set_waker(waker.clone());
+            watch.libraries_result.set_waker(waker.clone());
+            watch.palette.set_waker(waker.clone());
             watch.episode_feed.set_waker(waker.clone());
             watch.browse_ui.set_waker(waker.clone());
             watch.work_ui.set_waker(waker.clone());
@@ -758,21 +754,26 @@ fn main() {
         on_key: Some(|watch, event, tx| {
             use rune::{Key, MediaKey};
             use watch_mpv::Command;
+            if watch.session.is_some()
+                && (event.mods.cmd || event.mods.ctrl)
+                && !event.mods.alt
+                && !event.mods.shift
+                && (event.is_command('k')
+                    || matches!(&event.key, Key::Text(key) if key.eq_ignore_ascii_case("k")))
+            {
+                watch.toggle_palette(tx);
+                return true;
+            }
             let Some(player) = &watch.player else {
-                if watch.session.is_some()
-                    && (event.mods.cmd || event.mods.ctrl)
-                    && !event.mods.alt
-                    && !event.mods.shift
-                    && (event.is_command('k')
-                        || matches!(&event.key, Key::Text(key) if key.eq_ignore_ascii_case("k")))
-                {
-                    watch.follow(Destination::Section(Section::Search));
-                    tx.focus("catalog-search", true);
-                    return true;
-                }
-                if event.key == Key::Escape && watch.sidebar_peeking {
-                    watch.sidebar_peeking = false;
-                    return true;
+                if event.key == Key::Escape && event.mods == rune::Mods::default() {
+                    if watch.sidebar_peeking {
+                        watch.sidebar_peeking = false;
+                        return true;
+                    }
+                    if watch.can_go_back() {
+                        watch.back();
+                        return true;
+                    }
                 }
                 if watch.session.is_some()
                     && (event.mods.cmd || event.mods.ctrl)

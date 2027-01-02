@@ -10,7 +10,10 @@ use rune_kit::{
 
 use crate::{
     Watch,
-    cards::{self, Card, Display},
+    cards::{
+        self, Card, Display,
+        episode::{self, EpisodeCard, Options},
+    },
     catalog::{Browse, Destination, Entity, EntityKind, EpisodeQuery, EpisodeResults, Page, Shelf},
     connection::CheckError,
     home_data::Planet,
@@ -23,11 +26,6 @@ const WATCH: [(&str, &str); 4] = [
     ("following", "متابعتي"),
     ("unwatched", "غير مشاهد"),
     ("watched", "مشاهد"),
-];
-const KIND: [(&str, &str); 3] = [
-    ("episodes", "الحلقات"),
-    ("movies", "الأفلام"),
-    ("all", "الكل"),
 ];
 const VISIBILITY: [(&str, &str); 3] = [
     ("public", "الظاهرة"),
@@ -264,9 +262,14 @@ pub fn episodes(
     let Some(Destination::Episodes(query)) = &watch.destination else {
         return col();
     };
+    let movies = query.is_movies();
     let search = search(
         &watch.episode_search,
-        "اسم العمل أو الحلقة أو الفيلم…",
+        if movies {
+            "اسم الفيلم أو العمل…"
+        } else {
+            "اسم الحلقة أو العمل…"
+        },
         watch.busy,
     )
     .on_edit(|watch: &mut Watch| &mut watch.episode_search)
@@ -278,24 +281,14 @@ pub fn episodes(
     })
     .build(theme)
     .key("episodes-search");
-    let filters = [
-        segment(
-            "episode-watch",
-            "حالة المشاهدة",
-            WATCH,
-            query.watch,
-            theme,
-            |watch, value| episode_filter(watch, |query| query.watch = value),
-        ),
-        segment(
-            "episode-kind",
-            "نوع الإصدار",
-            KIND,
-            query.kind,
-            theme,
-            |watch, value| episode_filter(watch, |query| query.kind = value),
-        ),
-    ];
+    let filters = [segment(
+        "episode-watch",
+        "حالة المشاهدة",
+        WATCH,
+        query.watch,
+        theme,
+        |watch, value| episode_filter(watch, |query| query.watch = value),
+    )];
     let mut controls = Vec::new();
     if query.library != "all"
         && let Some(title) = crate::browse::scope_title(query.library)
@@ -326,62 +319,18 @@ pub fn episodes(
         );
     }
     controls.push(
-        button("تقويم المكتبة", theme, |watch: &mut Watch| {
-            watch.follow(Destination::Calendar(crate::calendar::Query::for_screen(
-                watch.compact_layout,
-            )));
-        })
+        button(
+            crate::navigation::Section::Calendar.display().1,
+            theme,
+            |watch: &mut Watch| {
+                watch.follow(Destination::Calendar(crate::calendar::Query::for_screen(
+                    watch.compact_layout,
+                )));
+            },
+        )
         .key("episodes-calendar"),
     );
-    let item = match query.kind {
-        "episodes" => "حلقة",
-        "movies" => "فيلم",
-        _ => "إصدار",
-    };
-    let columns = if width < 510.0 {
-        1
-    } else if width < 750.0 {
-        2
-    } else if width < 930.0 {
-        3
-    } else {
-        4
-    };
-    let tile_width = cards::column_width(width, columns);
-    let row_theme = theme.clone();
-    let grid = col()
-        .w_full()
-        .gap(12.0)
-        .key(format!(
-            "episodes-results-{}-{}-{}-{}",
-            query.kind, query.watch, query.visibility, query.page
-        ))
-        .virtual_rows(
-            results.items.len().div_ceil(columns),
-            tile_width * 9.0 / 16.0 + 68.0,
-            |_: &Watch, index| format!("episodes-row-{index}").into(),
-            move |watch: &Watch, index| {
-                let Some(Page::Episodes(results)) = &watch.page else {
-                    return el();
-                };
-                cards::grid_row(
-                    results
-                        .items
-                        .iter()
-                        .skip(index * columns)
-                        .take(columns)
-                        .map(Card::episode_listing),
-                    tile_width,
-                    Display {
-                        play: true,
-                        watched_badge: true,
-                        ..Default::default()
-                    },
-                    watch,
-                    &row_theme,
-                )
-            },
-        );
+    let item = if movies { "فيلم" } else { "حلقة" };
     let status = if results.items.is_empty() {
         muted("لا توجد إصدارات مطابقة.", theme).key("episodes-empty")
     } else if watch.episode_feed.error.is_some() {
@@ -412,21 +361,22 @@ pub fn episodes(
             })
         }
     } else {
-        muted(
-            format!("{} من {} {item}", results.items.len(), results.total),
-            theme,
-        )
+        muted(format!("{} {item}", results.total), theme)
     };
     page(
         "episodes-page",
-        "الحلقات",
+        if movies {
+            "الأفلام"
+        } else {
+            "الحلقات"
+        },
         format!("{} {item}", results.total),
         search,
         width,
         theme,
     )
     .child(toolbar(filters, controls))
-    .child(grid)
+    .child(release_grid(results, query, width, theme))
     .child(
         row()
             .w_full()
@@ -434,6 +384,51 @@ pub fn episodes(
             .key(format!("episodes-loaded-{}", results.page))
             .child(status),
     )
+}
+
+fn release_grid(results: &EpisodeResults, query: &EpisodeQuery, width: f32, theme: &Kit) -> El {
+    let (min_width, max_columns, ratio, options) = if query.is_movies() {
+        let min_width = if width < 420.0 { 142.0 } else { 164.0 };
+        (min_width, 7.0, episode::PORTRAIT, Options::MOVIES)
+    } else {
+        (264.0, 4.0, episode::LANDSCAPE, Options::FEED)
+    };
+    let columns = ((width + cards::GAP) / (min_width + cards::GAP))
+        .floor()
+        .clamp(1.0, max_columns) as usize;
+    let tile_width = cards::column_width(width, columns);
+    let theme = theme.clone();
+    col()
+        .key(format!(
+            "episodes-results-{}-{}-{}-{}",
+            query.kind.key(),
+            query.watch,
+            query.visibility,
+            query.page
+        ))
+        .w_full()
+        .gap(cards::GAP)
+        .virtual_rows(
+            results.items.len().div_ceil(columns),
+            episode::estimated_height(tile_width, ratio),
+            |_: &Watch, index| format!("release-row-{index}").into(),
+            move |watch: &Watch, index| {
+                let Some(Page::Episodes(results)) = &watch.page else {
+                    return el();
+                };
+                row().w_full().gap(cards::GAP).items_start().children(
+                    results
+                        .items
+                        .iter()
+                        .skip(index * columns)
+                        .take(columns)
+                        .map(|item| {
+                            EpisodeCard::viewing("catalog-episode", item)
+                                .tile(watch, tile_width, options, &theme)
+                        }),
+                )
+            },
+        )
 }
 
 #[derive(Clone, Copy)]

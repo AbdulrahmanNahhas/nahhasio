@@ -87,19 +87,26 @@ impl Profile {
 }
 
 fn avatar(watch: &Watch, member: &Member, size: f32, theme: &Kit) -> El {
+    avatar_for(watch, &member.name, Some(&member.avatar_key), size, theme)
+}
+
+pub fn avatar_for(
+    watch: &Watch,
+    name: &str,
+    avatar_key: Option<&str>,
+    size: f32,
+    theme: &Kit,
+) -> El {
     let mut face = row()
         .size(size, size)
         .clip_rounded(size / 2.0)
         .center()
         .fill(theme.c.layer_02)
-        .child(label(
-            member.name.chars().next().unwrap_or('ن').to_string(),
-            theme,
-        ));
-    if !member.avatar_key.is_empty()
+        .child(label(name.chars().next().unwrap_or('ن').to_string(), theme));
+    if let Some(key) = avatar_key.filter(|key| !key.is_empty())
         && let (Some(cache), Some(session)) = (&watch.artwork, &watch.session)
     {
-        let image = cache.avatar(session, &member.avatar_key);
+        let image = cache.avatar(session, key);
         face = face.child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .pixels_fit(image.pixels(), SurfaceFit::Fill),
@@ -108,22 +115,87 @@ fn avatar(watch: &Watch, member: &Member, size: f32, theme: &Kit) -> El {
     face
 }
 
-pub fn people(watch: &Watch, members: &[Member], theme: &Kit) -> El {
-    let tiles = members
-        .iter()
+pub fn people(watch: &Watch, members: &[Member], width: f32, theme: &Kit) -> El {
+    if members.is_empty() {
+        return muted("لا توجد ملفات عائلية متاحة.", theme);
+    }
+    let own_id = watch
+        .session
+        .as_ref()
+        .map(|session| session.user.account_id);
+    let mut profiles = members.iter().collect::<Vec<_>>();
+    profiles.sort_by_key(|member| Some(member.id) != own_id);
+    let compact = width < 450.0;
+    let tiles = profiles
+        .into_iter()
         .map(|member| {
             let id = member.id;
-            theme.interactive(
+            let own = Some(id) == own_id;
+            let detail = if own {
+                "ملفك الشخصي"
+            } else {
+                "من العائلة"
+            };
+            let key = format!("member-{id}");
+            let face = avatar(watch, member, if compact { 38.0 } else { 44.0 }, theme)
+                .group_scale(1.08)
+                .group_focus_within(key.as_str())
+                .a11y_hidden();
+            let text = col()
+                .gap(1.0)
+                .child(
+                    label(&member.name, theme)
+                        .font(theme.ty.body_medium)
+                        .dir(rune::Direction::Rtl)
+                        .align(if compact {
+                            rune::Align::Center
+                        } else {
+                            rune::Align::Start
+                        })
+                        .truncate(),
+                )
+                .child(muted(detail, theme).font(theme.caption()).truncate());
+            let tile = if compact {
                 col()
-                    .w(88.0)
-                    .items_center()
-                    .padding(4.0)
-                    .gap(5.0)
-                    .radius(12.0)
-                    .key(format!("member-{id}"))
+                    .w(((width - crate::cards::SHELF_GAP) * 0.5).clamp(92.0, 144.0))
+                    .min_h(93.0)
+                    .center()
+                    .gap(3.0)
+                    .padding(6.0)
+                    .child(face)
+                    .child(text.w_full().items_center())
+            } else {
+                row()
+                    .w(194.0)
+                    .h(66.0)
+                    .center_y()
+                    .px(9.0)
+                    .gap(8.0)
+                    .child(face)
+                    .child(text.w(0.0).grow(1.0))
+                    .child(
+                        rune::icon(&nahhas_ui::icons::CHEVRON_LEFT, 13.0)
+                            .color(theme.c.icon_muted)
+                            .a11y_hidden(),
+                    )
+            };
+            theme.interactive(
+                tile.radius(theme.radius.lg)
+                    .fill(theme.c.layer_01)
+                    .border(
+                        1.0,
+                        if own {
+                            theme.c.icon_accent.alpha(0.55)
+                        } else {
+                            theme.c.border_muted
+                        },
+                    )
+                    .hover_group()
+                    .key(&key)
+                    .role("button")
+                    .focusable(true)
                     .label(&member.name)
-                    .child(avatar(watch, member, 52.0, theme))
-                    .child(label(&member.name, theme).truncate())
+                    .description(detail)
                     .on_press(move |w: &mut Watch| {
                         w.selected_catalog_card = Some(format!("member-{id}"));
                         w.follow(Destination::Member(id));

@@ -40,8 +40,8 @@ const GROUPS: [(&str, &str); 10] = [
     ("country", "بلد الإنتاج"),
     ("studio", "الاستوديو الرئيسي"),
 ];
-const LIBRARIES: [&str; 8] = [
-    "كل المكتبة",
+pub const LIBRARIES: [&str; 8] = [
+    "كل الأعمال",
     "كرتون حديث",
     "كرتون عربي",
     "أفلام أنميشن شرقي",
@@ -132,6 +132,13 @@ impl Filters {
 }
 
 impl QueryOptions {
+    pub fn library(index: usize) -> Self {
+        Self {
+            library: index,
+            ..Self::default()
+        }
+    }
+
     pub fn library_title(&self) -> &'static str {
         LIBRARIES[self.library]
     }
@@ -166,7 +173,7 @@ impl QueryOptions {
     }
 }
 
-const SCOPES: [&str; 8] = [
+pub const SCOPES: [&str; 8] = [
     "all",
     "modern-cartoon",
     "arabic-cartoon",
@@ -184,146 +191,6 @@ pub fn scope_title(scope: &str) -> Option<&'static str> {
         .map(|index| LIBRARIES[index])
 }
 
-pub type Covers = [Option<uuid::Uuid>; 8];
-
-pub fn load_covers(session: crate::connection::Session) -> Covers {
-    let mut covers = [None; 8];
-    for (library, cover) in covers.iter_mut().enumerate().skip(1) {
-        let query = Browse {
-            number: 1,
-            options: QueryOptions {
-                library,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        match query.load(&session, 3) {
-            Ok(page) => {
-                *cover = page
-                    .items
-                    .iter()
-                    .find_map(|item| item.work.banner.or(item.work.poster).map(|art| art.id))
-            }
-            Err(_) => break,
-        }
-    }
-    covers
-}
-
-pub fn landing(watch: &Watch, members: &[crate::family::Member], width: f32, theme: &Kit) -> El {
-    use crate::navigation::Section;
-    use nahhas_ui::button;
-    let mut page = col()
-        .key("browse-landing")
-        .w_full()
-        .gap(16.0)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .justify_between()
-                .child(heading("تصفّح", theme))
-                .child(
-                    button("كل الأعمال", theme, |w: &mut Watch| {
-                        w.follow(Destination::Browse(Browse {
-                            number: 1,
-                            ..Default::default()
-                        }))
-                    })
-                    .key("all-works"),
-                ),
-        )
-        .child(crate::view::search_form(watch, theme));
-    if !members.is_empty() {
-        page = page
-            .child(label("العائلة", theme))
-            .child(crate::family::people(watch, members, theme));
-    }
-    let columns = if width < 650.0 { 2 } else { 4 };
-    let tile_width = cards::column_width(width, columns).min(250.0);
-    for (title, indices) in [
-        ("مسلسلات وكرتون", &[1, 2, 7, 6][..]),
-        ("أفلام", &[3, 4, 5][..]),
-    ] {
-        page =
-            page.child(label(title, theme))
-                .child(
-                    row()
-                        .gap(8.0)
-                        .flex_wrap()
-                        .children(indices.iter().map(|&index| {
-                            let title = LIBRARIES[index];
-                            let image = watch.library_covers.as_ref().and_then(|covers| {
-                                crate::artwork::cached(watch, covers[index], 320)
-                            });
-                            let cover = row()
-                                .w_full()
-                                .h(62.0)
-                                .center()
-                                .fill(theme.on(theme.c.bg_accent.alpha(0.08), theme.c.layer_02))
-                                .child(
-                                    rune::icon(
-                                        if (3..=5).contains(&index) {
-                                            &icons::OUTLINE_VIDEO
-                                        } else {
-                                            &icons::PHOTO
-                                        },
-                                        24.0,
-                                    )
-                                    .color(theme.c.icon_muted)
-                                    .a11y_hidden(),
-                                )
-                                .children(image.map(|image| {
-                                    rune::el()
-                                        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                                        .pixels_fit(image.pixels(), rune::SurfaceFit::Fill)
-                                }));
-                            theme.interactive(
-                                col()
-                                    .w(tile_width)
-                                    .min_h(104.0)
-                                    .justify_end()
-                                    .clip_rounded(12.0)
-                                    .radius(12.0)
-                                    .fill(theme.c.layer_02)
-                                    .label(title)
-                                    .key(format!("library-{index}"))
-                                    .child(cover)
-                                    .child(label(title, theme).wrap().padding(10.0))
-                                    .on_press(move |w: &mut Watch| {
-                                        w.selected_catalog_card = Some(format!("library-{index}"));
-                                        w.follow(Destination::Browse(Browse {
-                                            number: 1,
-                                            options: QueryOptions {
-                                                library: index,
-                                                ..Default::default()
-                                            },
-                                            ..Default::default()
-                                        }))
-                                    }),
-                            )
-                        })),
-                );
-    }
-    page.child(label("اكتشف المكتبة", theme)).child(
-        row().gap(8.0).flex_wrap().children(
-            [
-                Section::Planets,
-                Section::People,
-                Section::Studios,
-                Section::Awards,
-                Section::Trailers,
-            ]
-            .map(|page| {
-                button(page.title(), theme, move |w: &mut Watch| {
-                    w.follow(page.destination())
-                })
-                .key(page.display().0)
-            }),
-        ),
-    )
-}
-
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Art {
     #[default]
@@ -334,18 +201,18 @@ pub enum Art {
 }
 
 #[derive(Default, Clone, Copy)]
-struct Appearance {
-    art: Art,
-    small: bool,
-    titles: bool,
-    hide_score: bool,
-    release: bool,
-    hide_watch: bool,
-    metadata: bool,
+pub(crate) struct Appearance {
+    pub art: Art,
+    pub small: bool,
+    pub titles: bool,
+    pub hide_score: bool,
+    pub release: bool,
+    pub hide_watch: bool,
+    pub metadata: bool,
 }
 
 impl Appearance {
-    fn cards(self) -> Display {
+    pub(crate) fn cards(self) -> Display {
         Display {
             title: self.titles || self.art == Art::Table,
             score: !self.hide_score,
@@ -819,15 +686,11 @@ pub fn header(
                     row()
                         .gap(8.0)
                         .center_y()
-                        .child(heading(title, theme).key(
-                            if matches!(watch.destination, Some(Destination::Search(_)))
-                                || !browse.query.is_empty()
-                            {
-                                "search-results"
-                            } else {
-                                "browse-heading"
-                            },
-                        ))
+                        .child(heading(title, theme).key(if !browse.query.is_empty() {
+                            "search-results"
+                        } else {
+                            "browse-heading"
+                        }))
                         .child(
                             Badge::new(format!(
                                 "{total} {}",
@@ -880,8 +743,11 @@ pub fn header(
                                 move |w: &mut Watch| {
                                     w.follow(Destination::Episodes(crate::catalog::EpisodeQuery {
                                         library: SCOPES[index],
-                                        kind: if movie { "movies" } else { "episodes" },
-                                        ..Default::default()
+                                        ..if movie {
+                                            crate::catalog::EpisodeQuery::movies()
+                                        } else {
+                                            crate::catalog::EpisodeQuery::default()
+                                        }
                                     }));
                                 },
                             )

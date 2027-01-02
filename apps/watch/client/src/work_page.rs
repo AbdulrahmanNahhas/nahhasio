@@ -14,7 +14,10 @@ mod ratings;
 
 use crate::{
     Watch, artwork,
-    cards::{self, Card},
+    cards::{
+        self,
+        episode::{EpisodeCard, Options},
+    },
     catalog::{
         Change, Episode, Installment, Page, Recommendations, ViewerState, WorkDetail,
         assigned_artwork, episode_label,
@@ -519,12 +522,13 @@ fn hero(
                 (1.0, bg),
             ],
         ))
-        .children((!watch.history.is_empty()).then(|| {
+        .children(watch.can_go_back().then(|| {
             row()
                 .pin(Some(gutter), Some(16.0), Some(gutter), None)
                 .items_start()
                 .child(
                     pill("رجوع", &icons::ARROW_RIGHT, dark)
+                        .help("رجوع · Esc")
                         .on_press(Watch::back)
                         .build(dark)
                         .radius(22.0)
@@ -1010,51 +1014,20 @@ fn releases(
         .child(
             col()
                 .w_full()
-                .gap(16.0)
+                .gap(cards::GAP)
                 .children(episodes.chunks(columns).map(|episodes| {
                     row()
                         .w_full()
                         .gap(cards::GAP)
+                        .items_start()
                         .children(episodes.iter().map(|episode| {
                             let target = target(work, part, Some(episode.id));
-                            let unit = state.unit(target);
-                            let played = unit.is_some_and(|unit| unit.is_played);
-                            let released = unit.is_some_and(|unit| unit.is_released);
-                            col()
-                                .w(tile_width)
-                                .gap(3.0)
-                                .child(Card::episode(episode, target, played).tile(
-                                    watch,
-                                    tile_width,
-                                    Default::default(),
-                                    theme,
-                                ))
-                                .children(
-                                    (!episode.summary.trim().is_empty()).then(|| {
-                                        muted(&episode.summary, theme).max_lines(2).px(3.0)
-                                    }),
-                                )
-                                .children(released.then(|| {
-                                    IconButton::new(&icons::CHECK)
-                                        .label(if played {
-                                            "إلغاء علامة المشاهدة"
-                                        } else {
-                                            "وضع علامة تمت المشاهدة"
-                                        })
-                                        .variant(if played {
-                                            IconButtonVariant::Contrast
-                                        } else {
-                                            IconButtonVariant::GhostMuted
-                                        })
-                                        .control_size(ControlSize::Regular)
-                                        .disabled(watch.busy)
-                                        .on_press(move |watch: &mut Watch| {
-                                            watch.change(Change::Watched(target, !played))
-                                        })
-                                        .build(theme)
-                                        .radius(16.0)
-                                        .key(format!("work-watch-{}", episode.id))
-                                }))
+                            EpisodeCard::work(episode, target, state.unit(target)).tile(
+                                watch,
+                                tile_width,
+                                Options::WORK,
+                                theme,
+                            )
                         }))
                 })),
         )
