@@ -1135,6 +1135,22 @@
         }
       }
     },
+    "/api/v1/catalog/libraries": {
+      "get": {
+        "operationId": "getCatalogLibraries",
+        "summary": "Work counts and three latest works for each Browse category",
+        "description": "Uses the public Browse view. Categories with no works are omitted.",
+        "security": [{"bearerAuth": []}],
+        "responses": {
+          "200": {
+            "description": "Categories keyed by library scope",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalogLibraries"}}}
+          },
+          "401": {"description": "Authentication required"},
+          "403": {"description": "Catalog access restricted by account policy"}
+        }
+      }
+    },
     "/api/v1/catalog/browse": {
       "get": {
         "operationId": "browseCatalog",
@@ -6905,6 +6921,34 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "CatalogLibraries": {
+        "type": "object",
+        "propertyNames": {
+          "enum": ["all", "modern-cartoon", "arabic-cartoon", "eastern-animation", "western-animation", "live-movies", "western-series", "arabic-series"]
+        },
+        "additionalProperties": {
+          "type": "object",
+          "required": ["total", "posters"],
+          "properties": {
+            "total": {"type": "integer", "minimum": 0},
+            "posters": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "required": ["id", "title", "series", "animated", "posterId"],
+                "properties": {
+                  "id": {"type": "string", "format": "uuid"},
+                  "title": {"type": "string"},
+                  "series": {"type": "boolean"},
+                  "animated": {"type": "boolean"},
+                  "posterId": {"type": ["string", "null"], "format": "uuid"}
+                }
+              }
+            }
           }
         }
       },

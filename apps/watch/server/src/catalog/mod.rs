@@ -47,6 +47,7 @@ pub fn routes(pool: PgPool) -> Router {
         .route("/api/v1/releases", get(releases::releases))
         .route("/api/v1/catalog/awards", get(awards::list))
         .route("/api/v1/catalog/browse", get(browse::browse))
+        .route("/api/v1/catalog/libraries", get(browse::libraries))
         .route("/api/v1/catalog/facets", get(browse::options))
         .route(
             "/api/v1/catalog/recommendations",

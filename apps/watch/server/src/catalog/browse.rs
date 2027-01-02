@@ -384,6 +384,48 @@ fn search_key(value: &str) -> String {
     )
 }
 
+pub(super) async fn libraries(
+    State(pool): State<PgPool>,
+    Extension(user): Extension<User>,
+) -> ApiResult<Json<Value>> {
+    // The same work-level facts as Browse: a work can belong to more than one library.
+    let value: SqlJson<Value> = sqlx::query_scalar(
+        r#"with works as (
+            select t.id,t.format::text format,t.release_year,t.sort_title,
+                coalesce(nullif(t.title_ar,''),t.canonical_title) title,
+                exists(select 1 from installments i where i.title_id=t.id and i.kind='season') series,
+                'ar'=any(nahhasio_work_languages(t.id)) arabic,
+                array(select v.slug from title_tags x join tags v on v.id=x.value_id where x.title_id=t.id) tags
+            from titles t where not t.is_private and ($1 or t.workflow_status in ('draft','published'))
+        ), ranked as (
+            select library, w.*, count(*) over (partition by library) total,
+                row_number() over (partition by library order by release_year desc nulls last,sort_title,id) ordinal
+            from works w cross join lateral (values
+                ('all',true),
+                ('modern-cartoon',format='animated' and series and not ('childhood-classic'=any(tags))),
+                ('arabic-cartoon',format='animated' and series and arabic),
+                ('eastern-animation',format='animated' and not series and 'anime-movie'=any(tags)),
+                ('western-animation',format='animated' and not series and not ('anime-movie'=any(tags))),
+                ('live-movies',format='live-action' and not series),
+                ('western-series',format='live-action' and series and not arabic),
+                ('arabic-series',format='live-action' and series and arabic)
+            ) categories(library, included) where included
+        ), cards as (
+            select library, max(total) total, jsonb_agg(jsonb_build_object(
+                'id',id,'title',title,'series',series,'animated',format='animated',
+                'posterId',(select m.asset_id from media_asset_assignments m where m.title_id=ranked.id
+                    and m.role='poster' and m.is_primary order by m.id limit 1)
+            ) order by ordinal) posters from ranked where ordinal<=3 group by library
+        )
+        select coalesce(jsonb_object_agg(library,jsonb_build_object('total',total,'posters',posters)),'{}')
+        from cards"#,
+    )
+    .bind(user.is_admin)
+    .fetch_one(&pool)
+    .await?;
+    Ok(Json(value.0))
+}
+
 fn search_rank() -> String {
     format!(
         r#"select case when term='' then 0 else (
