@@ -142,8 +142,8 @@ INSERT INTO installments(id, title_id, kind, position, title, status, release_da
    'season', 3, 'موسم الربيع التجريبي', 'announced', current_date + 14),
   ('97200000-0000-4000-8000-000000000007', '97100000-0000-4000-8000-000000000002',
    'movie', 4, 'فيلم بلا موعد تجريبي', 'announced', NULL);
-INSERT INTO episodes(installment_id, number, position, title, release_date)
-SELECT '97200000-0000-4000-8000-000000000003', n, n, 'يوميات الكهرمان ' || n, date '2023-10-01' + n
+INSERT INTO episodes(installment_id, number, position, title, release_date, runtime_minutes)
+SELECT '97200000-0000-4000-8000-000000000003', n, n, 'يوميات الكهرمان ' || n, date '2023-10-01' + n, 23
 FROM generate_series(4, 35) AS n;
 INSERT INTO library_roots(id, name, path)
 VALUES ('97400000-0000-4000-8000-000000000001', 'Compose range fixture', :'library');
@@ -216,7 +216,7 @@ wait_for_server() {
 
 if [[ "$mode" == --rune ]]; then
   cargo build --locked -p nahhas-watch
-  # The hero must accept a server variant wider than the small card textures.
+  # Exercise server variants from a banner wider than the card textures.
   ffmpeg -v error -i "$root/artwork/poster-2.png" -vf scale=1600:900 \
     -frames:v 1 -threads 1 "$root/artwork/hero-banner.png"
   banner_size=$(wc -c < "$root/artwork/hero-banner.png" | tr -d '[:space:]')
@@ -240,6 +240,21 @@ INSERT INTO media_asset_assignments(asset_id,title_id,role,is_primary)
 VALUES ('97300000-0000-4000-8000-000000000006','97100000-0000-4000-8000-000000000001','logo',true);
 INSERT INTO installment_scores(installment_id,story,characters,depth,world_building,originality,craft)
 VALUES ('97200000-0000-4000-8000-000000000001',9,8.5,8,9.5,8,9);
+INSERT INTO title_comments(id, account_id, title_id, body) VALUES
+('97700000-0000-4000-8000-000000000020','97000000-0000-4000-8000-000000000002',
+ '97100000-0000-4000-8000-000000000003','تعليق تجريبي للرئيسية');
+INSERT INTO titles(id, canonical_title, sort_title, title_ar, format)
+VALUES ('97100000-0000-4000-8000-000000000005','City Film','City Film','فيلم المدينة','live-action');
+INSERT INTO installments(id, title_id, kind, position, title, status, release_date, runtime_minutes)
+VALUES ('97200000-0000-4000-8000-000000000008','97100000-0000-4000-8000-000000000005',
+ 'movie',1,'فيلم المدينة','completed',current_date-2,95);
+UPDATE installments SET runtime_minutes=90 WHERE id='97200000-0000-4000-8000-000000000004';
+INSERT INTO account_playback_states(account_id, installment_id, episode_id, position_seconds, duration_seconds, is_played, played_at)
+VALUES ('97000000-0000-4000-8000-000000000003','97200000-0000-4000-8000-000000000004',
+ null,600,5400,false,null);
+INSERT INTO account_playback_states(account_id, installment_id, episode_id, position_seconds, duration_seconds, is_played, played_at)
+SELECT '97000000-0000-4000-8000-000000000003',installment_id,id,1440,1440,true,now()
+FROM episodes WHERE installment_id='97200000-0000-4000-8000-000000000001' AND position=1;
 SQL
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
     -subj '/CN=Watch fixture root' -addext 'basicConstraints=critical,CA:TRUE' \
