@@ -318,12 +318,29 @@ async fn catalog(fixture: &Fixture, member: &str) {
             let body = fixture.contract.reply(response, schema).await;
             for episode in items(&body[key]) {
                 assert_eq!(episode.get("hasLinkedFile").is_some(), include);
+                assert_eq!(episode.get("runtimeMinutes").is_some(), include);
+                assert_eq!(episode.get("installmentKind").is_some(), include);
             }
             if schema == "HomeFeed" {
                 for work in items(&body["recommendations"]["items"]) {
                     assert_eq!(work.get("releaseStatus").is_some(), include);
                 }
             }
+        }
+        if include {
+            let response = get("/api/v1/catalog/home")
+                .header("prefer", "include=watch-actions, omit=featured")
+                .send()
+                .await
+                .unwrap();
+            vary_prefer(&response);
+            let body = fixture.contract.reply(response, "HomeFeed").await;
+            assert!(body["featured"].as_array().unwrap().is_empty());
+            assert!(
+                items(&body["recentEpisodes"])
+                    .iter()
+                    .all(|episode| episode.get("hasLinkedFile").is_some())
+            );
         }
         for (path, schema, fields) in [
             (

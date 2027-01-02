@@ -142,11 +142,16 @@ def viewer_contract(document):
         "description": "Send include=watch-actions for optional watch action details.",
         "schema": {"type": "string"},
     }
+    home_preferences = {
+        **watch_actions,
+        "description": "Send include=watch-actions for optional watch action details, and omit=featured to skip generating the featured shelf. Multiple preferences may be comma-separated.",
+    }
     for path in ("/api/v1/catalog/home", "/api/v1/catalog/episodes"):
         operation = paths[path]["get"]
         parameters = operation.get("parameters", [])
-        if watch_actions in parameters:
-            parameters.remove(watch_actions)
+        preference = home_preferences if path == "/api/v1/catalog/home" else watch_actions
+        if preference in parameters:
+            parameters.remove(preference)
             if not parameters:
                 del operation["parameters"]
     # Rune can narrow the same release feed; Compose omits the optional library
@@ -165,7 +170,7 @@ def viewer_contract(document):
         if param["name"] == "watchState" and param["schema"].get("enum") == ["all", "watched", "unwatched", "following"]:
             param["schema"]["enum"].remove("following")
     viewing = schemas["HomeViewingItem"]
-    for field in ("hasLinkedFile", "startsNewSeason"):
+    for field in ("hasLinkedFile", "startsNewSeason", "runtimeMinutes", "installmentKind"):
         if field not in viewing["required"]:
             viewing["properties"].pop(field, None)
     work = schemas["WorkSummary"]

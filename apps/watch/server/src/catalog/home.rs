@@ -1,5 +1,5 @@
 //! Bounded, read-only home feeds. The enclosing catalog router requires owner authentication.
-use super::{ApiResult, queries, tracking};
+use super::{ApiResult, prefers, queries, tracking};
 use crate::auth::User;
 use axum::{
     Extension, Json,
@@ -129,17 +129,21 @@ order by t.id,e.release_date desc,e.created_at desc,e.id) distinct_following ord
         .fetch_one(&mut *transaction)
         .await?
         .0;
-    let featured_sql = format!(
-        r#"select coalesce(jsonb_agg(item order by release_date desc nulls last,sort_title,id),'[]'::jsonb) from (
+    let featured = if prefers(&headers, "omit=featured") {
+        Value::Array(Vec::new())
+    } else {
+        let featured_sql = format!(
+            r#"select coalesce(jsonb_agg(item order by release_date desc nulls last,sort_title,id),'[]'::jsonb) from (
 select t.id,t.sort_title,coalesce((select max(x.release_date) from installments x where x.title_id=t.id),make_date(t.release_year,1,1)) release_date,({summary}) item
 from titles t where (not t.is_private and t.workflow_status in ('draft','published')) and exists(select 1 from media_asset_assignments m join media_assets a on a.id=m.asset_id where m.title_id=t.id and m.role='banner' and m.is_primary)
 order by release_date desc nulls last,t.sort_title,t.id limit 10) featured"#,
-        summary = queries::summary()
-    );
-    let featured = sqlx::query_scalar::<_, SqlJson<Value>>(AssertSqlSafe(featured_sql))
-        .fetch_one(&mut *transaction)
-        .await?
-        .0;
+            summary = queries::summary()
+        );
+        sqlx::query_scalar::<_, SqlJson<Value>>(AssertSqlSafe(featured_sql))
+            .fetch_one(&mut *transaction)
+            .await?
+            .0
+    };
     transaction.commit().await?;
     let recommendations = super::recommendations::personal(&pool, &user.id, watch).await?;
     Ok((
@@ -151,7 +155,7 @@ order by release_date desc nulls last,t.sort_title,t.id limit 10) featured"#,
 }
 
 pub(super) fn wants_watch_actions(headers: &HeaderMap) -> bool {
-    headers.get("prefer").and_then(|value| value.to_str().ok()) == Some("include=watch-actions")
+    prefers(headers, "include=watch-actions")
 }
 
 pub(super) fn viewing_item(poster_installments: bool, watch: bool) -> String {
@@ -161,7 +165,8 @@ pub(super) fn viewing_item(poster_installments: bool, watch: bool) -> String {
         "'banner'"
     };
     let watch_fields = if watch {
-        "'hasLinkedFile',exists(select 1 from media_files f where f.installment_id=i.id and f.episode_id is not distinct from e.id
+        "'installmentKind',i.kind,'runtimeMinutes',case when e.id is null then i.runtime_minutes else e.runtime_minutes end,
+        'hasLinkedFile',exists(select 1 from media_files f where f.installment_id=i.id and f.episode_id is not distinct from e.id
     and f.availability='present' and not f.probe_metadata ? 'trash'),"
     } else {
         ""

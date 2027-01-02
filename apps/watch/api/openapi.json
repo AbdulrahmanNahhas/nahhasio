@@ -1114,7 +1114,7 @@
           {
             "name": "Prefer",
             "in": "header",
-            "description": "Send include=watch-actions for optional watch action details.",
+            "description": "Send include=watch-actions for optional watch action details, and omit=featured to skip generating the featured shelf. Multiple preferences may be comma-separated.",
             "schema": { "type": "string" }
           }
         ],
@@ -7158,6 +7158,15 @@
           },
           "durationSeconds": {
             "type": ["integer", "null"]
+          },
+          "runtimeMinutes": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "description": "Catalog runtime, included when watch action details are requested."
+          },
+          "installmentKind": {
+            "type": ["string", "null"],
+            "description": "Catalog installment kind, included when watch action details are requested."
           },
           "isPlayed": {
             "type": "boolean"
