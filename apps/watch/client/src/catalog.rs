@@ -351,6 +351,7 @@ pub enum Destination {
     Viewing,
     Episodes(EpisodeQuery),
     Calendar(crate::calendar::Query),
+    CardLab,
     Planets,
     Awards,
     Trailers(crate::trailers::Query),
@@ -368,6 +369,7 @@ pub enum Page {
     Admin(Section, crate::settings::admin::Data),
     Home(HomeFeed),
     Calendar(crate::calendar::Releases),
+    CardLab(Box<crate::card_lab::Examples>),
     Episodes(EpisodeResults),
     Directory(EntityKind, Vec<Entity>),
     Planets(Vec<home_data::Planet>),
@@ -407,6 +409,7 @@ impl Destination {
                 )
                 .map(Page::Home),
             Self::Calendar(query) => query.load(session).map(Page::Calendar),
+            Self::CardLab => crate::card_lab::Examples::load(session).map(Page::CardLab),
             Self::Episodes(query) => query.load(session).map(Page::Episodes),
             Self::Planets => home_data::planets(session).map(Page::Planets),
             Self::Awards => home_data::winners(session).map(Page::Awards),
@@ -447,6 +450,7 @@ impl Destination {
                 | Self::Directory(..)
                 | Self::Planets
                 | Self::Calendar(_)
+                | Self::CardLab
                 | Self::Work(_)
         ) || self.results().is_some()
     }

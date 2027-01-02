@@ -2,6 +2,7 @@ mod artwork;
 mod browse;
 mod browse_landing;
 mod calendar;
+mod card_lab;
 mod cards;
 mod catalog;
 mod catalog_view;

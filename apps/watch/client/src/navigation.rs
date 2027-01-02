@@ -91,6 +91,7 @@ pub enum Section {
     People,
     Awards,
     Downloads,
+    CardLab,
     DeviceDownloads,
     ServerDownloads,
     Profile,
@@ -124,6 +125,7 @@ impl Section {
             Self::People => ("people", "الصنّاع", &GLASSES),
             Self::Awards => ("awards", "الجوائز", &GRADUATION_CAP),
             Self::Downloads => ("downloads", "التنزيلات", &DOWNLOAD),
+            Self::CardLab => ("card-lab", "مختبر البطاقات", &FLASK),
             Self::DeviceDownloads => ("device-downloads", "تنزيلات هذا الجهاز", &ARROW_DOWN_TO_LINE),
             Self::ServerDownloads => ("server-downloads", "تنزيلات خادم المنزل", &SERVER),
             Self::Profile => ("account", "ملفي الشخصي", &PROFILE_ICON),
@@ -166,6 +168,7 @@ impl Section {
             Self::Episodes => Destination::Episodes(EpisodeQuery::default()),
             Self::Movies => Destination::Episodes(EpisodeQuery::movies()),
             Self::Calendar => Destination::Calendar(Default::default()),
+            Self::CardLab => Destination::CardLab,
             Self::Planets => Destination::Planets,
             Self::Awards => Destination::Awards,
             Self::Trailers => Destination::Trailers(Default::default()),
@@ -210,6 +213,7 @@ fn section(destination: &Destination) -> Option<Section> {
             Section::Episodes
         }),
         Destination::Calendar(_) => Some(Section::Calendar),
+        Destination::CardLab => Some(Section::CardLab),
         Destination::Planets => Some(Section::Planets),
         Destination::Awards => Some(Section::Awards),
         Destination::Trailers(_) => Some(Section::Trailers),
@@ -546,6 +550,7 @@ fn route_row(page: Section, active: Option<Section>, theme: &Kit) -> El {
                     | (
                         Section::Settings,
                         Section::Password
+                            | Section::CardLab
                             | Section::ServerHealth
                             | Section::ServerJobs
                             | Section::Family

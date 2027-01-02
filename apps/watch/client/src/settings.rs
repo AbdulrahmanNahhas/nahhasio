@@ -66,7 +66,14 @@ pub fn render(watch: &Watch, theme: &Kit, width: f32) -> El {
         .gap(16.0)
         .child(account)
         .child(appearance(watch, theme))
-        .child(connection(watch, theme));
+        .child(connection(watch, theme))
+        .child(
+            surface(theme)
+                .key("development-tools")
+                .gap(8.0)
+                .child(section_title("أدوات التطوير", theme))
+                .child(route(Section::CardLab, theme)),
+        );
     let page = col()
         .w_full()
         .gap(16.0)

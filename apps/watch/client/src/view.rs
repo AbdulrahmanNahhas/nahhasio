@@ -430,6 +430,7 @@ fn viewer(
             }
         }
         Some(Page::Home(home)) => catalog_view::home(watch, home, card_width, theme, overlays),
+        Some(Page::CardLab(examples)) => crate::card_lab::view(watch, examples, card_width, theme),
         Some(Page::Calendar(releases)) => {
             crate::calendar::view(watch, releases, card_width, theme, overlays)
         }
